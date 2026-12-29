@@ -189,49 +189,124 @@ Typed Preparer::condition(const Expr &expr) {
 }
 
 void Preparer::assume(Seq<FactPath> tags) {
-  Seq<FactPath> &assumed = scopes_.back().tags;
-  assumed.insert(assumed.end(), std::make_move_iterator(tags.begin()),
-                 std::make_move_iterator(tags.end()));
+  for (FactPath &fact : tags)
+    scopes_.back().tags.add(std::move(fact));
+}
+
+KnownFacts Preparer::visible_facts() const {
+  KnownFacts known;
+  for (const Scope &scope : scopes_)
+    known.add(scope.tags, scope.visible_tags);
+  return known;
 }
 
 std::optional<std::size_t> Preparer::known_tag(const FactPath &path) const {
-  for (const Scope &scope : scopes_) {
-    const std::size_t visible = std::min(scope.visible_tags, scope.tags.size());
-    for (const FactPath &fact : std::span(scope.tags).first(visible)) {
-      if ((fact.level != path.level) || (fact.slot != path.slot) ||
-          (fact.steps.size() != path.steps.size() + 1) || !fact.is_tag())
-        continue;
-      if (std::ranges::equal(std::span(fact.steps).first(path.steps.size()),
-                             path.steps))
-        return fact.steps.back().field;
-    }
-  }
+  const FactPath key = path.with({.kind = FactStepKind::Tag});
+  for (const Scope &scope : scopes_)
+    if (const auto at = scope.tags.find(key, scope.visible_tags))
+      return scope.tags.facts()[*at].steps.back().field;
   return std::nullopt;
 }
 
 void Preparer::narrow(const Facts &facts, const Target &target) {
   for (const FactPath &path : facts.when_true) {
+    const FactStepKind last =
+        path.steps.empty() ? FactStepKind::Field : path.steps.back().kind;
+    // A literal fact comes with the presence of its value
+    if ((last == FactStepKind::Equal) || (last == FactStepKind::Unequal))
+      continue;
     const Entry *entry = entry_at(path.level, path.slot);
-    if ((entry != nullptr) && (entry->record == target.record))
-      require_present(schema_, node(entry->record).children[entry->field],
-                      path.steps);
+    if ((entry == nullptr) || (entry->record != target.record))
+      continue;
+    // Presence narrows the schema once; of two tags the later one stays
+    if (path.is_tag() ||
+        narrowed_.emplace(entry->record, entry->field, path.steps).second)
+      require_present(node(entry->record).children[entry->field], path.steps);
   }
-  require_decided(facts.when_true, target);
+  require_guaranteed(facts.when_true, target);
 }
 
-void Preparer::require_decided(const Seq<FactPath> &guaranteed,
-                               const Target &target) {
-  Seq<FactPath> known;
-  for (const Scope &scope : scopes_) {
-    const std::size_t visible = std::min(scope.visible_tags, scope.tags.size());
-    known.insert(known.end(), scope.tags.begin(),
-                 scope.tags.begin() + static_cast<std::ptrdiff_t>(visible));
+void Preparer::require_present(std::size_t node,
+                               std::span<const FactStep> steps) {
+  SchemaNode &at = schema_.nodes[node];
+  at.optional = false;
+  if (steps.empty())
+    return;
+  const FactStep &step = steps.front();
+  const std::span<const FactStep> rest = steps.subspan(1);
+  switch (step.kind) {
+  case FactStepKind::Field:
+    if (at.kind == Kind::Record)
+      require_present(at.children[step.field], rest);
+    break;
+  case FactStepKind::Each:
+    if (at.kind == Kind::Array)
+      require_present(at.children.front(), rest);
+    break;
+  case FactStepKind::Member: {
+    if (at.kind != Kind::Variant)
+      break;
+    // The field of each arm that has it; the schema does not grow here
+    const Map<String, Member> &members = this->members(node);
+    if (const auto it = members.find(step.name); it != members.end())
+      for (const auto [arm, field] : *it->second.arms)
+        require_present(this->node(at.children[arm]).children[field], rest);
+    break;
   }
-  known.insert(known.end(), guaranteed.begin(), guaranteed.end());
-  for (const Requirement &requirement : requirements_)
-    if ((requirement.record == target.record) &&
-        (decided(requirement.condition.get(), known) == true))
-      require_present(schema_, requirement.node, {});
+  case FactStepKind::Tag:
+    if (at.kind == Kind::Variant)
+      at.known_arm = step.field;
+    break;
+  case FactStepKind::Equal:
+  case FactStepKind::Unequal:
+    // A literal fact guarantees the scalar present, nothing more
+    break;
+  }
+}
+
+void Preparer::require(Requirement requirement) {
+  for (const FactPath &key : deciding(requirement.condition.get()))
+    decided_by_[{requirement.record, key}].push_back(requirements_.size());
+  requirements_.push_back(std::move(requirement));
+}
+
+void Preparer::require_decided(std::size_t first, const Target &target) {
+  if (first == requirements_.size())
+    return;
+  const KnownFacts known = visible_facts();
+  Decider decider(known);
+  for (; first < requirements_.size(); first++)
+    if (requirements_[first].record == target.record)
+      require_if_decided(requirements_[first], decider);
+}
+
+void Preparer::require_guaranteed(const Seq<FactPath> &guaranteed,
+                                  const Target &target) {
+  if (requirements_.empty())
+    return;
+  FactList facts;
+  for (const FactPath &fact : guaranteed)
+    facts.add(fact);
+  const KnownFacts visible = visible_facts();
+  KnownFacts known = visible;
+  known.add(facts, facts.size());
+  Decider decider(known);
+  for (const FactPath &fact : facts.facts()) {
+    const FactPath key = fact.key();
+    const auto it = decided_by_.find({target.record, key});
+    // An earlier tag or value of the same path decides already
+    if ((it == decided_by_.end()) || visible.find(key))
+      continue;
+    for (const std::size_t requirement : it->second)
+      require_if_decided(requirements_[requirement], decider);
+  }
+}
+
+void Preparer::require_if_decided(const Requirement &requirement,
+                                  Decider &decider) {
+  if (node(requirement.node).optional &&
+      (decider.decide(requirement.condition.get()) == true))
+    require_present(requirement.node, {});
 }
 
 /*
@@ -600,12 +675,12 @@ Typed Preparer::tag_test(const Expr &expr) {
   Typed operand = expression(*expr.left);
   if (!is_kind(operand.type, Kind::Variant))
     fail(ErrorCode::SourceType, "a tag test needs a variant", expr.left->range);
-  const SchemaNode &variant = node(demanded(operand.type).node);
-  const auto it = std::ranges::find(variant.names, expr.head.text);
-  if (it == variant.names.end())
+  const std::size_t variant = demanded(operand.type).node;
+  const std::optional<std::size_t> tag = find_name(variant, expr.head.text);
+  if (!tag)
     fail(ErrorCode::SourceName, "the variant has no arm with this tag",
          expr.head.range);
-  const auto arm = static_cast<std::size_t>(it - variant.names.begin());
+  const std::size_t arm = *tag;
   auto plan = make_filled<PlanExpr>([&](PlanExpr &made) {
     made.kind = PlanExprKind::TagTest;
     made.range = expr.range;
@@ -706,19 +781,17 @@ PlanPathStep Preparer::field_step(Type &type, const PathStep &step,
   }
   if (node(at).kind == Kind::Variant)
     return member_step(std::move(layers), at, type, step, known);
-  const SchemaNode &record = node(at);
-  if (record.kind != Kind::Record)
+  if (node(at).kind != Kind::Record)
     fail(ErrorCode::SourceType, "a scalar has no fields", step.range);
-  const auto it = std::ranges::find(record.names, step.field.text);
-  if (it == record.names.end())
+  const std::optional<std::size_t> field = find_name(at, step.field.text);
+  if (!field)
     fail(ErrorCode::SourceName, "the record has no such field", step.range);
-  const auto field = static_cast<std::size_t>(it - record.names.begin());
-  const std::size_t child = record.children[field];
+  const std::size_t child = node(at).children[*field];
   if (node(child).may_be_absent)
     add_layer(layers, Layer::Optional);
   type = {.layers = std::move(layers), .node = child};
   keep(child);
-  return {.kind = PathStepKind::Field, .field = field};
+  return {.kind = PathStepKind::Field, .field = *field};
 }
 
 /// Replace `type` by the type of the member `step` of the variant
@@ -728,38 +801,71 @@ PlanPathStep Preparer::field_step(Type &type, const PathStep &step,
 PlanPathStep Preparer::member_step(Seq<Layer> layers, std::size_t variant,
                                    Type &type, const PathStep &step,
                                    std::optional<std::size_t> known) {
-  PlanPathStep plan{.kind = PathStepKind::Member, .name = step.field.text};
-  const std::size_t arms = node(variant).children.size();
-  plan.arms.assign(arms, no_node);
-  std::optional<std::size_t> first;
-  bool required = true;
-  for (std::size_t arm = 0; arm < arms; arm++) {
-    if (known && (*known != arm))
-      continue;
-    const SchemaNode &record = node(node(variant).children[arm]);
-    const auto it = std::ranges::find(record.names, step.field.text);
-    if (it == record.names.end()) {
-      required = false;
-      continue;
+  Member one;
+  const Member *found = nullptr;
+  if (known) {
+    const std::size_t record = node(variant).children[*known];
+    if (const auto field = find_name(record, step.field.text)) {
+      one.arms = detail::make_shared<MemberArms>();
+      one.arms->emplace_back(*known, *field);
+      one.node = node(record).children[*field];
+      one.required = !node(one.node).may_be_absent;
+      keep(one.node);
+      found = &one;
     }
-    const auto field = static_cast<std::size_t>(it - record.names.begin());
-    const std::size_t child = record.children[field];
-    if (first && !same_schema(*first, child, false))
+  } else {
+    found = member(variant, step);
+  }
+  if (found == nullptr)
+    fail(ErrorCode::SourceName, "no arm of the variant has this field",
+         step.range);
+  if (!found->required)
+    add_layer(layers, Layer::Optional);
+  type = {.layers = std::move(layers), .node = found->node};
+  return {.kind = PathStepKind::Member,
+          .arms = found->arms,
+          .name = step.field.text};
+}
+
+Map<String, Member> &Preparer::members(std::size_t variant) {
+  const auto [it, added] = members_.try_emplace(variant);
+  Map<String, Member> &members = it->second;
+  if (!added)
+    return members;
+  const Seq<std::size_t> &arms = node(variant).children;
+  for (std::size_t arm = 0; arm < arms.size(); arm++) {
+    const Seq<String> &names = node(arms[arm]).names;
+    for (std::size_t field = 0; field < names.size(); field++) {
+      Member &member = members[names[field]];
+      if (!member.arms)
+        member.arms = detail::make_shared<MemberArms>();
+      member.arms->emplace_back(arm, field);
+    }
+  }
+  return members;
+}
+
+const Member *Preparer::member(std::size_t variant, const PathStep &step) {
+  Map<String, Member> &members = this->members(variant);
+  const auto it = members.find(step.field.text);
+  if (it == members.end())
+    return nullptr;
+  Member &member = it->second;
+  if (member.node != no_node)
+    return &member;
+  member.required = member.arms->size() == node(variant).children.size();
+  for (const auto [arm, field] : *member.arms) {
+    const std::size_t child = node(node(variant).children[arm]).children[field];
+    if ((member.node != no_node) && !same_schema(member.node, child, false))
       fail(ErrorCode::SourceType,
            "the arms give this field different types; test the tag first",
            step.range);
-    required = required && !node(child).may_be_absent;
-    plan.arms[arm] = field;
+    member.required = member.required && !node(child).may_be_absent;
     keep(child);
-    first = first.value_or(child);
+    if (member.node == no_node)
+      member.node = child;
   }
-  if (!first)
-    fail(ErrorCode::SourceName, "no arm of the variant has this field",
-         step.range);
-  if (!required)
-    add_layer(layers, Layer::Optional);
-  type = {.layers = std::move(layers), .node = *first};
-  return plan;
+  return &member;
 }
 
 /// Resolve the path `expr`, whose first name is no binding, as a library

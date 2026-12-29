@@ -3,11 +3,13 @@
 #include "memory.hpp"
 #include "plan.hpp"
 
+#include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
 #include <span>
+#include <utility>
 
 namespace iris::detail {
 
@@ -43,7 +45,7 @@ struct FactLiteral {
   String text{};
   bool truth = false;
 
-  friend bool operator==(const FactLiteral &, const FactLiteral &) = default;
+  friend auto operator<=>(const FactLiteral &, const FactLiteral &) = default;
 };
 
 /// A step of a fact path
@@ -56,7 +58,7 @@ struct FactStep {
   /// The literal of an equality fact
   FactLiteral literal{};
 
-  friend bool operator==(const FactStep &, const FactStep &) = default;
+  friend auto operator<=>(const FactStep &, const FactStep &) = default;
 };
 
 /// A path from a binding through record fields and variant members and,
@@ -67,7 +69,7 @@ struct FactPath {
   std::size_t slot = 0;
   Seq<FactStep> steps{};
 
-  friend bool operator==(const FactPath &, const FactPath &) = default;
+  friend auto operator<=>(const FactPath &, const FactPath &) = default;
 
   /// Return whether it is a tag fact
   [[nodiscard]] bool is_tag() const {
@@ -80,6 +82,54 @@ struct FactPath {
            (steps.back().kind != FactStepKind::Member) &&
            (steps.back().kind != FactStepKind::Each);
   }
+  /// Return this path followed by `step`
+  [[nodiscard]] FactPath with(FactStep step) const {
+    FactPath path = *this;
+    path.steps.push_back(std::move(step));
+    return path;
+  }
+  /// Return what an index files this fact under: a tag or an equality under
+  /// a step of its kind alone, since the first of either decides every test
+  /// of its value, and any other fact under itself
+  [[nodiscard]] FactPath key() const;
+};
+
+/// Facts in the order they were established, with the first of each key, so
+/// that a lookup does not scan them
+class FactList {
+public:
+  [[nodiscard]] std::size_t size() const { return facts_.size(); }
+  [[nodiscard]] std::span<const FactPath> facts() const { return facts_; }
+  void add(FactPath fact);
+  /// Drop the facts after the first `kept`
+  void truncate(std::size_t kept);
+  /// Return the position of the first fact with `key` among the first
+  /// `visible`, if there is one
+  [[nodiscard]] std::optional<std::size_t> find(const FactPath &key,
+                                                std::size_t visible) const;
+
+private:
+  Seq<FactPath> facts_;
+  Map<FactPath, std::size_t> first_;
+};
+
+/// Fact lists, each as far as it is visible, whose facts hold in the order
+/// of the lists
+class KnownFacts {
+public:
+  void add(const FactList &facts, std::size_t visible) {
+    lists_.emplace_back(&facts, visible);
+  }
+  struct Found {
+    /// The place of the fact in the order: its list and its position there
+    std::pair<std::size_t, std::size_t> place{};
+    const FactPath *fact = nullptr;
+  };
+  /// Return the first fact with `key`, if there is one
+  [[nodiscard]] std::optional<Found> find(const FactPath &key) const;
+
+private:
+  Seq<std::pair<const FactList *, std::size_t>> lists_;
 };
 
 /// The paths that a boolean guarantees present when it is true and when it
@@ -131,15 +181,25 @@ struct Decision {
   std::shared_ptr<const Decision> right{};
 };
 
-/// Return the value of `decision` wherever the facts `known` hold, when
-/// they decide it, or nothing for a null `decision`
-std::optional<bool> decided(const Decision *decision,
-                            std::span<const FactPath> known);
+/// Decides booleans wherever the facts `known` hold, which must outlive it.
+/// Named tests share their decisions, however long a chain they make, so it
+/// decides each once.
+class Decider {
+public:
+  explicit Decider(const KnownFacts &known) : known_(known) {}
+  /// Return the value of `decision` when the facts decide it, or nothing for
+  /// a null `decision`
+  std::optional<bool> decide(const Decision *decision);
 
-/// Make the value at `steps` below `node` required in the schema of the
-/// data, with every optional layer on the way, and a variant with a known
-/// tag show that arm alone
-void require_present(SchemaTable &schema, std::size_t node,
-                     std::span<const FactStep> steps);
+private:
+  /// Return the value of `decision`, whose operands are decided
+  [[nodiscard]] std::optional<bool> value(const Decision &decision) const;
+
+  const KnownFacts &known_;
+  Map<const Decision *, std::optional<bool>> values_;
+};
+
+/// Return the keys of the facts that Decider looks up for `decision`
+Set<FactPath> deciding(const Decision *decision);
 
 } // namespace iris::detail

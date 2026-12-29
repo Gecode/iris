@@ -14,6 +14,8 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <tuple>
+#include <utility>
 
 namespace iris::detail {
 
@@ -91,16 +93,29 @@ struct Use {
 /// The names of one scope level, which has a frame of values when reading
 struct Scope {
   Seq<Entry> entries;
-  /// The number of values bound
-  std::size_t values = 0;
+  /// The index of the first entry of each name
+  Map<std::string_view, std::size_t> names{};
+  /// The index of the entry of each value, by its slot
+  Seq<std::size_t> values{};
   /// The number of entries a lookup sees: all but while a named reader
   /// defined before some of them expands
   std::size_t visible = std::numeric_limits<std::size_t>::max();
   /// The tag and literal facts that hold in the rest of the scope, or until
   /// a logical operand, filter or conditional reader that assumes them
   /// ends, and the number of them a named reader sees as `visible` does
-  Seq<FactPath> tags{};
+  FactList tags{};
   std::size_t visible_tags = std::numeric_limits<std::size_t>::max();
+
+  Entry &add(Entry entry) {
+    names.try_emplace(entry.name, entries.size());
+    return entries.emplace_back(std::move(entry));
+  }
+  /// Add the value `entry` in the next slot
+  Entry &add_value(Entry entry) {
+    entry.slot = values.size();
+    values.push_back(entries.size());
+    return add(std::move(entry));
+  }
 };
 
 /// A `required when` field: how facts decide its condition, the record
@@ -109,6 +124,24 @@ struct Requirement {
   std::shared_ptr<const Decision> condition{};
   std::size_t record = 0;
   std::size_t node = 0;
+};
+
+/// The member of a variant that the uses of its name select while no tag is
+/// known
+struct Member {
+  std::shared_ptr<MemberArms> arms{};
+  /// Its node in the first of them, from its first use, which checks them
+  std::size_t node = no_node;
+  /// Whether every arm has it, and none may lack a value
+  bool required = true;
+};
+
+/// The names of a schema node with many fields or tags, each with the index
+/// of its first, up to the number `count` that were there when it was last
+/// asked
+struct NameIndex {
+  Map<String, std::size_t> first{};
+  std::size_t count = 0;
 };
 
 /// A named reader and the entries and tag facts of each scope it sees
@@ -164,6 +197,11 @@ private:
   }
   void add_field(std::size_t record, std::string_view name, std::size_t child);
   void add_element(std::size_t collection, std::size_t element);
+  /// Return the index of the field or tag `name` of `node`, if it has one
+  [[nodiscard]] std::optional<std::size_t> find_name(std::size_t node,
+                                                     std::string_view name);
+  /// Drop the nodes after the first `kept`, and what is known of them
+  void drop_nodes(std::size_t kept);
   /// Make the values of `node` optional
   void make_optional(std::size_t node);
   /// Return a kept copy of the subtree of `node`, whose values come from
@@ -203,7 +241,7 @@ private:
   [[nodiscard]] const Entry *entry_at(std::size_t level,
                                       std::size_t slot) const;
   void bindable(const Name &name) const;
-  void declarable(const Name &name, const Target &target) const;
+  void declarable(const Name &name, const Target &target);
   /// Assume the tag facts `tags` in the innermost scope
   void assume(Seq<FactPath> tags);
   /// Return the number of tag facts of the innermost scope, and drop those
@@ -211,7 +249,9 @@ private:
   [[nodiscard]] std::size_t assumptions() const {
     return scopes_.back().tags.size();
   }
-  void forget(std::size_t kept) { scopes_.back().tags.resize(kept); }
+  void forget(std::size_t kept) { scopes_.back().tags.truncate(kept); }
+  /// Return the facts visible in every scope, outermost first
+  [[nodiscard]] KnownFacts visible_facts() const;
   /// Return the arm of the variant at `path` that a visible tag fact gives
   [[nodiscard]] std::optional<std::size_t>
   known_tag(const FactPath &path) const;
@@ -280,9 +320,12 @@ private:
   [[nodiscard]] String number_spelling(Bytes range) const;
   [[nodiscard]] DefaultValue default_value(const Arm &arm,
                                            const PlanReader &reader) const;
-  void disjoint(const Seq<PlanArm> &arms) const;
-  void prerequisites(Seq<PlanArm> &arms, const Seq<Seq<Use>> &uses,
-                     const Seq<std::optional<std::size_t>> &slots) const;
+  void disjoint(const PlanSections &plan) const;
+  /// `slots` has the slot of each arm that binds a value, in order, with the
+  /// index of the arm
+  void
+  prerequisites(Seq<PlanArm> &arms, const Seq<Seq<Use>> &uses,
+                const Seq<std::pair<std::size_t, std::size_t>> &slots) const;
   void commit(PlanSections &plan, Bytes literal) const;
 
   // Expressions (prepare_expressions.cpp)
@@ -305,14 +348,32 @@ private:
   PlanPathStep member_step(Seq<Layer> layers, std::size_t variant, Type &type,
                            const PathStep &step,
                            std::optional<std::size_t> known);
+  /// Return the member at `step` of the variant `variant`, on whose schema
+  /// its arms must agree, or null if no arm has it
+  const Member *member(std::size_t variant, const PathStep &step);
+  /// Return the members of the complete variant `variant`
+  Map<String, Member> &members(std::size_t variant);
   Node<PlanExpr> integer(const Expr &expr, Bytes range);
   Typed condition(const Expr &expr);
   /// Narrow the schema of the data by the facts that a passed check
   /// establishes about the fields of `target`
   void narrow(const Facts &facts, const Target &target);
+  /// Make the value at `steps` below `node` required in the schema of the
+  /// data, with every optional layer on the way, and a variant with a known
+  /// tag show that arm alone
+  void require_present(std::size_t node, std::span<const FactStep> steps);
+  /// Add the requirement `requirement`
+  void require(Requirement requirement);
+  /// Make each `required when` field of the record of `target` required
+  /// whose condition the visible facts decide true, of the requirements
+  /// after the first `first`. A later check visits those that its own facts
+  /// can decide, so each fact counts from where it is established.
+  void require_decided(std::size_t first, const Target &target);
   /// Make each `required when` field of the record of `target` required
   /// whose condition the visible facts and `guaranteed` decide true
-  void require_decided(const Seq<FactPath> &guaranteed, const Target &target);
+  void require_guaranteed(const Seq<FactPath> &guaranteed,
+                          const Target &target);
+  void require_if_decided(const Requirement &requirement, Decider &decider);
 
   // Types (prepare_expressions.cpp)
   [[nodiscard]] Type node_type(std::size_t node) const;
@@ -340,8 +401,18 @@ private:
   Seq<bool> kept_;
   /// The `required when` fields declared so far
   Seq<Requirement> requirements_;
+  /// The indices of the requirements by their record and the key of a fact
+  /// that can decide them
+  Map<std::pair<std::size_t, FactPath>, Seq<std::size_t>> decided_by_;
+  /// The presence facts, by their record and their path from it, that have
+  /// narrowed the schema of the data
+  Set<std::tuple<std::size_t, std::size_t, Seq<FactStep>>> narrowed_;
+  /// The names of the nodes with many
+  Map<std::size_t, NameIndex> names_;
+  /// The members, by name, of each variant that a path has selected one of
+  Map<std::size_t, Map<String, Member>> members_;
   /// The columns that layouts readers read, each with its table
-  Seq<std::pair<std::size_t, Seq<LayoutEntry>>> layout_columns_;
+  Map<std::size_t, Seq<LayoutEntry>> layout_columns_;
   std::size_t size_ = 0;
   /// The readers being prepared, named readers expanded
   std::size_t depth_ = 0;

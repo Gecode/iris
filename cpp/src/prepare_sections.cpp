@@ -48,17 +48,6 @@ String normalized(std::string_view label) {
   return text;
 }
 
-/// Return whether a line that matches the normalized label `long_label`
-/// also matches `short_label`: equal, or `short_label` followed by a token
-/// boundary or a colon
-bool covers(std::string_view long_label, std::string_view short_label) {
-  if (!long_label.starts_with(short_label))
-    return false;
-  const std::string_view rest = long_label.substr(short_label.size());
-  return rest.empty() || short_label.ends_with(':') || rest.starts_with(' ') ||
-         rest.starts_with(':');
-}
-
 /// Return the first word of a normalized label or literal, up to a space
 /// or colon
 std::string_view first_word(std::string_view text) {
@@ -92,7 +81,8 @@ Node<PlanStmt> Preparer::sections(const Stmt &stmt, const Target &target,
                                            .until = stmt.until,
                                            .skip_other = stmt.skip_other});
   Seq<Seq<Use>> uses;
-  Seq<std::optional<std::size_t>> slots;
+  Seq<std::pair<std::size_t, std::size_t>> slots;
+  const std::size_t requirements = requirements_.size();
   for (const Arm &arm : stmt.arms) {
     // The condition of `required when` is evaluated as the sections close,
     // so the arms it uses are no prerequisites
@@ -106,29 +96,32 @@ Node<PlanStmt> Preparer::sections(const Stmt &stmt, const Target &target,
     // Collect the uses of this arm, which an enclosing arm has too
     Seq<Use> outer = std::move(uses_);
     uses_.clear();
-    const std::size_t slot = scopes_.back().values;
+    const std::size_t slot = scopes_.back().values.size();
     collecting_++;
     PlanArm prepared = this->arm(arm, target, context);
     collecting_--;
     prepared.condition = std::move(required);
     if (decision && !prepared.name.empty())
-      requirements_.push_back({.condition = std::move(decision),
-                               .record = target.record,
-                               .node = prepared.column});
+      require({.condition = std::move(decision),
+               .record = target.record,
+               .node = prepared.column});
     Seq<Use> own = std::move(uses_);
     uses_ = std::move(outer);
     if (collecting_ > 0)
       uses_.insert(uses_.end(), own.begin(), own.end());
-    slots.push_back(prepared.name.empty() ? std::nullopt
-                                          : std::optional<std::size_t>(slot));
+    if (!prepared.name.empty())
+      slots.emplace_back(slot, plan->arms.size());
+    for (std::size_t label = 0; label < prepared.labels.size(); label++)
+      plan->labels.add(prepared.labels[label].text, {plan->arms.size(), label});
     uses.push_back(std::move(own));
     plan->arms.push_back(std::move(prepared));
   }
-  disjoint(plan->arms);
+  plan->labels.sort();
+  disjoint(*plan);
   prerequisites(plan->arms, uses, slots);
   // Facts that hold before the sections can decide a `required when`
   // condition, guaranteeing its field once the sections close
-  require_decided({}, target);
+  require_decided(requirements, target);
   if (stmt.terminator) {
     const Reader &line = *stmt.terminator;
     plan->terminator = make_filled<PlanReader>([&](PlanReader &made) {
@@ -329,49 +322,66 @@ String Preparer::number_spelling(Bytes range) const {
   return spelling;
 }
 
-/// Fail at the later of two labels that one line could match, except that
-/// an `after` label may equal an inline one: it wins on a bare line
-void Preparer::disjoint(const Seq<PlanArm> &arms) const {
-  Seq<std::pair<const PlanLabel *, bool>> labels;
-  for (const PlanArm &arm : arms)
-    for (const PlanLabel &label : arm.labels)
-      labels.emplace_back(&label, arm.after);
-  for (std::size_t at = 0; at < labels.size(); at++) {
-    const auto [label, after] = labels[at];
-    const std::string_view text = label->text;
-    for (std::size_t earlier = 0; earlier < at; earlier++) {
-      const std::string_view other = labels[earlier].first->text;
-      const bool earlier_after = labels[earlier].second;
-      bool overlap = false;
-      if (after == earlier_after)
-        overlap = after ? (text == other)
-                        : (covers(text, other) || covers(other, text));
-      else if (after)
-        overlap = (text != other) && covers(text, other);
-      else
-        overlap = (text != other) && covers(other, text);
-      if (overlap)
-        fail(ErrorCode::SourceDuplicate,
-             "this label overlaps an earlier label of these sections",
-             label->range);
+/// Fail at the first label that one line could match besides an earlier
+/// one, except that an `after` label may equal an inline one: it wins on a
+/// bare line
+void Preparer::disjoint(const PlanSections &plan) const {
+  using Place = std::pair<std::size_t, std::size_t>;
+  std::optional<Place> first;
+  // The inline labels that the current one starts with, shortest first,
+  // each at its first place. They sort before it.
+  Seq<std::pair<std::string_view, Place>> starts;
+  std::optional<std::string_view> last_after;
+  for (const auto &[label, place] : plan.labels.sorted()) {
+    const std::string_view text = label;
+    const bool after = plan.arms[place.first].after;
+    while (!starts.empty() && !text.starts_with(starts.back().first))
+      starts.pop_back();
+    std::optional<Place> overlap;
+    for (const auto &[start, other] : starts) {
+      const std::string_view rest = text.substr(start.size());
+      // A line that matches the longer label matches the shorter one when a
+      // token boundary or a colon follows it
+      const bool covers =
+          rest.empty() ? !after
+                       : (start.ends_with(':') || rest.starts_with(' ') ||
+                          rest.starts_with(':'));
+      if (covers && (!overlap || (other < *overlap)))
+        overlap = other;
+    }
+    if (after) {
+      if (last_after == text)
+        overlap = place;
+      last_after = text;
+    } else if (starts.empty() || (starts.back().first != text)) {
+      starts.emplace_back(text, place);
+    }
+    if (overlap) {
+      const Place later = std::max(*overlap, place);
+      first = first ? std::min(*first, later) : later;
     }
   }
+  if (first)
+    fail(ErrorCode::SourceDuplicate,
+         "this label overlaps an earlier label of these sections",
+         plan.arms[first->first].labels[first->second].range);
 }
 
 /// Record the earlier arms that each arm uses, which must occur exactly
 /// once: required, or with a default
 void Preparer::prerequisites(
     Seq<PlanArm> &arms, const Seq<Seq<Use>> &uses,
-    const Seq<std::optional<std::size_t>> &slots) const {
+    const Seq<std::pair<std::size_t, std::size_t>> &slots) const {
   for (std::size_t index = 0; index < arms.size(); index++) {
     Seq<std::size_t> &prerequisites = arms[index].prerequisites;
     for (const Use &use : uses[index]) {
       if (use.level != level())
         continue;
-      const auto bound = std::ranges::find(slots, use.slot);
-      if (bound == slots.end())
+      const auto bound = std::ranges::lower_bound(
+          slots, use.slot, {}, &std::pair<std::size_t, std::size_t>::first);
+      if ((bound == slots.end()) || (bound->first != use.slot))
         continue;
-      const auto earlier = static_cast<std::size_t>(bound - slots.begin());
+      const std::size_t earlier = bound->second;
       const Occurrence occurrence = arms[earlier].occurrence;
       if ((occurrence != Occurrence::Required) &&
           (occurrence != Occurrence::Default))
@@ -379,10 +389,11 @@ void Preparer::prerequisites(
              "a section arm can only use an earlier arm that occurs exactly "
              "once",
              use.range);
-      if (std::ranges::find(prerequisites, earlier) == prerequisites.end())
-        prerequisites.push_back(earlier);
+      prerequisites.push_back(earlier);
     }
     std::ranges::sort(prerequisites);
+    const auto repeated = std::ranges::unique(prerequisites);
+    prerequisites.erase(repeated.begin(), repeated.end());
   }
 }
 

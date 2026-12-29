@@ -20,6 +20,9 @@ namespace {
 /// once for each use
 constexpr std::size_t max_nodes = std::size_t{1} << 18;
 
+/// The most names of a schema node that are searched without an index
+constexpr std::size_t few_names = 8;
+
 /// Test whether `name` is an identifier
 bool is_identifier(std::string_view name) {
   return !name.empty() && (is_letter(name[0]) || (name[0] == '_')) &&
@@ -266,6 +269,33 @@ void Preparer::add_element(std::size_t collection, std::size_t element) {
   schema_.nodes[element].parent = collection;
 }
 
+std::optional<std::size_t> Preparer::find_name(std::size_t node,
+                                               std::string_view name) {
+  const Seq<String> &names = this->node(node).names;
+  if (names.size() <= few_names) {
+    const auto it = std::ranges::find(names, name);
+    if (it == names.end())
+      return std::nullopt;
+    return static_cast<std::size_t>(it - names.begin());
+  }
+  NameIndex &index = names_[node];
+  for (; index.count < names.size(); index.count++)
+    index.first.try_emplace(names[index.count], index.count);
+  const auto it = index.first.find(name);
+  if (it == index.first.end())
+    return std::nullopt;
+  return it->second;
+}
+
+void Preparer::drop_nodes(std::size_t kept) {
+  schema_.nodes.resize(kept);
+  kept_.resize(kept);
+  names_.erase(names_.lower_bound(kept), names_.end());
+  members_.erase(members_.lower_bound(kept), members_.end());
+  layout_columns_.erase(layout_columns_.lower_bound(kept),
+                        layout_columns_.end());
+}
+
 void Preparer::make_optional(std::size_t node) {
   schema_.nodes[node].may_be_absent = true;
   schema_.nodes[node].optional = true;
@@ -358,23 +388,17 @@ void Preparer::keep_tree(std::size_t node) {
 const Entry *Preparer::lookup(std::string_view name, std::size_t &level) const {
   for (std::size_t at = scopes_.size(); at-- > 0;) {
     const Scope &scope = scopes_[at];
-    const std::size_t visible = std::min(scope.visible, scope.entries.size());
-    const auto entries = std::span(scope.entries).first(visible);
-    const auto it = std::ranges::find(entries, name, &Entry::name);
-    if (it != entries.end()) {
+    const auto it = scope.names.find(name);
+    if ((it != scope.names.end()) && (it->second < scope.visible)) {
       level = at;
-      return &*it;
+      return &scope.entries[it->second];
     }
   }
   return nullptr;
 }
 
 std::size_t Preparer::bind_value(std::string_view name, Type type) {
-  Scope &scope = scopes_.back();
-  const std::size_t slot = scope.values++;
-  scope.entries.push_back(
-      {.name = name, .type = std::move(type), .slot = slot});
-  return slot;
+  return scopes_.back().add_value({.name = name, .type = std::move(type)}).slot;
 }
 
 Entry &Preparer::declare_field(std::string_view name, std::size_t record,
@@ -392,14 +416,13 @@ void Preparer::read_layouts(Entry &entry, const PlanReader &reader) {
   if (table == nullptr)
     return;
   entry.layouts = *table;
-  layout_columns_.emplace_back(entry.type.node, *table);
+  layout_columns_.insert_or_assign(entry.type.node, *table);
 }
 
 const Entry *Preparer::entry_at(std::size_t level, std::size_t slot) const {
-  for (const Entry &entry : scopes_[level].entries)
-    if (!entry.definition && (entry.slot == slot))
-      return &entry;
-  return nullptr;
+  const Scope &scope = scopes_[level];
+  return (slot < scope.values.size()) ? &scope.entries[scope.values[slot]]
+                                      : nullptr;
 }
 
 void Preparer::bindable(const Name &name) const {
@@ -407,18 +430,15 @@ void Preparer::bindable(const Name &name) const {
     fail(ErrorCode::SourceName, "this name is reserved", name.range);
 }
 
-void Preparer::declarable(const Name &name, const Target &target) const {
+void Preparer::declarable(const Name &name, const Target &target) {
   if (is_reserved(name.text))
     fail(ErrorCode::SourceName, "this name is reserved", name.range);
   const auto declares = [&](std::size_t level) {
-    return std::ranges::find(scopes_[level].entries,
-                             std::string_view(name.text),
-                             &Entry::name) != scopes_[level].entries.end();
+    return scopes_[level].names.contains(std::string_view(name.text));
   };
-  const Seq<String> &fields = node(target.record).names;
-  const bool spliced = target.enclosing &&
-                       ((!target.fresh && declares(*target.enclosing)) ||
-                        (std::ranges::find(fields, name.text) != fields.end()));
+  const bool spliced =
+      target.enclosing && ((!target.fresh && declares(*target.enclosing)) ||
+                           find_name(target.record, name.text));
   if (declares(level()) || spliced)
     fail(ErrorCode::SourceDuplicate, "the name is already declared here",
          name.range);
@@ -705,13 +725,12 @@ void Preparer::define(const Stmt &stmt, const Target &target) {
   }
   const std::size_t index = definitions_.size();
   definitions_.push_back(std::move(definition));
-  scopes_.back().entries.push_back(
-      {.name = stmt.name.text, .definition = index});
+  static_cast<void>(
+      scopes_.back().add({.name = stmt.name.text, .definition = index}));
   // The check makes nodes that no field has
   const std::size_t nodes = schema_.nodes.size();
   static_cast<void>(expand(index, LineContext::Unknown));
-  schema_.nodes.resize(nodes);
-  kept_.resize(nodes);
+  drop_nodes(nodes);
 }
 
 /// Prepare `line { ... }` or `line "pattern"`, which add their fields to
@@ -747,10 +766,8 @@ Node<PlanStmt> Preparer::line_statement(const Stmt &stmt, const Target &target,
     fields.push_back(*entry);
   }
   pop_scope();
-  for (Entry &entry : fields) {
-    entry.slot = scopes_.back().values++;
-    scopes_.back().entries.push_back(std::move(entry));
-  }
+  for (Entry &entry : fields)
+    static_cast<void>(scopes_.back().add_value(std::move(entry)));
   return plan;
 }
 
@@ -1165,9 +1182,7 @@ void Preparer::layout(const Reader &reader, PlanReader &plan) {
       table = &*entry->layouts;
   } else if ((entry != nullptr) && (entry->record != no_node)) {
     // A copy has columns of its own, which no layouts reader reads
-    const auto read =
-        std::ranges::find(layout_columns_, typed.type.node,
-                          &std::pair<std::size_t, Seq<LayoutEntry>>::first);
+    const auto read = layout_columns_.find(typed.type.node);
     if (read != layout_columns_.end())
       table = &read->second;
   }

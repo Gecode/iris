@@ -54,13 +54,6 @@ struct Executor::Header {
   Bytes bytes{};
 };
 
-namespace {
-
-/// Test whether `c` is padding: a space or tab
-constexpr bool is_padding(char c) { return (c == ' ') || (c == '\t'); }
-
-} // namespace
-
 void Executor::sections(const PlanStmt &statement) {
   const PlanSections &sections = *statement.sections;
   Reading reading{.sections = sections, .bindings = {}, .progress = {}};
@@ -117,84 +110,37 @@ bool Executor::commits(const PlanSections &sections, Bytes line) const {
   return !digits.empty() && std::ranges::all_of(digits, is_digit);
 }
 
-/// An `after` label matches only the whole line, and then wins over an
-/// inline label
+/// The label of a header starts the trimmed line and ends at a token boundary
+/// or a colon. An `after` label matches only the whole line, and then wins over
+/// an inline label
 std::optional<Executor::Header> Executor::header(const PlanSections &sections,
                                                  Bytes line) {
-  std::optional<Header> inline_header;
-  for (std::size_t index = 0; index < sections.arms.size(); index++) {
-    const PlanArm &arm = sections.arms[index];
-    for (const PlanLabel &label : arm.labels) {
-      work_.charge();
-      const std::optional<std::size_t> end = label_end(label.text, line);
-      if (!end)
-        continue;
-      const Header found{.arm = index,
-                         .label = &label,
-                         .bytes = {.start = line.start, .end = *end}};
-      if (!arm.after) {
-        if (!inline_header)
-          inline_header = found;
-      } else if (*end == line.end) {
-        return found;
-      }
-    }
-  }
-  return inline_header;
-}
-
-/// The label is matched with pattern padding: blanks around its colons and
-/// runs of blanks for its spaces. It ends at a token boundary or a colon.
-std::optional<std::size_t> Executor::label_end(std::string_view label,
-                                               Bytes line) const {
-  const std::string_view bytes = input_.bytes.substr(0, line.end);
-  const auto blanks = [&](std::size_t at) {
-    while ((at < line.end) && is_padding(bytes[at]))
-      at++;
-    return at;
-  };
-  std::size_t at = line.start;
-  std::size_t piece_start = 0;
-  for (bool first_piece = true; true; first_piece = false) {
-    const std::size_t colon = label.find(':', piece_start);
-    const std::string_view piece = label.substr(
-        piece_start, (colon == std::string_view::npos) ? std::string_view::npos
-                                                       : colon - piece_start);
-    if (!first_piece) {
-      at = blanks(at);
-      if ((at >= line.end) || (bytes[at] != ':'))
-        return std::nullopt;
-      at++;
-      if (!piece.empty())
-        at = blanks(at);
-    }
-    std::size_t word_start = 0;
-    for (bool first_word = true; true; first_word = false) {
-      const std::size_t space = piece.find(' ', word_start);
-      const std::string_view word = piece.substr(
-          word_start, (space == std::string_view::npos) ? std::string_view::npos
-                                                        : space - word_start);
-      if (!first_word) {
-        const std::size_t next = blanks(at);
-        if (next == at)
-          return std::nullopt;
-        at = next;
-      }
-      if (!bytes.substr(at).starts_with(word))
-        return std::nullopt;
-      at += word.size();
-      if (space == std::string_view::npos)
-        break;
-      word_start = space + 1;
-    }
-    if (colon == std::string_view::npos)
-      break;
-    piece_start = colon + 1;
-  }
-  const bool boundary = label.ends_with(':') ||
-                        cursor_.boundary(at, line.end) ||
-                        ((at < line.end) && (bytes[at] == ':'));
-  return boundary ? std::optional(at) : std::nullopt;
+  using Place = std::pair<std::size_t, std::size_t>;
+  const std::string_view text = input_text(line);
+  std::optional<std::pair<Place, std::size_t>> inline_label;
+  std::optional<std::pair<Place, std::size_t>> after_label;
+  const std::size_t compared =
+      sections.labels.walk(text, [&](Place place, std::size_t length) {
+        const PlanArm &arm = sections.arms[place.first];
+        const std::size_t at = line.start + length;
+        if (arm.after) {
+          if (at == line.end)
+            after_label.emplace(place, at);
+        } else if (arm.labels[place.second].text.ends_with(':') ||
+                   cursor_.boundary(at, line.end) || (text[length] == ':')) {
+          // Separators can end several labels in one line
+          if (!inline_label || (place < inline_label->first))
+            inline_label.emplace(place, at);
+        }
+      });
+  work_.charge(1 + compared);
+  const auto &found = after_label ? after_label : inline_label;
+  if (!found)
+    return std::nullopt;
+  const auto [place, end] = *found;
+  return Header{.arm = place.first,
+                .label = &sections.arms[place.first].labels[place.second],
+                .bytes = {.start = line.start, .end = end}};
 }
 
 /// Check that the arm of `header` may occur now: once at most unless it

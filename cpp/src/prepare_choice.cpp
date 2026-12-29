@@ -13,6 +13,9 @@ namespace iris::detail {
 
 namespace {
 
+/// The most branches that reading tests one by one
+constexpr std::size_t few_branches = 8;
+
 /// What a capture matches by its spelling alone
 enum class Spelled {
   Integer, ///< A signed run of digits, as int and bigint readers read
@@ -33,7 +36,7 @@ struct Spelling {
   /// The words of a vocabulary or of layouts, sorted
   Seq<String> words{};
 
-  friend bool operator==(const Spelling &, const Spelling &) = default;
+  friend auto operator<=>(const Spelling &, const Spelling &) = default;
 };
 
 /// Return `text` with each run of spaces and tabs as one space and none
@@ -118,6 +121,30 @@ Seq<Spelling> spelling(const Seq<PlanPatternPart> &parts) {
   return spelling;
 }
 
+/// Return the literal text of the prepared pattern `parts` before its first
+/// capture, as a text of Prefixes: every item that matches the pattern
+/// starts with it. It leaves out a final blank, which matches nothing before
+/// an empty `rest`.
+String leading_text(const Seq<PlanPatternPart> &parts) {
+  String leading;
+  bool blank = false;
+  for (const PlanPatternPart &part : parts) {
+    switch (part.kind) {
+    case PatternPartKind::Literal:
+      if (std::exchange(blank, false))
+        leading += ' ';
+      leading += part.text;
+      break;
+    case PatternPartKind::Blank:
+      blank = !part.optional;
+      break;
+    case PatternPartKind::Capture:
+      return leading;
+    }
+  }
+  return leading;
+}
+
 } // namespace
 
 /// Prepare `choice { BRANCH ... }`, a variant with one arm for each
@@ -133,15 +160,14 @@ Node<PlanReader> Preparer::choice(const Reader &reader, LineContext context) {
          reader.keyword);
   plan->column = add_node(Kind::Variant);
   std::optional<bool> whole_line;
-  Seq<Seq<Spelling>> spellings;
+  Set<Seq<Spelling>> spellings;
   for (std::size_t i = 0; i < reader.branches.size(); i++) {
     size_++;
     const Branch &branch = reader.branches[i];
     if (branch.fallback && (i + 1 < reader.branches.size()))
       fail(ErrorCode::SourceContext, "only the last branch can be the fallback",
            *branch.fallback);
-    if (std::ranges::find(node(plan->column).names, branch.tag.text) !=
-        node(plan->column).names.end())
+    if (find_name(plan->column, branch.tag.text))
       fail(ErrorCode::SourceDuplicate, "this tag already names a branch",
            branch.tag.range);
     if (!branch.fallback) {
@@ -169,11 +195,14 @@ Node<PlanReader> Preparer::choice(const Reader &reader, LineContext context) {
                part.reader->range);
       }
     }
-    Seq<Spelling> spelled = spelling(prepared.parts);
-    if (std::ranges::find(spellings, spelled) != spellings.end())
+    if (!spellings.insert(spelling(prepared.parts)).second)
       fail(ErrorCode::SourceDuplicate,
            "an earlier pattern matches the same items", branch.literal);
-    spellings.push_back(std::move(spelled));
+  }
+  if (plan->branches.size() > few_branches) {
+    for (std::size_t i = 0; i < plan->branches.size(); i++)
+      plan->leading.add(leading_text(plan->branches[i].parts), i);
+    plan->leading.sort();
   }
   plan->whole_line = whole_line.value_or(false);
   return plan;

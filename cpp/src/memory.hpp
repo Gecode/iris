@@ -4,11 +4,14 @@
 #include <charconv>
 #include <concepts>
 #include <cstddef>
+#include <functional>
 #include <iterator>
 #include <limits>
+#include <map>
 #include <memory>
 #include <memory_resource>
 #include <new>
+#include <set>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -120,6 +123,14 @@ private:
 
 /// Growable array
 template <class T> using Seq = std::vector<T, Allocator<T>>;
+
+/// Ordered map, which finds a key in logarithmic time for any keys that a
+/// reader spec chooses
+template <class K, class V>
+using Map = std::map<K, V, std::less<>, Allocator<std::pair<const K, V>>>;
+
+/// Ordered set
+template <class T> using Set = std::set<T, std::less<>, Allocator<T>>;
 
 /// String of the library
 using String = std::basic_string<char, std::char_traits<char>, Allocator<char>>;

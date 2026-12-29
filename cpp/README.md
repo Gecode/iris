@@ -656,7 +656,10 @@ with an `E-CALL-VERSION` document, renders `dzn`, binds `--library`
 declarations with their errors, and declines `catalog --format dzn` as
 driver misuse, since catalog data has no dzn form. `front-end` checks the
 lexer's tokens and the parser's nesting limit through the internal headers.
-`excerpt` checks the excerpts of diagnostics. `memory` checks the
+`excerpt` checks the excerpts of diagnostics. `scaling` checks that the time
+of preparation, and the work of finding headers and branches, stay near
+linear in the size of a reader spec, with the errors, matches and facts of
+the indexes behind that. `memory` checks the
 allocation hook: it replaces the global `operator new` and checks that
 preparing, loading, reading and projecting with a counting resource
 allocate from it alone, also for strings, sections and the readers of
@@ -1048,7 +1051,9 @@ GitHub release (see [Install and use](#install-and-use)).
   types and contexts, prepare the parameters and derive the schema and the
   plan of `plan.hpp`; `facts.cpp` holds the facts that checks and tests
   establish, presence, tags and equality with literals, and decides the
-  conditions of `required when` arms through them. The
+  conditions of `required when` arms through them. `prefixes.hpp` holds the
+  sorted leading text of labels and patterns, through which reading finds
+  headers and branches. The
   executor of `executor.hpp` runs the plan over the input through the
   cursor of `cursor.cpp`: `execute.cpp` the parameters, statements,
   records, lines and scalars, `repeat.cpp` the repetitions, `matrix.cpp`
@@ -1081,7 +1086,7 @@ GitHub release (see [Install and use](#install-and-use)).
 - `fuzz/`: the libFuzzer targets `parse.cpp` and `read.cpp`, the
   dictionary `iris.dict`, and `replay.cpp`, which runs a target without
   libFuzzer.
-- `tests/`: the API, narrowing, error-code, front-end, excerpt and memory
+- `tests/`: the API, scaling, narrowing, error-code, front-end, excerpt and memory
   tests; the
   builder tests `build_test.cpp`, `build_call_sites_test.cpp`,
   `build_types_test.cpp` and `build_memory_test.cpp`, and the misuse cases of `compile_fail/`;

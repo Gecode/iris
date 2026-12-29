@@ -63,6 +63,8 @@ constexpr std::array<NamedFunction, 12> functions{{
 struct Placement {
   /// The settings seen so far
   Seq<std::string_view> seen;
+  /// The comment and stop prefixes, none of which starts another
+  Set<String> prefixes;
   /// Whether a setting or statement came before
   bool preceded = false;
   /// Whether a statement that reads or computes came before: anything but
@@ -279,7 +281,7 @@ private:
       separators(input, *strings.front());
     } else {
       for (Token *prefix : strings) {
-        line_prefix(input, *prefix);
+        line_prefix(placement, *prefix);
         if (word == "stop")
           input.stop = std::move(prefix->text);
         else
@@ -301,19 +303,21 @@ private:
 
   /// Check the comment or stop prefix `prefix` against the prefixes before
   /// it
-  void line_prefix(const InputSettings &input, const Token &prefix) {
+  void line_prefix(Placement &placement, const Token &prefix) {
     const std::string_view text = prefix.text;
     if (text.empty()) {
       defer(ErrorCode::SourcePattern, "a line prefix is empty", prefix.range);
       return;
     }
-    const auto overlaps = [&](std::string_view earlier) {
-      return earlier.starts_with(text) || text.starts_with(earlier);
-    };
-    if (std::ranges::any_of(input.comments, overlaps) ||
-        (input.stop && overlaps(*input.stop)))
+    // Between a prefix and the texts it starts, the order has only other
+    // texts it starts, so an overlap shows at a neighbour
+    const auto next = placement.prefixes.lower_bound(text);
+    if (((next != placement.prefixes.end()) && next->starts_with(text)) ||
+        ((next != placement.prefixes.begin()) &&
+         text.starts_with(*std::prev(next))))
       defer(ErrorCode::SourceDuplicate,
             "the line prefix overlaps an earlier prefix", prefix.range);
+    placement.prefixes.insert(next, String(text));
   }
 
   /// Add the scalars of `symbols` to the separators

@@ -312,11 +312,13 @@ Evaluated Executor::member(Evaluated value, const PlanPathStep &step) const {
   }
   const Column &variant = columns_.columns[cell.column];
   const std::size_t arm = variant.tags[cell.row];
-  const std::size_t slot = step.arms[arm];
-  if (slot == no_node)
+  const auto it = std::ranges::lower_bound(
+      *step.arms, arm, {}, &std::pair<std::size_t, std::size_t>::first);
+  if ((it == step.arms->end()) || (it->first != arm))
     return {.stored = cell, .absent = true, .missing = step.name};
-  return resolve({.column = columns_.node(node.children[arm]).children[slot],
-                  .row = variant.rows[cell.row]});
+  return resolve(
+      {.column = columns_.node(node.children[arm]).children[it->second],
+       .row = variant.rows[cell.row]});
 }
 
 Evaluated Executor::selected(Evaluated value, Select select) const {

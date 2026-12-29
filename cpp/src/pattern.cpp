@@ -311,17 +311,13 @@ bool match_pattern(std::string_view input, Bytes line,
         at = line.end;
         break;
       }
-      std::size_t end = at;
-      while ((end < line.end) && !is_pattern_blank(input[end]))
-        end++;
-      const std::string_view token = input.substr(at, end - at);
-      if ((i + 1 < parts.size()) &&
-          (parts[i + 1].kind == PatternPartKind::Literal)) {
-        const std::string_view delimiter = first_character(parts[i + 1].text);
-        const std::size_t found = token.find(delimiter);
-        if (found == std::string_view::npos)
-          return false;
-        end = at + found;
+      // The scan stops at the delimiter, so that the captures of a pattern
+      // scan the bytes of the line once
+      std::string_view delimiter;
+      const bool adjacent = (i + 1 < parts.size()) &&
+                            (parts[i + 1].kind == PatternPartKind::Literal);
+      if (adjacent) {
+        delimiter = first_character(parts[i + 1].text);
       } else if ((i + 2 < parts.size()) &&
                  (parts[i + 1].kind == PatternPartKind::Blank) &&
                  parts[i + 1].optional &&
@@ -330,9 +326,17 @@ bool match_pattern(std::string_view input, Bytes line,
         // Before optional blanks and a literal colon, the token ends at its
         // first colon, so that `{k:word} : {v:int}` reads `x:5`
         // (spec/1.0/reading.md, patterns)
-        end = at + std::min(token.find(':'), token.size());
+        delimiter = ":";
       }
-      if (end == at)
+      const auto delimited = [&](std::size_t end) {
+        return !delimiter.empty() && (input[end] == delimiter.front()) &&
+               rest(end).starts_with(delimiter);
+      };
+      std::size_t end = at;
+      while ((end < line.end) && !is_pattern_blank(input[end]) &&
+             !delimited(end))
+        end++;
+      if ((end == at) || (adjacent && ((end == line.end) || !delimited(end))))
         return false;
       captures.push_back({at, end});
       at = end;

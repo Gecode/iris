@@ -60,6 +60,15 @@
 - Words and layouts are found through a sorted index made at preparation,
   so a vocabulary of n words reads a word in O(log n) instead of O(n), and
   a repeated word is found in O(n log n).
+- Preparation takes time near linear in the arms, branches, labels, names,
+  named tests and comment prefixes of a reader spec: 4,000 arms with a
+  `required when` condition took over six seconds and take 40 ms. A chain of
+  tests that each use the one before twice no longer doubles the time per
+  test. A section header is found by one walk of its line, and a branch of a
+  choice with more than eight by one walk of the text that its pattern starts
+  with. The work charged for both bounds the bytes compared.
+- `layout` with the path of a word is an `E-SOURCE-TYPE` error also when a
+  `type` before it reads a layouts field, which used to stand in for the word.
 - Comparing strings, and taking their maximum, minimum or distinctness, is
   charged to the maximum of work by their bytes, as bigints are by their
   digits, so a read with long strings stops at the caller's limit.

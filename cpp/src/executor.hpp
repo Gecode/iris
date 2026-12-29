@@ -391,9 +391,6 @@ private:
   /// Return the arm whose label starts the trimmed `line`, if any
   [[nodiscard]] std::optional<Header> header(const PlanSections &sections,
                                              Bytes line);
-  /// Return the end of the normalized `label` at the start of `line`
-  [[nodiscard]] std::optional<std::size_t> label_end(std::string_view label,
-                                                     Bytes line) const;
   void admit(Reading &reading, const Header &header);
   void arm(Reading &reading, const Header &header);
   [[nodiscard]] Error arm_error(const PlanArm &arm, ErrorCode code,
@@ -545,6 +542,8 @@ private:
   Seq<std::variant<std::string_view, std::size_t, Temporary>> path_;
   /// The captures of the pattern being matched
   Seq<Bytes> captures_;
+  /// The branches of a choice to test against the next item
+  Seq<std::size_t> candidates_;
   /// The locations of the input values that computed dynamic subscripts
   /// since the innermost pending witness began
   Seq<Cell> subscripts_;

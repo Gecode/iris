@@ -68,37 +68,82 @@ Seq<FactPath> assumed_facts(const Facts &facts, bool holds) {
   return assumed;
 }
 
-namespace {
-
-/// Return the last step of the fact `fact` about the value at `path`, if
-/// it is one
-const FactStep *fact_about(const FactPath &fact, const FactPath &path) {
-  if ((fact.level != path.level) || (fact.slot != path.slot) ||
-      (fact.steps.size() != path.steps.size() + 1) ||
-      !std::ranges::equal(std::span(fact.steps).first(path.steps.size()),
-                          path.steps))
-    return nullptr;
-  return &fact.steps.back();
+FactPath FactPath::key() const {
+  FactPath key = *this;
+  if (!key.steps.empty() && ((key.steps.back().kind == FactStepKind::Tag) ||
+                             (key.steps.back().kind == FactStepKind::Equal)))
+    key.steps.back() = {.kind = key.steps.back().kind};
+  return key;
 }
 
-} // namespace
+void FactList::add(FactPath fact) {
+  first_.try_emplace(fact.key(), facts_.size());
+  facts_.push_back(std::move(fact));
+}
 
-std::optional<bool> decided(const Decision *decision,
-                            std::span<const FactPath> known) {
+void FactList::truncate(std::size_t kept) {
+  while (facts_.size() > kept) {
+    const auto it = first_.find(facts_.back().key());
+    if (it->second == facts_.size() - 1)
+      first_.erase(it);
+    facts_.pop_back();
+  }
+}
+
+std::optional<std::size_t> FactList::find(const FactPath &key,
+                                          std::size_t visible) const {
+  const auto it = first_.find(key);
+  if ((it == first_.end()) || (it->second >= visible))
+    return std::nullopt;
+  return it->second;
+}
+
+std::optional<KnownFacts::Found> KnownFacts::find(const FactPath &key) const {
+  for (std::size_t i = 0; i < lists_.size(); i++) {
+    const auto [list, visible] = lists_[i];
+    if (const std::optional<std::size_t> at = list->find(key, visible))
+      return Found{.place = {i, *at}, .fact = &list->facts()[*at]};
+  }
+  return std::nullopt;
+}
+
+std::optional<bool> Decider::decide(const Decision *decision) {
   if (decision == nullptr)
     return std::nullopt;
-  switch (decision->kind) {
+  Seq<const Decision *> pending{decision};
+  while (!pending.empty()) {
+    const Decision &at = *pending.back();
+    // The operands come first
+    bool ready = true;
+    for (const Decision *operand : {at.left.get(), at.right.get()})
+      if ((operand != nullptr) && !values_.contains(operand)) {
+        pending.push_back(operand);
+        ready = false;
+      }
+    if (!ready)
+      continue;
+    pending.pop_back();
+    values_.try_emplace(&at, value(at));
+  }
+  return values_.find(decision)->second;
+}
+
+std::optional<bool> Decider::value(const Decision &decision) const {
+  const auto operand = [this](const std::shared_ptr<const Decision> &of) {
+    return of ? values_.find(of.get())->second : std::nullopt;
+  };
+  switch (decision.kind) {
   case DecisionKind::Constant:
-    return decision->truth;
+    return decision.truth;
   case DecisionKind::Not: {
-    const std::optional<bool> operand = decided(decision->left.get(), known);
-    return operand ? std::optional<bool>(!*operand) : std::nullopt;
+    const std::optional<bool> value = operand(decision.left);
+    return value ? std::optional<bool>(!*value) : std::nullopt;
   }
   case DecisionKind::And:
   case DecisionKind::Or: {
-    const std::optional<bool> left = decided(decision->left.get(), known);
-    const std::optional<bool> right = decided(decision->right.get(), known);
-    const bool decisive = decision->kind == DecisionKind::Or;
+    const std::optional<bool> left = operand(decision.left);
+    const std::optional<bool> right = operand(decision.right);
+    const bool decisive = decision.kind == DecisionKind::Or;
     if ((left == decisive) || (right == decisive))
       return decisive;
     if (left && right)
@@ -106,72 +151,63 @@ std::optional<bool> decided(const Decision *decision,
     return std::nullopt;
   }
   case DecisionKind::Present:
-    if (std::ranges::find(known, decision->path) != known.end())
+    if (known_.find(decision.path))
       return true;
     return std::nullopt;
   case DecisionKind::Tag:
-    for (const FactPath &fact : known)
-      if (const FactStep *step = fact_about(fact, decision->path);
-          (step != nullptr) && (step->kind == FactStepKind::Tag))
-        return step->field == decision->arm;
+    if (const auto found =
+            known_.find(decision.path.with({.kind = FactStepKind::Tag})))
+      return found->fact->steps.back().field == decision.arm;
     return std::nullopt;
-  case DecisionKind::Equal:
-    for (const FactPath &fact : known) {
-      const FactStep *step = fact_about(fact, decision->path);
-      if (step == nullptr)
-        continue;
-      if (step->kind == FactStepKind::Equal)
-        return (step->literal == decision->literal) == decision->truth;
-      if ((step->kind == FactStepKind::Unequal) &&
-          (step->literal == decision->literal))
-        return !decision->truth;
-    }
-    return std::nullopt;
+  case DecisionKind::Equal: {
+    const auto equal =
+        known_.find(decision.path.with({.kind = FactStepKind::Equal}));
+    const auto unequal = known_.find(decision.path.with(
+        {.kind = FactStepKind::Unequal, .literal = decision.literal}));
+    if (!equal && !unequal)
+      return std::nullopt;
+    // The earlier of the two decides
+    if (!equal || (unequal && (unequal->place < equal->place)))
+      return !decision.truth;
+    return (equal->fact->steps.back().literal == decision.literal) ==
+           decision.truth;
+  }
   }
   return std::nullopt;
 }
 
-void require_present(SchemaTable &schema, std::size_t node,
-                     std::span<const FactStep> steps) {
-  SchemaNode &at = schema.nodes[node];
-  at.optional = false;
-  if (steps.empty())
-    return;
-  const FactStep &step = steps.front();
-  const std::span<const FactStep> rest = steps.subspan(1);
-  switch (step.kind) {
-  case FactStepKind::Field:
-    if (at.kind == Kind::Record)
-      require_present(schema, at.children[step.field], rest);
-    break;
-  case FactStepKind::Each:
-    if (at.kind == Kind::Array)
-      require_present(schema, at.children.front(), rest);
-    break;
-  case FactStepKind::Member:
-    if (at.kind != Kind::Variant)
+Set<FactPath> deciding(const Decision *decision) {
+  Set<FactPath> keys;
+  Set<const Decision *> seen;
+  Seq<const Decision *> pending{decision};
+  while (!pending.empty()) {
+    const Decision *at = pending.back();
+    pending.pop_back();
+    if ((at == nullptr) || !seen.insert(at).second)
+      continue;
+    switch (at->kind) {
+    case DecisionKind::Constant:
       break;
-    // The field of each arm that has it; the schema does not grow here
-    for (std::size_t arm = 0; arm < schema.nodes[node].children.size(); arm++) {
-      const SchemaNode &record = schema.nodes[schema.nodes[node].children[arm]];
-      const auto it = std::ranges::find(record.names, step.name);
-      if (it != record.names.end())
-        require_present(
-            schema,
-            record
-                .children[static_cast<std::size_t>(it - record.names.begin())],
-            rest);
+    case DecisionKind::Not:
+    case DecisionKind::And:
+    case DecisionKind::Or:
+      pending.push_back(at->left.get());
+      pending.push_back(at->right.get());
+      break;
+    case DecisionKind::Present:
+      keys.insert(at->path);
+      break;
+    case DecisionKind::Tag:
+      keys.insert(at->path.with({.kind = FactStepKind::Tag}));
+      break;
+    case DecisionKind::Equal:
+      keys.insert(at->path.with({.kind = FactStepKind::Equal}));
+      keys.insert(at->path.with(
+          {.kind = FactStepKind::Unequal, .literal = at->literal}));
+      break;
     }
-    break;
-  case FactStepKind::Tag:
-    if (at.kind == Kind::Variant)
-      at.known_arm = step.field;
-    break;
-  case FactStepKind::Equal:
-  case FactStepKind::Unequal:
-    // A literal fact guarantees the scalar present, nothing more
-    break;
   }
+  return keys;
 }
 
 } // namespace iris::detail

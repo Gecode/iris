@@ -13,6 +13,14 @@ if(MSVC)
 endif()
 add_test(NAME spec-api COMMAND iris-spec-test)
 
+# The time and work of reader specs that declare thousands of arms, branches,
+# labels and names.
+add_executable(iris-scaling-test scaling_test.cpp)
+target_link_libraries(iris-scaling-test PRIVATE iris::iris)
+set_target_properties(iris-scaling-test PROPERTIES CXX_EXTENSIONS OFF)
+iris_set_warnings(iris-scaling-test)
+add_test(NAME scaling COMMAND iris-scaling-test)
+
 add_test(NAME driver-version
   COMMAND "${CMAKE_COMMAND}"
     "-DDRIVER=$<TARGET_FILE:iris-driver>"

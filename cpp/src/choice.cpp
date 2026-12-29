@@ -2,6 +2,8 @@
 
 #include "pattern.hpp"
 
+#include <algorithm>
+
 namespace iris::detail {
 
 // Choices (spec/1.0/reading.md, alternatives): the branches are tested in
@@ -23,8 +25,23 @@ std::size_t Executor::choice(const PlanReader &reader) {
   if (!item)
     throw cursor_error(ErrorCode::InputMissing, "expected an item",
                        reader.keyword);
-  for (std::size_t arm = 0; arm < reader.branches.size(); arm++) {
+  // With an index, the branches whose leading text starts the item
+  const bool indexed = !reader.leading.empty();
+  candidates_.clear();
+  if (indexed) {
+    work_.charge(1 +
+                 reader.leading.walk(input_text(*item),
+                                     [&](std::size_t arm, std::size_t /*end*/) {
+                                       candidates_.push_back(arm);
+                                     }));
+    std::ranges::sort(candidates_);
+  }
+  const std::size_t tests =
+      indexed ? candidates_.size() : reader.branches.size();
+  for (std::size_t test = 0; test < tests; test++) {
+    const std::size_t arm = indexed ? candidates_[test] : test;
     const PlanBranch &branch = reader.branches[arm];
+    // A test compares each byte of the item a bounded number of times
     work_.charge(item->end - item->start + branch.parts.size() + 1);
     captures_.clear();
     if (branch.fallback ||

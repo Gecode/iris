@@ -2,6 +2,7 @@
 
 #include "diagnostics.hpp"
 #include "memory.hpp"
+#include "prefixes.hpp"
 #include "syntax.hpp"
 
 #include <iris/data.hpp>
@@ -120,6 +121,10 @@ enum class PathStepKind {
              ///< which is absent when that arm has none
 };
 
+/// The arms of a variant that have a member, in order, each with the field
+/// index of the member in its record
+using MemberArms = Seq<std::pair<std::size_t, std::size_t>>;
+
 /// A step of a resolved path
 struct PlanPathStep {
   PathStepKind kind{};
@@ -129,9 +134,9 @@ struct PlanPathStep {
   Bytes range{};
   /// The path before a subscript, which must be present
   Bytes base{};
-  /// The field index of a member in each arm record, no_node in an arm
-  /// that has no such field, and the name of the member
-  Seq<std::size_t> arms{};
+  /// The arms that have the member, which every use of it shares, and its
+  /// name
+  std::shared_ptr<const MemberArms> arms{};
   String name{};
 };
 
@@ -335,6 +340,9 @@ struct PlanReader {
   /// they match whole lines rather than tokens
   Seq<PlanBranch> branches;
   bool whole_line = false;
+  /// The index of each branch by the literal text its items start with, or
+  /// empty when the branches are few and tested one by one
+  Prefixes<std::size_t> leading{};
   /// The column the reader writes, or no_node for a count
   std::size_t column = no_node;
 };
@@ -497,6 +505,9 @@ struct PlanSections {
   String commit_word{};
   bool skip_other = false;
   Seq<PlanArm> arms{};
+  /// The labels of the arms, each with the index of its arm and its own
+  /// among the labels of the arm
+  Prefixes<std::pair<std::size_t, std::size_t>> labels{};
 };
 
 /// The prepared `instances` statement (spec/1.0/reading.md, whole files and
