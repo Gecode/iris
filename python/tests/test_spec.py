@@ -105,19 +105,19 @@ def test_missing_file_raises_file_not_found(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError) as raised:
         iris.Spec.parse(ROW_SPEC).read(missing)
     assert raised.value.filename == str(missing)
-    assert str(missing) in str(raised.value)
+    assert repr(str(missing)) in str(raised.value)
     with pytest.raises(FileNotFoundError) as raised:
         iris.Spec.parse(ROW_SPEC).catalog(missing)
-    assert str(missing) in str(raised.value)
+    assert repr(str(missing)) in str(raised.value)
     with pytest.raises(FileNotFoundError) as raised:
         iris.Spec.parse(ROW_SPEC).read_all(missing)
-    assert str(missing) in str(raised.value)
+    assert repr(str(missing)) in str(raised.value)
     with pytest.raises(FileNotFoundError) as raised:
         iris.Spec.parse(ROW_SPEC).read(missing, index=0)
     assert raised.value.filename == str(missing)
     with pytest.raises(FileNotFoundError) as raised:
         iris.Spec.load(missing)
-    assert str(missing) in str(raised.value)
+    assert repr(str(missing)) in str(raised.value)
 
 
 def test_unreadable_file_names_its_path(tmp_path: Path) -> None:
@@ -128,7 +128,7 @@ def test_unreadable_file_names_its_path(tmp_path: Path) -> None:
             call(tmp_path)
         assert raised.value.filename == str(tmp_path)
         assert raised.value.errno is not None
-        assert str(tmp_path) in str(raised.value)
+        assert repr(str(tmp_path)) in str(raised.value)
 
 
 KEYED_SPEC = 'instances key name {\n  name: word\n  n: 0..\n  check n > 0 "n is zero"\n}\n'

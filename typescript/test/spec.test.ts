@@ -388,13 +388,15 @@ test("specs as deeply nested as the language allows read", () => {
   const depth = 256;
   const blocks = `${"r: {\n".repeat(depth)}x: int\n${"}\n".repeat(depth)}`;
   {
-    using spec = Spec.parse(blocks);
+    const spec = Spec.parse(blocks);
     const path = [...Array.from({ length: depth }, () => "r"), "x"];
     assert.equal(spec.read("7").get(path), 7);
+    spec[Symbol.dispose]();
   }
   const parentheses = `x: int\ncheck ${"(".repeat(255)}x${")".repeat(255)} > 0 "positive"\n`;
-  using spec = Spec.parse(parentheses);
+  const spec = Spec.parse(parentheses);
   assert.throws(() => spec.read("0"), IrisError);
+  spec[Symbol.dispose]();
 });
 
 test("a spec nested deeper than the reader follows is a located stop", () => {

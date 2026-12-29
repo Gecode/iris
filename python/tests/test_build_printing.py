@@ -487,7 +487,7 @@ def test_deep_nesting_prints_without_recursion() -> None:
 
     limit = sys.getrecursionlimit()
     sys.setrecursionlimit(max(limit, 10_000))
-    threading.stack_size(256 << 20)
+    threading.stack_size(255 << 20)  # Windows refuses 256 MiB
     try:
         thread = threading.Thread(target=guarded)
         thread.start()

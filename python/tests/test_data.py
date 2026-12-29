@@ -480,6 +480,8 @@ def test_an_absent_array_element_is_none() -> None:
 # stack, so the copies must keep their state off the native stack.
 DEEP = 200
 SMALL_STACK = 64 * 1024
+# The smallest stack that Linux accepts on AArch64
+SMALL_STACK_AARCH64 = 128 * 1024
 
 
 @pytest.fixture(scope="module")
@@ -498,7 +500,10 @@ def on_small_stack(convert: Callable[[], object]) -> object:
         except Exception as error:  # noqa: BLE001 - the caller inspects any exception
             outcome.append(error)
 
-    previous = threading.stack_size(SMALL_STACK)
+    try:
+        previous = threading.stack_size(SMALL_STACK)
+    except ValueError:
+        previous = threading.stack_size(SMALL_STACK_AARCH64)
     try:
         thread = threading.Thread(target=run)
         thread.start()

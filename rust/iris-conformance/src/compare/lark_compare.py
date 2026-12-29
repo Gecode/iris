@@ -213,7 +213,9 @@ failed = True
 if __name__ == "__main__":
     # Deep specs nest deeply: lower them on a thread with a large stack.
     sys.setrecursionlimit(1_000_000)
-    threading.stack_size(512 * 1024 * 1024)
+    # Windows accepts a stack below 256 MiB only.
+    megabytes = 255 if sys.platform == "win32" else 512
+    threading.stack_size(megabytes * 1024 * 1024)
     thread = threading.Thread(target=run)
     thread.start()
     thread.join()
