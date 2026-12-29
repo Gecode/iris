@@ -10,7 +10,7 @@
 //! path, 1.0 errors by every member except the message (which counts for a
 //! failed check), data by canonical value. Any difference, and any status that
 //! is neither success nor a language error, is a failure, unless one of the
-//! [`rules`] for the open questions of Iris 1.0 excuses it. The tool then
+//! `rules` for the open questions of Iris 1.0 excuses it. The tool then
 //! reduces the case and writes it in the conformance case layout, without an
 //! expectation, which the conformance process chooses.
 
