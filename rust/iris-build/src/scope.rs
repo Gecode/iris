@@ -870,7 +870,7 @@ impl<D: Depth> Choice<D> {
         tag: &str,
         body: impl FnOnce(&Scope<D, Maybe>) -> R,
     ) -> R {
-        let pattern = {
+        let (id, pattern) = {
             let mut state = self.state.borrow_mut();
             let tag = checked_name(&mut state, tag, site);
             state.check_open(self.id, site);
@@ -891,15 +891,9 @@ impl<D: Depth> Choice<D> {
             };
             state.tokens.push(Token::Text(format!(" => {tag}")));
             state.tokens.push(Token::Open);
-            pattern
+            (state.arm_scope(self.id, self.record, tag), pattern)
         };
-        let result = Scope::<D, Maybe>::enter(
-            &self.state,
-            self.id,
-            self.record,
-            Context { pattern, site },
-            body,
-        );
+        let result = Scope::<D, Maybe>::run(&self.state, id, Context { pattern, site }, body);
         self.state.borrow_mut().tokens.push(Token::Close);
         result
     }
@@ -1192,7 +1186,7 @@ impl SpecBuilder {
 /// Why a returned handle does not fit its field in `schema`, if it does not.
 fn mismatch(schema: &gecode_iris_core::record::Schema, returned: &Returned) -> Option<Issue> {
     let path = returned.path.join(".");
-    let (kind, message) = match (returned.check)(schema, returned.path).err()? {
+    let (kind, message) = match (returned.check)(schema, returned.path, &returned.arms).err()? {
         AccessError::Absent => (
             BuildErrorKind::Presence,
             format!("'{path}' is not present on every successful read, so its handle is `Maybe`"),

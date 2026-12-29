@@ -4,7 +4,8 @@ use gecode_iris_core::AccessError;
 use gecode_iris_core::Data;
 use gecode_iris_core::NarrowingError;
 use gecode_iris_core::handle::{
-    self, BigInt, Depth, FixedDepth, Integer, Leaf, Matrix, Maybe, Narrow, Presence, Required,
+    self, BigInt, Depth, DynDepth, FixedDepth, Integer, Leaf, Matrix, Maybe, Narrow, Presence,
+    Required,
 };
 use std::collections::HashSet;
 use std::fmt;
@@ -138,8 +139,17 @@ impl<V, D, O> Field<V, D, O> {
         self.path
     }
 
-    /// The same field, with its value type left to the data.
+    /// The same field, with its value type left to the data. Its view is a
+    /// [`RecordRef`](gecode_iris_core::record::RecordRef), which reads a
+    /// field whose choice arms give it different value types.
     pub fn dynamic(self) -> Field<Dyn, D, O> {
+        self.retype()
+    }
+
+    /// The same field, with its depth left to the data. Its view is a
+    /// [`Values`](handle::Values), which reads a field whose choice arms
+    /// give it different depths.
+    pub fn any_depth(self) -> Field<V, DynDepth, O> {
         self.retype()
     }
 }

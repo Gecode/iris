@@ -1,7 +1,7 @@
 //! Typed reads through the handles a builder returns.
 use gecode_iris_build::{
-    BigInt, D0, D1, Dyn, DynDepth, ExprExt, Field, Float, Int, Maybe, Required, SpecBuilder, Str,
-    bigint, float, int, lit, matrix, pattern, range, word,
+    BigInt, D0, D1, D2, Dyn, DynDepth, ExprExt, Field, Float, Int, Maybe, Required, SpecBuilder,
+    Str, bigint, float, int, lit, matrix, pattern, range, word,
 };
 use gecode_iris_core::{AccessError, Data, Params};
 
@@ -146,6 +146,117 @@ fn a_field_of_some_arms_reads_through_a_handle_that_fits_each_of_them() {
         data.try_get(as_float),
         Err(AccessError::ValueType)
     ));
+}
+
+#[test]
+fn arms_that_give_a_field_different_value_types_read_through_a_dynamic_handle() {
+    let b = SpecBuilder::new();
+    let (_, (of_a, of_b)) = b.field("t").choice(|c| {
+        let of_a = c.token("a", |s| {
+            s.pattern(pattern!("a"));
+            let y = s.field("y").read(int());
+            // The handle keeps the type of its own arm in expressions.
+            s.check(y.gt(0), "positive");
+            y
+        });
+        let of_b = c.token("b", |s| {
+            s.pattern(pattern!("b"));
+            let y = s.field("y").read(float());
+            s.check(y.gt(0.0), "positive");
+            y
+        });
+        (of_a, of_b)
+    });
+    let _: (Field<Int, D0, Maybe>, Field<Float, D0, Maybe>) = (of_a, of_b);
+    assert_eq!(
+        b.source(),
+        r#"t: choice {
+  "a" => a {
+    y: int
+    check y > 0 "positive"
+  }
+  "b" => b {
+    y: float
+    check y > 0.0 "positive"
+  }
+}
+"#
+    );
+    let first = read(&b, "a 3");
+    let second = read(&b, "b 2.5");
+    for y in [of_a.dynamic(), of_b.dynamic()] {
+        assert_eq!(first.get(y).unwrap().as_int(), Ok(3));
+        assert_eq!(second.get(y).unwrap().as_float(), Ok(2.5));
+    }
+    // Neither static type holds for both arms.
+    assert_eq!(first.try_get(of_a), Err(AccessError::ValueType));
+    assert_eq!(second.try_get(of_b), Err(AccessError::ValueType));
+}
+
+#[test]
+fn arms_that_give_a_field_different_depths_read_through_a_handle_of_any_depth() {
+    let b = SpecBuilder::new();
+    let (_, (of_a, of_b)) = b.field("t").each(2).choice(|c| {
+        let of_a = c.token("a", |s| {
+            s.pattern(pattern!("a"));
+            s.field("y").read(int())
+        });
+        let of_b = c.token("b", |s| {
+            s.pattern(pattern!("b"));
+            s.field("y").each(2).read(int())
+        });
+        (of_a, of_b)
+    });
+    let _: (Field<Int, D1, Maybe>, Field<Int, D2, Maybe>) = (of_a, of_b);
+    let data = read(&b, "b 5 6 a 3");
+    for y in [of_a.any_depth(), of_b.any_depth()] {
+        let y = data.get(y);
+        assert_eq!(y.len(), Some(2));
+        let row = y.get(0).unwrap();
+        assert_eq!(row.get(1).unwrap().value(), Some(6));
+        assert_eq!(y.get(1).unwrap().value(), Some(3));
+    }
+    assert!(matches!(data.try_get(of_a), Err(AccessError::Depth)));
+}
+
+#[test]
+fn a_field_below_a_record_of_one_arm_is_absent_where_the_other_arm_has_a_value() {
+    let b = SpecBuilder::new();
+    let (_, (y, z)) = b.field("t").choice(|c| {
+        c.token("a", |s| {
+            s.pattern(pattern!("a"));
+            s.field("y").read(int());
+        });
+        c.token("b", |s| {
+            s.pattern(pattern!("b"));
+            s.field("y").block(|y| y.field("z").read(int()))
+        })
+    });
+    let first = read(&b, "a 3");
+    let second = read(&b, "b 4");
+    assert_eq!(first.get(z), None);
+    assert_eq!(second.get(z), Some(4));
+    assert_eq!(first.get(y.dynamic()).unwrap().as_int(), Ok(3));
+    let record = second.get(y.dynamic()).unwrap();
+    assert_eq!(record.field("z").unwrap().as_int(), Ok(4));
+}
+
+#[test]
+fn a_field_of_an_arm_that_a_check_rules_out_builds_and_reads() {
+    let b = SpecBuilder::new();
+    let (t, y) = b.field("t").choice(|c| {
+        c.token("a", |s| {
+            s.pattern(pattern!("a"));
+            s.field("y").read(float());
+        });
+        c.token("b", |s| {
+            s.pattern(pattern!("b"));
+            s.field("y").read(int())
+        })
+    });
+    b.check(t.is("b"), "only b");
+    let data = read(&b, "b 4");
+    assert_eq!(data.get(b.required(y)), 4);
 }
 
 #[test]

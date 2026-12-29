@@ -266,3 +266,23 @@ fn text_the_language_rejects_is_a_language_error_with_its_line() {
     assert_eq!(error.call_site().unwrap().line(), line!() - 5);
     assert_eq!(error.text(), Some("x: int\nx: 0..\n"));
 }
+
+#[test]
+fn a_handle_that_does_not_fit_its_own_arm_is_a_handle_error() {
+    // The other arm has the depth that the handle claims.
+    let b = SpecBuilder::new();
+    b.field("t").choice(|c| {
+        c.token("a", |s| {
+            s.pattern(pattern!("a"));
+            s.field("y").read(int());
+        });
+        c.token("b", |s| {
+            s.pattern(pattern!("b"));
+            let xs = s.field("xs").each(2).read(int());
+            s.compute("y", xs);
+        });
+    });
+    let error = b.build().unwrap_err();
+    assert_eq!(error.kind(), BuildErrorKind::Handle);
+    assert_eq!(error.call_site().unwrap().line(), line!() - 5);
+}

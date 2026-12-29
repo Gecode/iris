@@ -21,7 +21,9 @@
 //! any view is made, so a handle of another reader spec is an error rather
 //! than a wrong value. Through a variant, a handle fits when its value type
 //! and depth agree with every arm that has the field; where the selected arm
-//! lacks it, the field is absent, so only a [`Maybe`] handle reads it.
+//! lacks it, the field is absent, so only a [`Maybe`] handle reads it. Arms
+//! that give the field different value types or depths take a dynamic
+//! handle, of value type [`Dyn`] or depth [`DynDepth`].
 use crate::record::{Column as Storage, RecordRef, Schema};
 use crate::value::{AccessError, Data};
 use gecode_iris_sema::BigInt as BigIntValue;
@@ -186,7 +188,8 @@ fn walk<'a>(
     mut in_arm: bool,
 ) -> Result<Step<'a>, AccessError> {
     // Below an arm of a variant, a field that the arm's records lack is
-    // absent, as the schema check allows.
+    // absent, as the schema check allows, and so is one below a value that
+    // is a record only in another arm.
     loop {
         match value.schema() {
             Schema::Optional(_) => match value.optional()? {
@@ -208,7 +211,9 @@ fn walk<'a>(
                 value = match value.field(name) {
                     Ok(field) => field,
                     Err(AccessError::UnselectedArm(_)) => return Ok(Step::Absent),
-                    Err(AccessError::UnknownEntry(_)) if in_arm => return Ok(Step::Absent),
+                    Err(AccessError::UnknownEntry(_) | AccessError::ExpectedRecord) if in_arm => {
+                        return Ok(Step::Absent);
+                    }
                     Err(error) => return Err(error),
                 };
                 path = rest;
@@ -220,16 +225,20 @@ fn walk<'a>(
 /// Push the schemas at the end of `path` below `schema`, each with the
 /// number of arrays the path crosses to it: one for each arm of a variant
 /// that has the next field. Below an arm, a field that the arm lacks, as
-/// when a check leaves only other arms, reaches nothing and is absent.
+/// when a check leaves only other arms, or one below a value that is not a
+/// record, reaches nothing and is absent. The variants on the path enter
+/// only the arms with the tags `own`, outermost first, and every arm once
+/// `own` is used up.
 fn reach<'a>(
     schema: &'a Schema,
     path: &[&str],
+    own: &[&str],
     (arrays, in_arm): (usize, bool),
     leaves: &mut Vec<(&'a Schema, usize)>,
 ) -> Result<(), AccessError> {
     match schema {
-        Schema::Optional(inner) => reach(inner, path, (arrays, in_arm), leaves),
-        Schema::Array(element) => reach(element, path, (arrays + 1, in_arm), leaves),
+        Schema::Optional(inner) => reach(inner, path, own, (arrays, in_arm), leaves),
+        Schema::Array(element) => reach(element, path, own, (arrays + 1, in_arm), leaves),
         _ => {
             let Some((name, rest)) = path.split_first() else {
                 leaves.push((schema, arrays));
@@ -237,19 +246,25 @@ fn reach<'a>(
             };
             match schema {
                 Schema::Record(fields) => match fields.iter().find(|field| field.name == *name) {
-                    Some(field) => reach(&field.schema, rest, (arrays, in_arm), leaves),
+                    Some(field) => reach(&field.schema, rest, own, (arrays, in_arm), leaves),
                     None if in_arm => Ok(()),
                     None => Err(AccessError::UnknownEntry((*name).into())),
                 },
                 Schema::Variant(arms) => {
+                    let (tag, own) = match own.split_first() {
+                        Some((tag, inner)) => (Some(*tag), inner),
+                        None => (None, own),
+                    };
                     let fields = arms
                         .iter()
+                        .filter(|arm| tag.is_none_or(|tag| arm.tag == tag))
                         .filter_map(|arm| arm.fields.iter().find(|field| field.name == *name));
                     for field in fields {
-                        reach(&field.schema, rest, (arrays, true), leaves)?;
+                        reach(&field.schema, rest, own, (arrays, true), leaves)?;
                     }
                     Ok(())
                 }
+                _ if in_arm => Ok(()),
                 _ => Err(AccessError::ExpectedRecord),
             }
         }
@@ -645,7 +660,7 @@ pub fn view<'a, V: Leaf, D: Depth, O: Presence>(
     path: &'a [&'a str],
 ) -> Result<D::View<'a, V, O>, AccessError> {
     let record = data.record().ok_or(AccessError::ExpectedRecord)?;
-    fits::<V, D>(record.schema(), path)?;
+    fits::<V, D>(record.schema(), path, &[])?;
     D::view::<V, O>(walk(record.root(), path, false)?)
 }
 
@@ -653,11 +668,18 @@ pub fn view<'a, V: Leaf, D: Depth, O: Presence>(
 /// the field at `path` of `schema`, before any data: what [`view`] checks,
 /// and for [`Required`] that every successful read gives the field a value
 /// at each of its positions ([`AccessError::Absent`] otherwise).
+///
+/// `own` has the tags of the choice arms that define the field, outermost
+/// first, when the handle comes from a statement in them: its value type and
+/// depth are then those of its own arm, whatever other arms give the field.
+/// [`view`] reads such a handle only when every arm agrees. With no tags, the
+/// handle must fit every arm.
 pub fn check<V: Leaf, D: Depth, O: Presence>(
     schema: &Schema,
     path: &[&str],
+    own: &[&str],
 ) -> Result<(), AccessError> {
-    fits::<V, D>(schema, path)?;
+    fits::<V, D>(schema, path, own)?;
     if O::REQUIRED && !always_present(schema, path) {
         return Err(AccessError::Absent);
     }
@@ -665,10 +687,14 @@ pub fn check<V: Leaf, D: Depth, O: Presence>(
 }
 
 /// Whether the field at `path` of `schema` has value type `V` and depth `D`,
-/// in every arm of a variant that has it.
-fn fits<V: Leaf, D: Depth>(schema: &Schema, path: &[&str]) -> Result<(), AccessError> {
+/// in every arm of a variant that has it, or in the arms with the tags `own`.
+fn fits<V: Leaf, D: Depth>(
+    schema: &Schema,
+    path: &[&str],
+    own: &[&str],
+) -> Result<(), AccessError> {
     let mut leaves = Vec::new();
-    reach(schema, path, (0, false), &mut leaves)?;
+    reach(schema, path, own, (0, false), &mut leaves)?;
     for (leaf, arrays) in leaves {
         if !V::accepts(leaf) {
             return Err(AccessError::ValueType);

@@ -214,7 +214,7 @@ pub fn narrow<V: Integer, D: FixedDepth, O: Presence, T: Narrow>(
     path: &[&str],
 ) -> Result<Result<D::Owned<T, O>, NarrowingError>, AccessError> {
     let record = data.record().ok_or(AccessError::ExpectedRecord)?;
-    fits::<V, D>(record.schema(), path)?;
+    fits::<V, D>(record.schema(), path, &[])?;
     let mut trail = Trail {
         names: path,
         indices: Vec::new(),

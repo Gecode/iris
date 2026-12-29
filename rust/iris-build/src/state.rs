@@ -72,13 +72,19 @@ pub(crate) struct Definition {
     pub site: CallSite,
 }
 
+/// `handle::check` of a value type, depth and presence, which takes the schema,
+/// the path and the tags of the arms that define the field.
+pub(crate) type HandleCheck = fn(&Schema, &[&str], &[&str]) -> Result<(), AccessError>;
+
 /// A handle of a result field that the builder returned, with the check of
 /// its value type, depth and presence.
 #[derive(Debug)]
 pub(crate) struct Returned {
     pub path: &'static [&'static str],
     pub site: CallSite,
-    pub check: fn(&Schema, &[&str]) -> Result<(), AccessError>,
+    /// The tags of the choice arms the field is defined in, outermost first.
+    pub arms: Vec<&'static str>,
+    pub check: HandleCheck,
 }
 
 #[derive(Debug)]
@@ -94,6 +100,8 @@ pub(crate) struct RecordNode {
 pub(crate) struct LexicalScope {
     pub parent: Option<usize>,
     pub record: usize,
+    /// The tag of the choice arm that the scope is the block of.
+    pub tag: Option<&'static str>,
     pub names: Vec<(&'static str, usize)>,
 }
 
@@ -135,6 +143,7 @@ impl State {
             scopes: vec![LexicalScope {
                 parent: None,
                 record: 0,
+                tag: None,
                 names: Vec::new(),
             }],
             open: vec![0],
@@ -225,9 +234,36 @@ impl State {
         self.scopes.push(LexicalScope {
             parent: Some(parent),
             record,
+            tag: None,
             names: Vec::new(),
         });
         self.scopes.len() - 1
+    }
+
+    /// The block of the choice arm `tag`, whose fields join `record`.
+    pub fn arm_scope(&mut self, parent: usize, record: usize, tag: &'static str) -> usize {
+        let scope = self.scope(parent, record);
+        self.scopes[scope].tag = Some(tag);
+        scope
+    }
+
+    /// The tags of the choice arms that `origin` is defined in, outermost
+    /// first.
+    fn arms(&self, origin: Origin) -> Vec<&'static str> {
+        let mut tags = Vec::new();
+        let mut scope = match origin {
+            Origin::Definition {
+                builder,
+                definition,
+            } if builder == self.id => Some(self.definitions[definition as usize].scope),
+            _ => None,
+        };
+        while let Some(id) = scope {
+            tags.extend(self.scopes[id].tag);
+            scope = self.scopes[id].parent;
+        }
+        tags.reverse();
+        tags
     }
 
     pub fn define(
@@ -281,6 +317,7 @@ impl State {
             self.returned.push(Returned {
                 path,
                 site,
+                arms: self.arms(origin),
                 check: handle::check::<V, D, O>,
             });
         }

@@ -39,6 +39,11 @@ in results and have no field handle. Expressions are typed by their value type,
 and Iris 1.0 has no numeric promotion, so an int with a float does not compile;
 `.dynamic()` leaves such a choice to `build()`.
 
+The arms of a choice may give one field different value types or depths. Each
+arm's handle has the types of its own arm, and `build()` checks it there. To
+read such a field, take a dynamic form of either handle: `data.get(y.dynamic())`
+leaves the value type to the data and `data.get(y.any_depth())` the depth.
+
 The crate checks scope discipline, provenance, printable text and references,
 and leaves the language checks to `Spec::parse`. After parsing, `build()` checks
 every handle the builder returned against the success schema, its value type,

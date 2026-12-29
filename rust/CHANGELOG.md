@@ -37,6 +37,10 @@
   `#[non_exhaustive]`, since later language versions add codes. To migrate,
   compare `error.code.as_str()` with the code's text or add a wildcard arm.
 
+- `gecode_iris_core::handle::check` takes the tags of the choice arms that
+  define the field, and checks the value type and depth in those arms alone.
+  To migrate, pass `&[]` for a handle that must fit every arm.
+
 - Plumbing of the builder and the CLI is hidden from the documentation and
   outside the API contract: `Spec::with_call_sites`, `Spec::call_sites`,
   `CallSites`, the `summary` module and `Error::from_spec`. `Debug` on
@@ -216,6 +220,13 @@
 
 ### Library
 
+- `gecode_iris::build` accepts a choice whose arms give one field different
+  value types or depths: `build()` checks a handle against the arm it was made
+  in, where it refused the handle of every such field. The new
+  `Field::any_depth()` leaves the depth to the data, as `dynamic()` leaves the
+  value type, and either reads the field of whichever arm was selected. A field
+  below a record of one arm is absent where the selected arm has another value
+  in its place.
 - A view merges the records that one path reaches through several arms of a
   choice, in every language and in `iris!` and builder programs: the WCNF
   reader's `formula_clauses` is a list of records with handles for its
