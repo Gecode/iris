@@ -2445,17 +2445,18 @@ public:
   }
 
   /// `name: "LABEL" scalar default value`: the value when the section is
-  /// missing
+  /// missing. The default makes the field as present as the block of the
+  /// sections, so inside a choice arm it is Maybe.
   template <class V>
   // A statement, whose handle the caller may not need:
   // NOLINTNEXTLINE(modernize-use-nodiscard)
-  Field<V, E, Presence::Required>
+  Field<V, E, P>
   read_or(const Scalar<V> &scalar,
           const Expr<typename detail::InExpression<V>::Type> &fallback) const {
     detail::begin_arm(core_, defaulted(detail::arm_head(core_, false), scalar,
                                        fallback.ops()));
-    return detail::field<V, E, Presence::Required>(detail::arm_field(
-        core_, false, detail::typed<V, E, Presence::Required>()));
+    return detail::field<V, E, P>(
+        detail::arm_field(core_, false, detail::typed<V, E, P>()));
   }
 
   /// `name: "LABEL" { ... }`
@@ -2630,17 +2631,17 @@ public:
         core_, false, detail::typed<V, E, Presence::Maybe>()));
   }
 
-  /// `... of scalar default value`
+  /// `... of scalar default value`, as present as the block of the sections
   template <class V>
   // A statement, whose handle the caller may not need:
   // NOLINTNEXTLINE(modernize-use-nodiscard)
-  Field<V, E, Presence::Required>
+  Field<V, E, P>
   read_or(const Scalar<V> &scalar,
           const Expr<typename detail::InExpression<V>::Type> &fallback) const {
     detail::begin_arm(core_, Arm<D, P, E, Presence::Maybe>::defaulted(
                                  core_.modifier, scalar, fallback.ops()));
-    return detail::field<V, E, Presence::Required>(detail::arm_field(
-        core_, false, detail::typed<V, E, Presence::Required>()));
+    return detail::field<V, E, P>(
+        detail::arm_field(core_, false, detail::typed<V, E, P>()));
   }
 
   /// `... of { ... }`

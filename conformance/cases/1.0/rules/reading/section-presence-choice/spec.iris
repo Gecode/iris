@@ -1,0 +1,38 @@
+n: 0..
+blocks: [n] choice {
+  line "BLOCK" => block {
+    sections until "END" {
+      cap: "CAP" int default 4
+      size: "SIZE" int
+      optional name: "NAME" word
+      required when cap > 4 why: "WHY" word
+      many pair: "PAIR" {
+        a: int,
+        b: int
+      }
+      weights: "W" keyed 1..2 of int default 1
+      sparse: "S" keyed 1..2 of int
+      optional tail: after "TAIL" {
+        sections until "DONE" {
+          limit: "LIMIT" int default 9
+        }
+      }
+    }
+    inner: choice {
+      line "DEEP" => deep {
+        sections until "END" {
+          level: "LEVEL" int default 2
+          depth: "DEPTH" int default 0
+        }
+      }
+      line "FLAT" => flat {
+        level: int
+      }
+    }
+  }
+  line "SHORT" => short {
+    sections until "END" {
+      cap: "CAP" int default 3
+    }
+  }
+}

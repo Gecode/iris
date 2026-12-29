@@ -1,7 +1,7 @@
 //! Typed reads through the handles a builder returns.
 use gecode_iris_build::{
     BigInt, D0, D1, D2, Dyn, DynDepth, ExprExt, Field, Float, Int, Maybe, Required, SpecBuilder,
-    Str, bigint, float, int, lit, matrix, pattern, range, word,
+    Str, bigint, float, int, lit, matrix, pattern, range, until, word,
 };
 use gecode_iris_core::{AccessError, Data, Params};
 
@@ -76,6 +76,133 @@ fn a_branch_field_is_maybe_and_can_be_asserted() {
     let data = read(&b, "circle 3\n");
     assert_eq!(data.get(r), Some(3));
     assert_eq!(data.get(w), None);
+}
+
+/// The text that the next test builds. Each builder has the test, with the
+/// same text.
+const SECTION_PRESENCE: &str = r#"rows: [3] choice {
+  line "FULL" => full {
+    sections until "END" {
+      cap: "CAP" int default 4
+      optional name: "NAME" word
+      required when cap > 4 why: "WHY" word
+      many tags: "TAG" word
+      weights: "W" keyed 1..2 of int default 1
+      slots: "S" keyed 1..2 of int
+      optional tail: after "TAIL" {
+        sections until "DONE" {
+          limit: "LIMIT" int default 9
+        }
+      }
+    }
+    inner: choice {
+      line "DEEP" => deep {
+        sections until "END" {
+          level: "LEVEL" int default 2
+        }
+      }
+      line "FLAT" => flat {}
+    }
+  }
+  line "SHORT" => short {
+    sections until "END" {
+      cap: "CAP" int default 3
+    }
+  }
+}
+"#;
+
+#[test]
+fn a_section_arm_in_a_choice_arm_is_maybe_with_any_modifier() {
+    let b = SpecBuilder::new();
+    let (_, (cap, name, why, tags, weights, slots, limit, level)) =
+        b.field("rows").each(3).choice(|c| {
+            let full = c.line("full", |s| {
+                s.pattern(pattern!("FULL"));
+                let (cap, name, why, tags, weights, slots, limit) =
+                    s.sections(until("END")).arms(|a| {
+                        let cap = a.arm("cap", &["CAP"]).read_or(int(), 4);
+                        let name = a.arm("name", &["NAME"]).optional().read(word());
+                        let why = a.arm("why", &["WHY"]).required_when(cap.gt(4)).read(word());
+                        let tags = a.arm("tags", &["TAG"]).many().read(word());
+                        let weights = a.arm("weights", &["W"]).keyed(1, 2).read_or(int(), 1);
+                        let slots = a.arm("slots", &["S"]).keyed(1, 2).read(int());
+                        let (_, limit) = a.arm("tail", &["TAIL"]).optional().after(|r| {
+                            r.block(|s| {
+                                s.sections(until("DONE"))
+                                    .arms(|a| a.arm("limit", &["LIMIT"]).read_or(int(), 9))
+                            })
+                        });
+                        (cap, name, why, tags, weights, slots, limit)
+                    });
+                let (_, level) = s.field("inner").choice(|c| {
+                    let level = c.line("deep", |s| {
+                        s.pattern(pattern!("DEEP"));
+                        s.sections(until("END"))
+                            .arms(|a| a.arm("level", &["LEVEL"]).read_or(int(), 2))
+                    });
+                    c.line("flat", |s| s.pattern(pattern!("FLAT")));
+                    level
+                });
+                (cap, name, why, tags, weights, slots, limit, level)
+            });
+            c.line("short", |s| {
+                s.pattern(pattern!("SHORT"));
+                s.sections(until("END"))
+                    .arms(|a| a.arm("cap", &["CAP"]).read_or(int(), 3));
+            });
+            full
+        });
+    let _: Field<Int, D1, Maybe> = cap;
+    let _: Field<Str, D1, Maybe> = name;
+    let _: Field<Str, D1, Maybe> = why;
+    let _: Field<Str, D2, Maybe> = tags;
+    let _: Field<Int, D2, Maybe> = weights;
+    let _: Field<Int, D2, Maybe> = slots;
+    let _: Field<Int, D1, Maybe> = limit;
+    let _: Field<Int, D1, Maybe> = level;
+    // Every arm of `rows` has a cap.
+    let cap: Field<Int, D1> = b.required(cap);
+    assert_eq!(b.source(), SECTION_PRESENCE);
+    let data = read(
+        &b,
+        "FULL\nCAP 5\nWHY big\nTAG a\nW 2 7\nS 1 8\nTAIL\nDONE\nEND\nDEEP\nEND\n\
+         SHORT\nEND\nFULL\nEND\nFLAT\n",
+    );
+    let ints = |field: Field<Int, D1, Maybe>| {
+        let column = data.get(field).expect("the array of rows is present");
+        column.iter().collect::<Vec<Option<i64>>>()
+    };
+    assert_eq!(data.get(cap).iter().collect::<Vec<_>>(), [5, 3, 4]);
+    assert_eq!(ints(limit), [Some(9), None, None]);
+    assert_eq!(ints(level), [Some(2), None, None]);
+    let strings = |field: Field<Str, D1, Maybe>| {
+        let column = data.get(field).expect("the array of rows is present");
+        column.iter().collect::<Vec<_>>()
+    };
+    assert_eq!(strings(name), [None, None, None]);
+    assert_eq!(strings(why), [Some("big"), None, None]);
+    let rows = |field: Field<Int, D2, Maybe>| {
+        let rows = data.get(field).expect("the array of rows is present");
+        rows.iter()
+            .map(|row| row.map(|row| row.iter().collect::<Vec<Option<i64>>>()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        rows(weights),
+        [Some(vec![Some(1), Some(7)]), None, Some(vec![Some(1); 2])]
+    );
+    assert_eq!(
+        rows(slots),
+        [Some(vec![Some(8), None]), None, Some(vec![None; 2])]
+    );
+    let tags: Vec<Option<usize>> = data
+        .get(tags)
+        .expect("the array of rows is present")
+        .iter()
+        .map(|row| row.map(|row| row.len()))
+        .collect();
+    assert_eq!(tags, [Some(1), None, Some(0)]);
 }
 
 #[test]

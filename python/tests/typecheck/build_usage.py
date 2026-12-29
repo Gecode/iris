@@ -107,6 +107,16 @@ def presence(data: iris.Data) -> None:
             xs = points.field("xs").each(n).read(ib.int_)
     assert_type(data[radius], float | None)
     assert_type(data[xs], list[int | None] | None)
+    # A default makes a section arm as present as the block of the sections.
+    with (
+        b.field("block").choice() as block,
+        block.line("full") as full,
+        full.sections(ib.eof()) as arms,
+    ):
+        cap = arms.arm("cap", "CAP").read_or(ib.int_, 4)
+        weights = arms.arm("weights", "W").keyed(1, 2).read_or(ib.int_, 1)
+    assert_type(data[cap], int | None)
+    assert_type(data[weights], list[int | None] | None)
     sure = b.required(xs)
     assert_type(data[sure], list[int])
     unsure = ib.maybe(n)

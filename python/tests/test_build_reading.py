@@ -66,6 +66,90 @@ def test_a_branch_field_is_maybe_and_can_be_asserted() -> None:
     assert data[w] is None
 
 
+# The text that the next test builds. Each builder has the test, with the
+# same text.
+SECTION_PRESENCE = """\
+rows: [3] choice {
+  line "FULL" => full {
+    sections until "END" {
+      cap: "CAP" int default 4
+      optional name: "NAME" word
+      required when cap > 4 why: "WHY" word
+      many tags: "TAG" word
+      weights: "W" keyed 1..2 of int default 1
+      slots: "S" keyed 1..2 of int
+      optional tail: after "TAIL" {
+        sections until "DONE" {
+          limit: "LIMIT" int default 9
+        }
+      }
+    }
+    inner: choice {
+      line "DEEP" => deep {
+        sections until "END" {
+          level: "LEVEL" int default 2
+        }
+      }
+      line "FLAT" => flat {}
+    }
+  }
+  line "SHORT" => short {
+    sections until "END" {
+      cap: "CAP" int default 3
+    }
+  }
+}
+"""
+
+
+def test_a_section_arm_in_a_choice_arm_is_maybe_with_any_modifier() -> None:
+    b = ib.SpecBuilder()
+    with b.field("rows").each(3).choice() as c:
+        with c.line("full") as s:
+            s.pattern("FULL")
+            with s.sections(ib.until("END")) as a:
+                cap = a.arm("cap", "CAP").read_or(ib.int_, 4)
+                name = a.arm("name", "NAME").optional().read(ib.word)
+                why = a.arm("why", "WHY").required_when(cap > 4).read(ib.word)
+                tags = a.arm("tags", "TAG").many().read(ib.word)
+                weights = a.arm("weights", "W").keyed(1, 2).read_or(ib.int_, 1)
+                slots = a.arm("slots", "S").keyed(1, 2).read(ib.int_)
+                with (
+                    a.arm("tail", "TAIL").optional().after().block() as tail,
+                    tail.sections(ib.until("DONE")) as parts,
+                ):
+                    limit = parts.arm("limit", "LIMIT").read_or(ib.int_, 9)
+            with s.field("inner").choice() as inner:
+                with inner.line("deep") as deep:
+                    deep.pattern("DEEP")
+                    with deep.sections(ib.until("END")) as a:
+                        level = a.arm("level", "LEVEL").read_or(ib.int_, 2)
+                with inner.line("flat") as flat:
+                    flat.pattern("FLAT")
+        with c.line("short") as s:
+            s.pattern("SHORT")
+            with s.sections(ib.until("END")) as a:
+                a.arm("cap", "CAP").read_or(ib.int_, 3)
+    for field in (cap, name, why, tags, weights, slots, limit, level):
+        assert field._maybe
+    # Every arm of ``rows`` has a cap.
+    cap = b.required(cap)
+    assert b.source() == SECTION_PRESENCE
+    data = read(
+        b,
+        "FULL\nCAP 5\nWHY big\nTAG a\nW 2 7\nS 1 8\nTAIL\nDONE\nEND\nDEEP\nEND\n"
+        "SHORT\nEND\nFULL\nEND\nFLAT\n",
+    )
+    assert data[cap] == [5, 3, 4]
+    assert data[name] == [None, None, None]
+    assert data[why] == ["big", None, None]
+    assert data[tags] == [["a"], None, []]
+    assert data[weights] == [[1, 7], None, [1, 1]]
+    assert data[slots] == [[8, None], None, [None, None]]
+    assert data[limit] == [9, None, None]
+    assert data[level] == [2, None, None]
+
+
 def test_computed_fields_read_through_the_handles_compute_as_gives_them() -> None:
     b = ib.SpecBuilder()
     with b.field("xs").each(2).block() as r:

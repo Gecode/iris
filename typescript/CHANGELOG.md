@@ -181,6 +181,12 @@
   so a spec of 256 nested blocks reads instead of trapping.
 - The conformance driver's message for `catalog --format dzn` is the Rust
   driver's.
+- `readOr` on a sections arm, keyed or not, returns a handle with the presence
+  of the block that holds the sections: `"maybe"` inside a choice arm or an
+  optional section, where it was `"required"` and `build()` refused a field
+  that another arm of the choice lacks. Pass the handle of a field that every
+  arm has to `required`. `KeyedArm` has that presence as its second type
+  parameter.
 - A view and a builder program have one handle for a field that several arms
   of a choice reach by one path, also below an array that each arm has: the
   WCNF view reads the clauses of either form with precise handles, where

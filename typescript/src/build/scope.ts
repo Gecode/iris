@@ -591,11 +591,12 @@ export class Arm<E extends HandleDepth, Q extends Presence> {
     })[0];
   }
 
-  /** `name: "LABEL" scalar default value`: the value when the section is missing. */
-  readOr<V extends HandleValue>(
-    scalar: Scalar<V>,
-    fallback: Operand<ExprOf<V>>,
-  ): Field<V, E, "required"> {
+  /**
+   * `name: "LABEL" scalar default value`: the value when the section is
+   * missing. The default makes the field as present as the block of the
+   * sections, so inside a choice arm it is `"maybe"`.
+   */
+  readOr<V extends HandleValue>(scalar: Scalar<V>, fallback: Operand<ExprOf<V>>): Field<V, E, Q> {
     this.#arms.begin(this.#site, [
       ...this.head(false),
       ...scalar.tokens,
@@ -605,7 +606,7 @@ export class Arm<E extends HandleDepth, Q extends Presence> {
     return this.#arms.field(this.#name, false, this.#site, {
       valueType: scalar.valueType,
       depth: this.#depth,
-      presence: "required",
+      presence: this.#presence,
     })[0];
   }
 
@@ -657,7 +658,7 @@ export class Arm<E extends HandleDepth, Q extends Presence> {
    * `name: "LABEL" keyed lo..hi of ...`: sections keyed by a number in the
    * label's line, one element per key.
    */
-  keyed(low: Operand<"int">, high: Operand<"int">): KeyedArm<Next<E>> {
+  keyed(low: Operand<"int">, high: Operand<"int">): KeyedArm<Next<E>, Q> {
     return new KeyedArm(
       new Arm(
         this.#arms,
@@ -673,7 +674,7 @@ export class Arm<E extends HandleDepth, Q extends Presence> {
         ],
         this.#site,
         nextOf(this.#depth),
-        "maybe",
+        this.#presence,
       ),
     );
   }
@@ -741,12 +742,15 @@ export class DiscardArm<E extends HandleDepth, Q extends Presence> {
   }
 }
 
-/** A keyed arm being written: a slot without a section is absent unless the arm has a default. */
-export class KeyedArm<E extends HandleDepth> {
-  readonly #arm: Arm<E, "maybe">;
+/**
+ * A keyed arm being written: a slot without a section is absent unless the
+ * arm has a default. `Q` is the presence of the block of the sections.
+ */
+export class KeyedArm<E extends HandleDepth, Q extends Presence> {
+  readonly #arm: Arm<E, Q>;
 
   /** @internal */
-  constructor(arm: Arm<E, "maybe">) {
+  constructor(arm: Arm<E, Q>) {
     this.#arm = arm;
   }
 
@@ -761,11 +765,8 @@ export class KeyedArm<E extends HandleDepth> {
     })[0];
   }
 
-  /** `... of scalar default value`. */
-  readOr<V extends HandleValue>(
-    scalar: Scalar<V>,
-    fallback: Operand<ExprOf<V>>,
-  ): Field<V, E, "required"> {
+  /** `... of scalar default value`, as present as the block of the sections. */
+  readOr<V extends HandleValue>(scalar: Scalar<V>, fallback: Operand<ExprOf<V>>): Field<V, E, Q> {
     const arm = this.#arm;
     arm.arms.begin(arm.site, [
       ...arm.modifier,
@@ -776,7 +777,7 @@ export class KeyedArm<E extends HandleDepth> {
     return arm.arms.field(arm.armName, false, arm.site, {
       valueType: scalar.valueType,
       depth: arm.depth,
-      presence: "required",
+      presence: arm.presence,
     })[0];
   }
 

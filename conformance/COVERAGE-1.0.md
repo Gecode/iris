@@ -6,7 +6,7 @@ exercise it. Each section below matches one heading of
 [Values](../spec/1.0/values.md), [Reading](../spec/1.0/reading.md),
 [Operations](../spec/1.0/operations.md), [Data](../spec/1.0/data.md) and
 [Errors](../spec/1.0/errors.md). A row names one rule and some of the cases
-that test it, not every one. It has 231 rule rows in 34 sections.
+that test it, not every one. It has 232 rule rows in 34 sections.
 
 The kind of a case says where it comes from:
 
@@ -214,6 +214,7 @@ keeps its own [coverage map](COVERAGE.md).
 | A repeated arm fails before its payload | [cases--section-duplicate](cases/1.0/spec-examples/cases--section-duplicate), [cases--malformed-known-section](cases/1.0/spec-examples/cases--malformed-known-section) | Example |
 | Without `after` an arm takes a scalar reader or a block | [section-arm-array](cases/1.0/rules/reading/section-arm-array), [section-arm-chars](cases/1.0/rules/reading/section-arm-chars) | New |
 | Labels follow `after` | [section-after-without-label](cases/1.0/rules/reading/section-after-without-label) | New |
+| Inside a choice arm each form of arm keeps its presence, and a default gives a value wherever its block is read | [section-presence-choice](cases/1.0/rules/reading/section-presence-choice) | New |
 
 ## [Keyed rows and matrices](../spec/1.0/reading.md#keyed-rows-and-matrices)
 

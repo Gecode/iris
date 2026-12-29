@@ -30,6 +30,11 @@
   value type, and either reads the field of whichever arm was selected. A
   field below a record of one arm is absent where the selected arm has another
   value in its place.
+- `read_or` on a sections arm, keyed or not, returns a handle with the
+  presence of the block that holds the sections: `Presence::Maybe` inside a
+  choice arm or an optional section, where it was `Presence::Required` and
+  `build()` refused a field that another arm of the choice lacks. Pass the
+  handle of a field that every arm has to `required`.
 - A view and a builder program have one handle for a field that several arms
   of a choice reach by one path, also below an array that each arm has: the
   WCNF view reads the clauses of either form with precise handles, where

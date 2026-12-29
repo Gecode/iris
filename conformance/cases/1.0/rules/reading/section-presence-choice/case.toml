@@ -1,0 +1,9 @@
+# Derivation: A defaulted section always yields a value, so blocks 2 and 3 have the defaults 3 and
+#   4 of cap. A field that some arms of a choice lack is absent where another arm was selected,
+#   and so is one below an absent optional section, whatever its own arm says. Block 1 has the
+#   default 9 of limit in its empty tail, and block 3 has no tail. Weights take 1 for a missing
+#   key, where the slots of sparse stay null. Cap and level are in every arm of their choice, but
+#   block 2 has no inner choice.
+operation = "read"
+section = "spec/1.0/reading.md#sections"
+source = "spec:spec/1.0/reading.md#sections"

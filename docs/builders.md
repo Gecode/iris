@@ -107,8 +107,9 @@ leave its field absent: Rust `Option`, C++ `std::optional`, Java
 `@Nullable`, Kotlin `T?`, Python `T | None`, TypeScript `T | undefined`.
 The success schema of the checked spec decides it, not the builder's own
 flow analysis. Fields of an `optional` or `required when` sections arm,
-and a field that some arms of a choice lack, are optional. Both arms of
-`if c then R else R` read one schema, so a field read through either
+and a field that some arms of a choice lack, are optional. A sections arm
+with a default is as present as the block that holds the sections. Both arms
+of `if c then R else R` read one schema, so a field read through either
 keeps the presence it has outside. A check can establish more, as
 `check present(x)` or a check that leaves only the arms that have the field
 ([what a successful check establishes](../spec/1.0/values.md#what-a-successful-check-establishes)).

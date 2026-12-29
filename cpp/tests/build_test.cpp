@@ -3,8 +3,8 @@
 // and call sites, handles that fit or do not fit the success schema,
 // `required`, locals without handles, handles and data that outlive the
 // builder and the spec, narrowing through handles, fields of another
-// arm below an array, choice arms that give one field different types, and
-// subnormal float literals.
+// arm below an array, choice arms that give one field different types, the
+// presence of section arms inside a choice arm, and subnormal float literals.
 
 #include <iris/build.hpp>
 #include <iris/iris.hpp>
@@ -139,6 +139,159 @@ void arrays_blocks_sections_and_expressions() {
   check(data.get(t).size() == 2 && data.get(t)[1] == 6, "many arm");
   check(data.get(cells)[1][0] == 3, "cells");
   check(rows.path() == "rows" && cells.path() == "rows.cells", "paths");
+}
+
+/// The text that the next test builds. Each builder has the test, with the
+/// same text.
+constexpr std::string_view section_presence = R"(rows: [3] choice {
+  line "FULL" => full {
+    sections until "END" {
+      cap: "CAP" int default 4
+      optional name: "NAME" word
+      required when cap > 4 why: "WHY" word
+      many tags: "TAG" word
+      weights: "W" keyed 1..2 of int default 1
+      slots: "S" keyed 1..2 of int
+      optional tail: after "TAIL" {
+        sections until "DONE" {
+          limit: "LIMIT" int default 9
+        }
+      }
+    }
+    inner: choice {
+      line "DEEP" => deep {
+        sections until "END" {
+          level: "LEVEL" int default 2
+        }
+      }
+      line "FLAT" => flat {}
+    }
+  }
+  line "SHORT" => short {
+    sections until "END" {
+      cap: "CAP" int default 3
+    }
+  }
+}
+)";
+
+template <class T> using MaybeColumn = std::vector<std::optional<T>>;
+
+/// The elements of the column of `field` in `data`, each absent or a value
+template <class V>
+MaybeColumn<V> column(const iris::Data &data,
+                      const Field<V, 1, Presence::Maybe> &field) {
+  MaybeColumn<V> values;
+  const auto found = data.get(field);
+  check(found.has_value(), "the array of rows is present");
+  for (std::size_t i = 0; found && i < found->size(); i++) {
+    const auto element = (*found)[i];
+    values.push_back(element ? std::optional<V>(V(*element)) : std::nullopt);
+  }
+  return values;
+}
+
+/// The rows of `field` in `data`, each absent or a column as above
+template <class V>
+std::vector<std::optional<MaybeColumn<V>>>
+rows(const iris::Data &data, const Field<V, 2, Presence::Maybe> &field) {
+  std::vector<std::optional<MaybeColumn<V>>> values;
+  const auto found = data.get(field);
+  check(found.has_value(), "the array of rows is present");
+  for (std::size_t i = 0; found && i < found->size(); i++) {
+    const auto row = (*found)[i];
+    if (!row) {
+      values.push_back(std::nullopt);
+      continue;
+    }
+    MaybeColumn<V> cells;
+    for (std::size_t j = 0; j < row->size(); j++) {
+      const auto cell = (*row)[j];
+      cells.push_back(cell ? std::optional<V>(V(*cell)) : std::nullopt);
+    }
+    values.emplace_back(std::move(cells));
+  }
+  return values;
+}
+
+void a_section_arm_in_a_choice_arm_is_maybe_with_any_modifier() {
+  SpecBuilder b;
+  const auto handles = std::get<1>(b.field("rows").each(3).choice([](auto &c) {
+    const auto full = c.line("full", [](auto &s) {
+      s.pattern(pattern("FULL"));
+      const auto arms = s.sections(until("END")).arms([](auto &a) {
+        auto cap = a.arm("cap", {"CAP"}).read_or(int_(), 4);
+        auto name = a.arm("name", {"NAME"}).optional().read(word());
+        auto why = a.arm("why", {"WHY"}).required_when(cap > 4).read(word());
+        auto tags = a.arm("tags", {"TAG"}).many().read(word());
+        auto weights = a.arm("weights", {"W"}).keyed(1, 2).read_or(int_(), 1);
+        auto slots = a.arm("slots", {"S"}).keyed(1, 2).read(int_());
+        auto limit =
+            std::get<1>(a.arm("tail", {"TAIL"}).optional().after([](auto r) {
+              return r.block([](auto &tail) {
+                return tail.sections(until("DONE")).arms([](auto &parts) {
+                  return parts.arm("limit", {"LIMIT"}).read_or(int_(), 9);
+                });
+              });
+            }));
+        return std::tuple(cap, name, why, tags, weights, slots, limit);
+      });
+      const auto level = std::get<1>(s.field("inner").choice([](auto &i) {
+        const auto deep = i.line("deep", [](auto &d) {
+          d.pattern(pattern("DEEP"));
+          return d.sections(until("END")).arms([](auto &a) {
+            return a.arm("level", {"LEVEL"}).read_or(int_(), 2);
+          });
+        });
+        i.line("flat", [](auto &f) { f.pattern(pattern("FLAT")); });
+        return deep;
+      }));
+      return std::tuple_cat(arms, std::tuple(level));
+    });
+    c.line("short", [](auto &s) {
+      s.pattern(pattern("SHORT"));
+      s.sections(until("END")).arms([](auto &a) {
+        static_cast<void>(a.arm("cap", {"CAP"}).read_or(int_(), 3));
+      });
+    });
+    return full;
+  }));
+  using Ints = Field<std::int64_t, 1, Presence::Maybe>;
+  using IntRows = Field<std::int64_t, 2, Presence::Maybe>;
+  using Strings = Field<std::string, 1, Presence::Maybe>;
+  using StringRows = Field<std::string, 2, Presence::Maybe>;
+  static_assert(std::same_as<std::remove_const_t<decltype(handles)>,
+                             std::tuple<Ints, Strings, Strings, StringRows,
+                                        IntRows, IntRows, Ints, Ints>>);
+  const auto &[some_cap, name, why, tags, weights, slots, limit, level] =
+      handles;
+  // Every arm of `rows` has a cap.
+  const Field<std::int64_t, 1> cap = b.required(some_cap);
+  check_text(b, section_presence);
+  const iris::Data data = b.build().read_text(
+      "FULL\nCAP 5\nWHY big\nTAG a\nW 2 7\nS 1 8\nTAIL\nDONE\nEND\nDEEP\n"
+      "END\nSHORT\nEND\nFULL\nEND\nFLAT\n");
+  const auto caps = data.get(cap);
+  check(caps.size() == 3 && caps[0] == 5 && caps[1] == 3 && caps[2] == 4,
+        "cap");
+  const auto none = std::nullopt;
+  using Column = MaybeColumn<std::int64_t>;
+  using Words = MaybeColumn<std::string>;
+  check(column(data, name) == Words{none, none, none}, "optional");
+  check(column(data, why) == Words{"big", none, none}, "required when");
+  check(column(data, limit) == Column{9, none, none}, "limit");
+  check(column(data, level) == Column{2, none, none}, "level");
+  check(rows(data, tags) ==
+            std::vector<std::optional<Words>>{Words{"a"}, none, Words{}},
+        "many");
+  check(rows(data, weights) == std::vector<std::optional<Column>>{Column{1, 7},
+                                                                  none,
+                                                                  Column{1, 1}},
+        "keyed with a default");
+  check(rows(data, slots) ==
+            std::vector<std::optional<Column>>{Column{8, none}, none,
+                                               Column{none, none}},
+        "keyed");
 }
 
 void a_capture_reader_is_escaped_inside_its_pattern() {
@@ -681,6 +834,7 @@ void read_errors_name_the_statement() {
 int main() {
   try {
     settings_and_scalar_readers();
+    a_section_arm_in_a_choice_arm_is_maybe_with_any_modifier();
     a_capture_reader_is_escaped_inside_its_pattern();
     a_count_named_key_keeps_its_parentheses();
     a_binder_over_a_projected_field_starts_its_paths_at_its_elements();

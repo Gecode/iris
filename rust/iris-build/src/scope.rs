@@ -620,12 +620,13 @@ impl<'a, D: Depth, O: Presence, E: Depth, P: Presence> Arm<'a, D, O, E, P> {
     }
 
     /// `name: "LABEL" scalar default value`: the value when the section is
-    /// missing.
+    /// missing. The default makes the field as present as the block of the
+    /// sections, so inside a choice arm it is `Maybe`.
     pub fn read_or<V: Valued>(
         self,
         scalar: Scalar<V>,
         default: impl Operand<V::Expr>,
-    ) -> Field<V, E, Required> {
+    ) -> Field<V, E, O> {
         let mut tokens = self.head(false);
         tokens.extend(scalar.tokens);
         tokens.push(Token::Text(" default ".into()));
@@ -785,12 +786,13 @@ impl<D: Depth, O: Presence, E: Depth> KeyedArm<'_, D, O, E> {
         self.arm.arms.field(self.arm.name, false, self.arm.site).0
     }
 
-    /// `... of scalar default value`.
+    /// `... of scalar default value`, as present as the block of the
+    /// sections.
     pub fn read_or<V: Valued>(
         self,
         scalar: Scalar<V>,
         default: impl Operand<V::Expr>,
-    ) -> Field<V, E, Required> {
+    ) -> Field<V, E, O> {
         let mut tokens = self.arm.modifier;
         tokens.extend(scalar.tokens);
         tokens.push(Token::Text(" default ".into()));

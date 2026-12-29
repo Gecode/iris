@@ -17,6 +17,7 @@ import {
   SpecBuilder,
   sum,
   ty,
+  until,
   word,
   bigint,
   big,
@@ -142,6 +143,18 @@ export function shapes(): void {
   same<ViewOf<typeof radius>, number | undefined>(true);
   same<ReturnType<typeof radius.dynamic>, Field<"dyn", 0, "maybe">>(true);
   same<ReturnType<typeof radius.anyDepth>, Field<"int", null, "maybe">>(true);
+  // A default makes a section arm as present as the block of the sections.
+  b.field("block").choice((c) =>
+    c.line("full", (s) => {
+      s.pattern(p`FULL`);
+      s.sections(until("END"), (a) => {
+        const cap = a.arm("cap", ["CAP"]).readOr(int(), 4);
+        same<typeof cap, Field<"int", 0, "maybe">>(true);
+        const weights = a.arm("weights", ["W"]).keyed(1, 2).readOr(int(), 1);
+        same<typeof weights, Field<"int", 1, "maybe">>(true);
+      });
+    }),
+  );
   const required = b.required(radius);
   same<typeof required, Field<"int", 0, "required">>(true);
   // @ts-expect-error -- `required` takes a maybe handle

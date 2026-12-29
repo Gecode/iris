@@ -121,6 +121,103 @@ test("a branch field is maybe and can be asserted", () => {
   assert.equal(data.get(w), undefined);
 });
 
+// The text that the next test builds. Each builder has the test, with the
+// same text.
+const SECTION_PRESENCE = `rows: [3] choice {
+  line "FULL" => full {
+    sections until "END" {
+      cap: "CAP" int default 4
+      optional name: "NAME" word
+      required when cap > 4 why: "WHY" word
+      many tags: "TAG" word
+      weights: "W" keyed 1..2 of int default 1
+      slots: "S" keyed 1..2 of int
+      optional tail: after "TAIL" {
+        sections until "DONE" {
+          limit: "LIMIT" int default 9
+        }
+      }
+    }
+    inner: choice {
+      line "DEEP" => deep {
+        sections until "END" {
+          level: "LEVEL" int default 2
+        }
+      }
+      line "FLAT" => flat {}
+    }
+  }
+  line "SHORT" => short {
+    sections until "END" {
+      cap: "CAP" int default 3
+    }
+  }
+}
+`;
+
+test("a section arm in a choice arm is maybe with any modifier", () => {
+  const b = new SpecBuilder();
+  const [, rows] = b
+    .field("rows")
+    .each(3)
+    .choice((c) => {
+      const full = c.line("full", (s) => {
+        s.pattern(p`FULL`);
+        const arms = s.sections(until("END"), (a) => {
+          const cap = a.arm("cap", ["CAP"]).readOr(int(), 4);
+          const name = a.arm("name", ["NAME"]).optional().read(word());
+          const why = a.arm("why", ["WHY"]).requiredWhen(cap.gt(4)).read(word());
+          const tags = a.arm("tags", ["TAG"]).many().read(word());
+          const weights = a.arm("weights", ["W"]).keyed(1, 2).readOr(int(), 1);
+          const slots = a.arm("slots", ["S"]).keyed(1, 2).read(int());
+          const [, limit] = a
+            .arm("tail", ["TAIL"])
+            .optional()
+            .after((r) =>
+              r.block((tail) =>
+                tail.sections(until("DONE"), (parts) =>
+                  parts.arm("limit", ["LIMIT"]).readOr(int(), 9),
+                ),
+              ),
+            );
+          return { cap, name, why, tags, weights, slots, limit };
+        });
+        const [, level] = s.field("inner").choice((inner) => {
+          const deep = inner.line("deep", (d) => {
+            d.pattern(p`DEEP`);
+            return d.sections(until("END"), (a) => a.arm("level", ["LEVEL"]).readOr(int(), 2));
+          });
+          inner.line("flat", (f) => {
+            f.pattern(p`FLAT`);
+          });
+          return deep;
+        });
+        return { ...arms, level };
+      });
+      c.line("short", (s) => {
+        s.pattern(p`SHORT`);
+        s.sections(until("END"), (a) => a.arm("cap", ["CAP"]).readOr(int(), 3));
+      });
+      return full;
+    });
+  // Every arm of `rows` has a cap.
+  const cap = b.required(rows.cap);
+  assert.equal(b.source(), SECTION_PRESENCE);
+  const data = read(
+    b,
+    "FULL\nCAP 5\nWHY big\nTAG a\nW 2 7\nS 1 8\nTAIL\nDONE\nEND\nDEEP\nEND\n" +
+      "SHORT\nEND\nFULL\nEND\nFLAT\n",
+  );
+  assert.deepEqual(data.get(cap), [5, 3, 4]);
+  assert.deepEqual(data.get(rows.name), [null, null, null]);
+  assert.deepEqual(data.get(rows.why), ["big", null, null]);
+  assert.deepEqual(data.get(rows.tags), [["a"], null, []]);
+  assert.deepEqual(data.get(rows.weights), [[1, 7], null, [1, 1]]);
+  assert.deepEqual(data.get(rows.slots), [[8, null], null, [null, null]]);
+  assert.deepEqual(data.get(rows.limit), [9, null, null]);
+  assert.deepEqual(data.get(rows.level), [2, null, null]);
+});
+
 test("computed fields read through the handles their shapes give", () => {
   const b = new SpecBuilder();
   const [, x] = b

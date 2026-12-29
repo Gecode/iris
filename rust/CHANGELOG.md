@@ -283,6 +283,11 @@
   value type, and either reads the field of whichever arm was selected. A field
   below a record of one arm is absent where the selected arm has another value
   in its place.
+- `read_or` on a sections arm, keyed or not, returns a handle with the
+  presence of the block that holds the sections: `Maybe` inside a choice arm
+  or an optional section, where it was `Required` and `build()` refused a
+  field that another arm of the choice lacks. To migrate, pass the handle of a
+  field that every arm has to `required`.
 - A view merges the records that one path reaches through several arms of a
   choice, in every language and in `iris!` and builder programs: the WCNF
   reader's `formula_clauses` is a list of records with handles for its
