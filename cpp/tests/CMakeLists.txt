@@ -224,6 +224,11 @@ foreach(entry IN LISTS iris_compile_failures)
     RESOURCE_LOCK iris-build-tree)
 endforeach()
 
+# The versions that find_package(iris) accepts, before and after 1.0.
+add_test(NAME package-version
+  COMMAND "${CMAKE_COMMAND}" "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/package-version"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/version-file.cmake")
+
 # The consumer project builds and runs against an installed copy, through
 # find_package(iris), and through FetchContent of this source tree. Both
 # build with this build's compiler and flags, and FetchContent builds the

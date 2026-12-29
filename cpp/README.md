@@ -430,9 +430,10 @@ find_package(iris 0.1 REQUIRED CONFIG)
 target_link_libraries(app PRIVATE iris::iris)
 ```
 
-The version file accepts a request for the same minor version. A project
-can also build the library from a copy of this repository, through
-FetchContent or `add_subdirectory`:
+Within 0.x the version file accepts a request for the same minor version
+only. From 1.0 it accepts a request for any earlier minor version of the
+same major version. A project can also build the library from a copy of
+this repository, through FetchContent or `add_subdirectory`:
 
 ```cmake
 include(FetchContent)

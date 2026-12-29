@@ -124,12 +124,12 @@ else()
   set(iris_shared OFF)
 endif()
 
-# The package that find_package(iris) finds: the target iris::iris, and a
-# version file that accepts requests for the same minor version, as every
-# 0.x minor version may break the interface.
+# The package that find_package(iris) finds: the target iris::iris, and the
+# version file of cmake/iris-version-file.cmake.
 if(IRIS_INSTALL)
   include(GNUInstallDirs)
   include(CMakePackageConfigHelpers)
+  include(cmake/iris-version-file.cmake)
   set(iris_package_dir "${CMAKE_INSTALL_LIBDIR}/cmake/iris")
   install(TARGETS iris EXPORT iris-targets
     ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
@@ -142,8 +142,8 @@ if(IRIS_INSTALL)
   configure_package_config_file(cmake/iris-config.cmake.in
     "${PROJECT_BINARY_DIR}/iris-config.cmake"
     INSTALL_DESTINATION "${iris_package_dir}")
-  write_basic_package_version_file("${PROJECT_BINARY_DIR}/iris-config-version.cmake"
-    COMPATIBILITY SameMinorVersion)
+  iris_write_version_file("${PROJECT_BINARY_DIR}/iris-config-version.cmake"
+    "${PROJECT_VERSION}")
   install(FILES
     "${PROJECT_BINARY_DIR}/iris-config.cmake"
     "${PROJECT_BINARY_DIR}/iris-config-version.cmake"
