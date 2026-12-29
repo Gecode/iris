@@ -143,6 +143,7 @@ final class Witnesses {
         yield counted == null ? null : new Found(counted.place(), List.of());
       }
       case Plan.Present present -> find(present.target(), binder);
+      case Plan.TagTest test -> find(test.target(), binder);
       case Plan.Extremum extremum -> element(extremum.target(), evaluator.extremum(extremum));
       case Plan.Distinct distinct -> {
         int row =
@@ -294,6 +295,7 @@ final class Witnesses {
       case Plan.Not not -> depends(not.operand(), slot);
       case Plan.Size size -> depends(size.target(), slot);
       case Plan.Present present -> depends(present.target(), slot);
+      case Plan.TagTest test -> depends(test.target(), slot);
       case Plan.Flatten flatten -> depends(flatten.target(), slot);
       case Plan.Distinct distinct -> depends(distinct.target(), slot);
       case Plan.Sum sum -> depends(sum.target(), slot);

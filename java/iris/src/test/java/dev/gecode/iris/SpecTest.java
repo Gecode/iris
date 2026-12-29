@@ -97,7 +97,6 @@ class SpecTest {
 
   @Test
   void refusesALaterFormWithItsTask() {
-    assertRefused("v1-041", () -> Spec.parse("x: bigint\n"));
     assertRefused("v1-042", () -> Spec.parse("x: chars\n"));
     Spec spec = Spec.parse("n: int\n");
     assertRefused("v1-043", () -> spec.read("1".getBytes(UTF_8), "in", Params.of("k", "1")));

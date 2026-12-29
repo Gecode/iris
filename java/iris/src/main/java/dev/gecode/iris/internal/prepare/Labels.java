@@ -35,7 +35,12 @@ final class Labels {
    * beside a colon, where a match allows any number of them.
    */
   static String normalized(String label) {
-    return label.replaceAll("[ \\t]+", " ").replaceAll(" ?: ?", ":").replaceAll("^ | $", "");
+    return collapsed(label).replaceAll("^ | $", "");
+  }
+
+  /** Returns {@code text} with one space for each run of blanks, and none beside a colon. */
+  static String collapsed(String text) {
+    return text.replaceAll("[ \\t]+", " ").replaceAll(" ?: ?", ":");
   }
 
   /** Returns the text of {@code label} up to its first space or colon. */

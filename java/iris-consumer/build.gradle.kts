@@ -22,6 +22,7 @@ val cases =
         "cases--format-tsplib-missing",
         "formats--format-cvrplib",
         "cases--format-cvrplib-depot",
+        "formats--format-wcnf",
     )
 
 tasks.test {

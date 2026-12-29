@@ -6,6 +6,7 @@ import dev.gecode.iris.internal.syntax.Ast;
 import dev.gecode.iris.internal.syntax.Ast.Expression;
 import dev.gecode.iris.internal.syntax.LargeStack;
 import dev.gecode.iris.internal.syntax.Region;
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
@@ -19,9 +20,11 @@ import org.jspecify.annotations.Nullable;
  */
 final class Expressions {
   private final Preparer preparer;
+  private final Facts facts;
 
-  Expressions(Preparer preparer) {
+  Expressions(Preparer preparer, Facts facts) {
     this.preparer = preparer;
+    this.facts = facts;
   }
 
   private IrisException error(ErrorCode code, String message, Region region) {
@@ -79,6 +82,8 @@ final class Expressions {
       case Ast.Pending pending -> throw pending.refusal();
       case Ast.Grouped(Expression inner, Region region) -> expression(inner, scope);
       case Ast.IntLiteral(long value, Region region) -> new Plan.Const(value, Type.Scalar.INT);
+      case Ast.BigLiteral(BigInteger value, Region region) ->
+          new Plan.Const(preparer.literal(value), Type.Scalar.BIGINT);
       case Ast.FloatLiteral(String text, double value, Region region) -> constant(value);
       case Ast.BoolLiteral(boolean value, Region region) ->
           new Plan.Const(value ? 1 : 0, Type.Scalar.BOOL);
@@ -98,11 +103,20 @@ final class Expressions {
             && arithmetic.operator() == Ast.ArithmeticOperator.REMAINDER) {
           throw typeError("floats have no remainder", region);
         }
+        if (type == Type.Scalar.BIGINT
+            && arithmetic.operator() != Ast.ArithmeticOperator.ADD
+            && arithmetic.operator() != Ast.ArithmeticOperator.SUBTRACT) {
+          throw typeError("bigints can only be added and subtracted", region);
+        }
         yield new Plan.Arith(arithmetic.operator(), left, right, type, region);
       }
       case Ast.Logical logical -> {
         Plan.Expr left = expression(logical.left(), scope);
+        // The right operand is evaluated only if the left one does not decide the result.
+        int assumed = scope.assumed();
+        facts.suppose(left, logical.and(), scope);
         Plan.Expr right = expression(logical.right(), scope);
+        scope.forget(assumed);
         if (scalar(left) != Type.Scalar.BOOL || scalar(right) != Type.Scalar.BOOL) {
           throw typeError(
               (logical.and() ? "&&" : "||") + " needs two bools", logical.operatorRegion());
@@ -124,6 +138,19 @@ final class Expressions {
         }
         yield new Plan.Not(operand);
       }
+      case Ast.TagTest(Expression operand, Ast.Name tag, Region region) -> {
+        Plan.Expr target = expression(operand, scope);
+        if (!(type(target) instanceof Shape shape
+            && shape.content() instanceof Shape.VariantShape variant)) {
+          throw typeError("a tag test needs the value of a choice", region(operand));
+        }
+        int arm = variant.arm(tag.text());
+        if (arm < 0) {
+          throw error(
+              ErrorCode.E_SOURCE_NAME, "the choice has no arm '" + tag.text() + "'", tag.region());
+        }
+        yield new Plan.TagTest(target, arm, tag.text());
+      }
       case Ast.Call call -> call(call, scope);
       case Ast.Aggregate aggregate -> aggregate(aggregate, scope);
     };
@@ -139,7 +166,9 @@ final class Expressions {
   }
 
   private static Type.@Nullable Scalar number(Type.@Nullable Scalar type) {
-    return type == Type.Scalar.INT || type == Type.Scalar.FLOAT ? type : null;
+    return type == Type.Scalar.INT || type == Type.Scalar.BIGINT || type == Type.Scalar.FLOAT
+        ? type
+        : null;
   }
 
   private Plan.Expr comparison(Ast.Comparison comparison, Scope scope) {
@@ -293,6 +322,7 @@ final class Expressions {
     Plan.Expr filter = null;
     if (aggregate.filter() != null) {
       filter = condition(aggregate.filter(), inner);
+      facts.suppose(filter, true, inner);
     }
     Plan.Expr body = expression(aggregate.body(), inner);
     Type.Scalar type = scalar(body);
@@ -341,10 +371,15 @@ final class Expressions {
           if (!(type instanceof Shape shape) || !shape.hasFields()) {
             throw typeError("a scalar has no fields", name.region());
           }
-          Shape selected = shape.select(name.text());
+          var base = new Plan.Load(root, List.copyOf(selectors), type, before);
+          Shape selected = narrowed(base, shape, scope).select(name.text());
           if (selected == null) {
             throw error(
                 ErrorCode.E_SOURCE_NAME, "no field '" + name.text() + "' here", name.region());
+          }
+          if (!Shape.agrees(selected)) {
+            throw typeError(
+                "the arms give this field different types; test the tag first", name.region());
           }
           selectors.add(new Plan.Member(name.text(), shape, selected));
           type = selected;
@@ -368,6 +403,15 @@ final class Expressions {
       preparer.span(shape);
     }
     return new Plan.Load(root, List.copyOf(selectors), type, path.region());
+  }
+
+  /** Returns {@code shape}, that of {@code base}, with only the arm it is known to have, if any. */
+  private Shape narrowed(Plan.Load base, Shape shape, Scope scope) {
+    if (!(shape.content() instanceof Shape.VariantShape variant)) {
+      return shape;
+    }
+    String tag = facts.knownTag(base, scope);
+    return tag == null ? shape : Shape.known(shape, variant.arm(tag));
   }
 
   /**

@@ -1,6 +1,7 @@
 package dev.gecode.iris.internal.syntax;
 
 import dev.gecode.iris.IrisException;
+import java.math.BigInteger;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
@@ -58,6 +59,7 @@ public final class Ast {
   /** A reader: what produces a value from the input. */
   public sealed interface Reader
       permits IntReader,
+          BigIntReader,
           RangeReader,
           Adjusted,
           TextReader,
@@ -72,6 +74,7 @@ public final class Ast {
           LayoutsReader,
           Conditional,
           KeyedRows,
+          Choice,
           NamedReader,
           Pending {
     /** {@return the region of the reader} */
@@ -81,11 +84,13 @@ public final class Ast {
   /** An expression. */
   public sealed interface Expression
       permits IntLiteral,
+          BigLiteral,
           FloatLiteral,
           StringLiteral,
           BoolLiteral,
           Path,
           Comparison,
+          TagTest,
           Arithmetic,
           Logical,
           Negation,
@@ -300,6 +305,13 @@ public final class Ast {
   public record IntReader(Region region) implements Reader {}
 
   /**
+   * The reader {@code bigint}.
+   *
+   * @param region the keyword
+   */
+  public record BigIntReader(Region region) implements Reader {}
+
+  /**
    * A range reader, such as {@code 0..<m}, which reads the numeric type of its bounds.
    *
    * @param low the least value, or null if unbounded below
@@ -412,6 +424,27 @@ public final class Ast {
       Block block,
       Region region)
       implements Reader {}
+
+  /**
+   * The reader {@code choice { ... }}, whose first branch that matches the next item reads it.
+   *
+   * @param keyword the keyword {@code choice}
+   * @param branches the branches in order
+   * @param region the keyword through the closing brace
+   */
+  public record Choice(Region keyword, List<Branch> branches, Region region) implements Reader {}
+
+  /**
+   * A branch of a choice.
+   *
+   * @param line the keyword {@code line} of a pattern for a whole line, or null
+   * @param pattern the pattern, or null for the fallback {@code otherwise}
+   * @param head what precedes the arrow
+   * @param tag the name of the arm
+   * @param block the statements that read the rest of the arm's record
+   */
+  public record Branch(
+      @Nullable Region line, @Nullable Pattern pattern, Region head, Name tag, Block block) {}
 
   /**
    * A setting, parameter or {@code instances} where it cannot stand.
@@ -576,7 +609,7 @@ public final class Ast {
    * {@code [until s]}: elements up to a sentinel token.
    *
    * @param until the keyword {@code until}
-   * @param sentinel the sentinel, an int or string literal, or a pending form
+   * @param sentinel the sentinel, an int, bigint or string literal
    */
   public record UntilSentinel(Region until, Expression sentinel) implements Count {}
 
@@ -616,6 +649,15 @@ public final class Ast {
    * @param region the literal, with its sign
    */
   public record IntLiteral(long value, Region region) implements Expression {}
+
+  /**
+   * A big integer literal such as {@code 12n}, with a sign folded in where a minus sign precedes it
+   * directly.
+   *
+   * @param value the value
+   * @param region the literal, with its sign
+   */
+  public record BigLiteral(BigInteger value, Region region) implements Expression {}
 
   /**
    * A float literal, with a sign folded in where a minus sign precedes it directly.
@@ -714,6 +756,15 @@ public final class Ast {
   public record Comparison(
       Expression left, Operator operator, Region operatorRegion, Expression right, Region region)
       implements Expression {}
+
+  /**
+   * The test {@code operand is tag} of the arm that a choice selected.
+   *
+   * @param operand the value of the choice
+   * @param tag the name of the arm
+   * @param region the whole test
+   */
+  public record TagTest(Expression operand, Name tag, Region region) implements Expression {}
 
   /** An arithmetic operator. */
   public enum ArithmeticOperator {

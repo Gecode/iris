@@ -5,10 +5,6 @@ package dev.gecode.iris.internal.syntax;
  * cannot yet prepare or read, with its task in the development plan.
  */
 public enum Step {
-  /** Conditional readers, decimals, floats, dense keys and packed layouts. */
-  FOUR("v1-040"),
-  /** Ordered choices and exact big integers. */
-  FIVE("v1-041"),
   /** Whole-file operations, selectors, instances and character rows. */
   SIX("v1-042"),
   /** Libraries, parameters and dzn export. */

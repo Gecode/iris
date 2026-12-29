@@ -9,9 +9,11 @@ import dev.gecode.iris.internal.prepare.Plan;
 import dev.gecode.iris.internal.prepare.Prepared;
 import dev.gecode.iris.internal.prepare.Shape;
 import dev.gecode.iris.internal.syntax.Ast;
+import dev.gecode.iris.internal.syntax.BigIntegers;
 import dev.gecode.iris.internal.syntax.LargeStack;
 import dev.gecode.iris.internal.syntax.Region;
 import dev.gecode.iris.internal.syntax.Text;
+import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -54,6 +56,7 @@ public final class Executor {
   private final @Nullable Origins[] rowOrigins;
 
   private final List<String> strings;
+  private final List<BigInteger> bigs;
 
   /** The row of the record each block depth is reading. */
   private final int[] rows;
@@ -107,6 +110,7 @@ public final class Executor {
     this.openRecords = new int[counts.starts()];
     Arrays.fill(openRecords, -1);
     this.strings = new ArrayList<>(prepared.literals());
+    this.bigs = new ArrayList<>(prepared.bigLiterals());
     this.rows = new int[counts.depths()];
     this.payloads = new int[counts.payloads()];
     this.openSlots = new long[counts.payloads()];
@@ -123,9 +127,9 @@ public final class Executor {
    */
   public static Storage run(Prepared prepared, Text input) {
     Executor executor = new Executor(prepared, input);
-    executor.block(prepared.plan(), 0, Input.NONE);
+    executor.block(prepared.plan(), 0, Input.NONE, null);
     executor.finish();
-    return new Storage(executor.values, executor.offsets, executor.strings);
+    return new Storage(executor.values, executor.offsets, executor.strings, executor.bigs);
   }
 
   // State that the evaluator reads.
@@ -152,6 +156,16 @@ public final class Executor {
 
   String string(long index) {
     return strings.get((int) index);
+  }
+
+  BigInteger big(long index) {
+    return bigs.get((int) index);
+  }
+
+  /** Returns the index of {@code value} in the pool of big integers. */
+  long intern(BigInteger value) {
+    bigs.add(value);
+    return bigs.size() - 1L;
   }
 
   /** Returns the array of offsets column {@code column} that holds element {@code row}. */
@@ -269,7 +283,7 @@ public final class Executor {
       }
     }
     int start = start(startsOf(shape), row);
-    if (start < 0 && !(shape instanceof Shape.IndexedShape)) {
+    if (start < 0 && !Evaluator.isAbsent(new Place(shape, row))) {
       start = start(found.starts(), found.row());
     }
     return emptySpan(start);
@@ -285,8 +299,10 @@ public final class Executor {
       case Shape.ScalarShape scalar -> -1;
       case Shape.Rows rows -> rows.starts();
       case Shape.RecordShape record -> record.starts();
+      case Shape.VariantShape variant -> variant.starts();
       case Shape.IndexedShape indexed -> -1;
       case Shape.ChosenShape chosen -> -1;
+      case Shape.MissingShape missing -> -1;
     };
   }
 
@@ -360,9 +376,10 @@ public final class Executor {
   /**
    * Reads a record, or the fields that a bare line block adds to the current one.
    *
-   * @param start where a field of the record that is read already starts, or {@link Input#NONE}
+   * @param start where the record starts if that is known already, or {@link Input#NONE}
+   * @param head reads what precedes the statements of the block, or null
    */
-  private void block(Plan.Block block, int row, int start) {
+  private void block(Plan.Block block, int row, int start, @Nullable Runnable head) {
     rows[block.depth()] = row;
     if (block.starts() < 0) {
       actions(block, row);
@@ -374,6 +391,9 @@ public final class Executor {
     beginRecord(block.starts(), row);
     startRecord(start);
     openRecords[block.starts()] = row;
+    if (head != null) {
+      head.run();
+    }
     actions(block, row);
     openRecords[block.starts()] = -1;
     recordStarts = outerStarts;
@@ -484,6 +504,21 @@ public final class Executor {
         return;
       }
       case Shape.ChosenShape chosen -> throw notCopied(chosen);
+      case Shape.MissingShape missing -> throw notCopied(missing);
+      case Shape.VariantShape variant -> {
+        var stored = (Shape.VariantShape) source.shape();
+        long entry = value(stored.index(), source.row());
+        int selected = Shape.ChosenShape.arm(entry);
+        values[variant.index()].put(row, Shape.ChosenShape.entry(selected, row));
+        for (int k = 0; k < variant.arms().size(); k++) {
+          Shape record = variant.arms().get(k).record();
+          if (k == selected) {
+            copy(new Place(stored.arms().get(k).record(), (int) entry), record, row);
+          } else {
+            fill(record, row);
+          }
+        }
+      }
       case Shape.ScalarShape scalar ->
           values[scalar.column()].put(
               row, value(((Shape.ScalarShape) source.shape()).column(), source.row()));
@@ -525,8 +560,8 @@ public final class Executor {
     }
   }
 
-  private static IllegalStateException notCopied(Shape.ChosenShape chosen) {
-    return new IllegalStateException("a copy has one shape: " + chosen);
+  private static IllegalStateException notCopied(Shape shape) {
+    return new IllegalStateException("a copy has one shape: " + shape);
   }
 
   /** Returns whether the array or matrix of {@code shape} was read or copied as a whole. */
@@ -543,7 +578,12 @@ public final class Executor {
         fill(indexed.element(), row);
       }
       case Shape.ChosenShape chosen -> throw notCopied(chosen);
+      case Shape.MissingShape missing -> throw notCopied(missing);
       case Shape.ScalarShape scalar -> values[scalar.column()].put(row, 0);
+      case Shape.VariantShape variant -> {
+        values[variant.index()].put(row, Shape.ChosenShape.entry(0, row));
+        variant.arms().forEach(arm -> fill(arm.record(), row));
+      }
       case Shape.RecordShape record -> record.fields().forEach(field -> fill(field, row));
       case Shape.Rows rows -> {
         offsets[rows.offsets()].put(row + 1, offset(rows.offsets(), row));
@@ -623,7 +663,7 @@ public final class Executor {
         yield lastStart;
       }
       case Plan.Block block -> {
-        block(block, row, Input.NONE);
+        block(block, row, Input.NONE, null);
         yield start(block.starts(), row);
       }
       case Plan.Line line -> line(line, row);
@@ -635,7 +675,62 @@ public final class Executor {
       case Plan.KeyedRows keyed -> keyed(keyed, row);
       case Plan.Matrix matrix -> matrix(matrix, row);
       case Plan.Conditional conditional -> conditional(conditional, row);
+      case Plan.Choice choice -> choice(choice, row);
     };
+  }
+
+  /** Reads the record of the first branch that matches, which no failure in it undoes. */
+  private int choice(Plan.Choice choice, int row) {
+    int entry = input.position();
+    int start;
+    int end;
+    if (choice.lines()) {
+      startLine(choice.keyword());
+      start = PatternMatcher.trimStart(bytes, input.position(), input.limit());
+      end = PatternMatcher.trimEnd(bytes, start, input.limit());
+    } else {
+      start = input.nextToken();
+      if (start < 0) {
+        throw missing(choice.keyword(), "expected a token");
+      }
+      end = input.tokenEnd(start);
+    }
+    for (int k = 0; k < choice.branches().size(); k++) {
+      Plan.Branch branch = choice.branches().get(k);
+      List<Plan.Part> parts = branch.parts();
+      int[] slices = parts == null ? null : PatternMatcher.match(bytes, start, end, parts);
+      if (parts != null && (slices == null || !PatternMatcher.spells(bytes, slices, parts))) {
+        continue;
+      }
+      int record = nextPayload(branch.payload());
+      // The entry comes first, so that a failure in the arm finds the path of its value.
+      values[choice.index()].put(row, Shape.ChosenShape.entry(k, record));
+      putStart(choice.starts(), row, start);
+      block(
+          branch.block(),
+          record,
+          start,
+          () -> {
+            if (parts != null && slices != null) {
+              captures(parts, slices, record);
+              input.consume(choice.lines() ? input.limit() : end);
+              if (choice.lines()) {
+                input.endLine();
+              }
+            } else if (choice.lines()) {
+              input.releaseLine();
+            } else {
+              input.consume(entry);
+            }
+          });
+      return start;
+    }
+    throw inputError(
+        ErrorCode.E_STRUCTURE_UNKNOWN,
+        "no branch of the choice matches",
+        choice.keyword(),
+        start,
+        end);
   }
 
   private int conditional(Plan.Conditional conditional, int row) {
@@ -715,7 +810,7 @@ public final class Executor {
   /** Reads a scalar from the input at the cursor and returns its value. */
   long scalar(Plan.Scalar scalar) {
     return switch (scalar.kind()) {
-      case INT, FLOAT, DECIMAL, WORD, CHOICE, INDEX -> {
+      case INT, BIGINT, FLOAT, DECIMAL, WORD, CHOICE, INDEX -> {
         Bounds bounds = bounds(scalar);
         int start = locate(scalar);
         int end = input.tokenEnd(start);
@@ -745,6 +840,7 @@ public final class Executor {
   private long convert(Plan.Scalar scalar, Bounds bounds, int start, int end) {
     return switch (scalar.kind()) {
       case INT -> finish(scalar, bounds, parseInt(scalar.region(), start, end), start, end);
+      case BIGINT -> finish(scalar, bounds, parseBig(scalar.region(), start, end), start, end);
       case FLOAT -> finish(scalar, bounds, parseFloat(scalar.region(), start, end), start, end);
       case DECIMAL -> finish(scalar, bounds, parseDecimal(scalar, start, end), start, end);
       case WORD, REST, RAW -> intern(start, end);
@@ -785,7 +881,7 @@ public final class Executor {
 
   private static String spelling(Plan.Scalar scalar) {
     return switch (scalar.kind()) {
-      case INT -> "an int";
+      case INT, BIGINT -> "an int";
       case FLOAT -> "a float";
       case DECIMAL -> "a decimal";
       case WORD, REST, RAW, CHOICE, INDEX -> "a word";
@@ -826,6 +922,14 @@ public final class Executor {
           ErrorCode.E_INPUT_OVERFLOW, "the int is not a signed 64-bit integer", region, start, end);
     }
     return negative ? value : -value;
+  }
+
+  /** Parses the int token from {@code start} up to {@code end} into the pool of big integers. */
+  private long parseBig(Region region, int start, int end) {
+    if (!Numbers.isInteger(bytes, start, end)) {
+      throw badToken("an int", region, start, end);
+    }
+    return intern(BigIntegers.parse(text(start, end)));
   }
 
   /** Parses the float token from {@code start} up to {@code end} into the bits of the number. */
@@ -980,8 +1084,20 @@ public final class Executor {
           start,
           end);
     }
+    captures(pattern.parts(), slices, row);
+    if (pattern.starts() >= 0) {
+      recordStarts = outerStarts;
+      recordRow = outerRow;
+      recordStarted = outerStarted;
+    }
+    input.consume(input.limit());
+    input.endLine();
+  }
+
+  /** Converts the captures of a matched pattern from left to right into row {@code row}. */
+  private void captures(List<Plan.Part> parts, int[] slices, int row) {
     int capture = 0;
-    for (Plan.Part part : pattern.parts()) {
+    for (Plan.Part part : parts) {
       if (part instanceof Plan.Capture(String name, Plan.Scalar scalar, byte[] delimiter)) {
         int sliceStart = slices[capture++];
         int sliceEnd = slices[capture++];
@@ -994,13 +1110,6 @@ public final class Executor {
         }
       }
     }
-    if (pattern.starts() >= 0) {
-      recordStarts = outerStarts;
-      recordRow = outerRow;
-      recordStarted = outerStarted;
-    }
-    input.consume(input.limit());
-    input.endLine();
   }
 
   private int repeat(Plan.Repeat repeat, int row) {
@@ -1067,7 +1176,7 @@ public final class Executor {
       slots.add(slot);
       open(keyed.payload(), slot, row);
       path.push(slot);
-      block(keyed.rest(), record, start);
+      block(keyed.rest(), record, start, null);
       path.pop();
       endLine(keyed.line());
     }
@@ -1190,7 +1299,7 @@ public final class Executor {
     for (int k = 0; k < cells.size(); k++) {
       int at = rowOf(base, k);
       if (k == index && !cells.order().diagonal()) {
-        // Zero, whose bits are the same for an int and a float.
+        // Zero as an int, as the bits of a float and as the first big integer of the pool.
         store(matrix.cell(), at, 0, NO_SPAN);
         continue;
       }
@@ -1347,7 +1456,7 @@ public final class Executor {
     while (true) {
       LargeStack.stopIfInterrupted();
       path.push(count);
-      Bounds bounds = scalar.kind() == Plan.ScalarKind.INT ? bounds(scalar) : null;
+      Bounds bounds = until.text() == null ? bounds(scalar) : null;
       int start = input.nextToken();
       if (start < 0) {
         path.pop();
@@ -1361,8 +1470,11 @@ public final class Executor {
         sentinel = Arrays.equals(bytes, start, end, text, 0, text.length);
         value = sentinel ? 0 : intern(start, end);
       } else {
-        long parsed = parseInt(scalar.region(), start, end);
-        sentinel = parsed == until.value();
+        long parsed =
+            scalar.kind() == Plan.ScalarKind.BIGINT
+                ? parseBig(scalar.region(), start, end)
+                : parseInt(scalar.region(), start, end);
+        sentinel = evaluator.compare(scalar.type(), parsed, until.value()) == 0;
         value = sentinel || bounds == null ? parsed : finish(scalar, bounds, parsed, start, end);
       }
       input.consume(end);

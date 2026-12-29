@@ -1,8 +1,11 @@
 package dev.gecode.iris.internal.read;
 
+import dev.gecode.iris.internal.prepare.Numbers;
 import dev.gecode.iris.internal.prepare.Plan;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -64,6 +67,35 @@ final class PatternMatcher {
       }
     }
     return at == end ? Arrays.copyOf(slices, captures) : null;
+  }
+
+  /**
+   * Returns whether each of the {@code slices} that {@link #match} found has the spelling that its
+   * capture reads, whatever its range, number of places and size.
+   */
+  static boolean spells(byte[] bytes, int[] slices, List<Plan.Part> parts) {
+    int capture = 0;
+    for (Plan.Part part : parts) {
+      if (part instanceof Plan.Capture(String name, Plan.Scalar reader, byte[] delimiter)
+          && !spells(bytes, slices[capture++], slices[capture++], reader)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private static boolean spells(byte[] bytes, int start, int end, Plan.Scalar reader) {
+    return switch (reader.kind()) {
+      case INT, BIGINT -> Numbers.isInteger(bytes, start, end);
+      case DECIMAL -> Numbers.isNumber(bytes, start, end, /* exponent= */ false);
+      case FLOAT -> Numbers.isNumber(bytes, start, end, /* exponent= */ true);
+      case CHOICE, INDEX -> {
+        Map<String, Long> words = reader.words();
+        yield words != null
+            && words.containsKey(new String(bytes, start, end - start, StandardCharsets.UTF_8));
+      }
+      case WORD, REST, RAW -> true;
+    };
   }
 
   private static boolean blank(byte b) {

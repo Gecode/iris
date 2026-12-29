@@ -31,6 +31,7 @@ public final class Plan {
       case Negate negate -> negate.type();
       case Logic logic -> Type.Scalar.BOOL;
       case Not not -> Type.Scalar.BOOL;
+      case TagTest test -> Type.Scalar.BOOL;
       case Size size -> Type.Scalar.INT;
       case Present present -> Type.Scalar.BOOL;
       case Flatten flatten -> flatten.shape();
@@ -241,12 +242,14 @@ public final class Plan {
 
   /** A reader. */
   public sealed interface Reader
-      permits Scalar, Block, Line, PatternLine, Repeat, KeyedRows, Matrix, Conditional {}
+      permits Scalar, Block, Line, PatternLine, Repeat, KeyedRows, Matrix, Conditional, Choice {}
 
   /** What a scalar reader converts. */
   public enum ScalarKind {
     /** An int token. */
     INT,
+    /** An int token of any size. */
+    BIGINT,
     /** A float token. */
     FLOAT,
     /** A decimal token, as an int in units of its last decimal place. */
@@ -297,6 +300,7 @@ public final class Plan {
     public Type.Scalar type() {
       return switch (kind) {
         case INT, DECIMAL, INDEX -> Type.Scalar.INT;
+        case BIGINT -> Type.Scalar.BIGINT;
         case FLOAT -> Type.Scalar.FLOAT;
         case WORD, REST, RAW, CHOICE -> Type.Scalar.STRING;
       };
@@ -418,6 +422,28 @@ public final class Plan {
       implements Reader {}
 
   /**
+   * Reads the record of the first branch that matches the next item: a token, or a whole line.
+   *
+   * @param keyword the keyword {@code choice}, which reports a missing or unknown item
+   * @param lines whether the patterns match whole lines
+   * @param branches the branches in order
+   * @param index the value column that tells which branch was selected, and the row of its record
+   * @param starts the start column of the variant
+   */
+  public record Choice(Region keyword, boolean lines, List<Branch> branches, int index, int starts)
+      implements Reader {}
+
+  /**
+   * A branch of a choice.
+   *
+   * @param parts the parts of its pattern, whose captures are the first fields of its record, or
+   *     null for the fallback
+   * @param block the reader of the record after the item
+   * @param payload the number of the counter of the rows of its records
+   */
+  public record Branch(@Nullable List<Part> parts, Block block, int payload) {}
+
+  /**
    * Reads one record from each of a number of lines into the slot of an array that the record's key
    * names.
    *
@@ -514,7 +540,8 @@ public final class Plan {
    * Scalar elements up to a sentinel token.
    *
    * @param until the keyword {@code until}
-   * @param value the int sentinel, for an int element
+   * @param value the int sentinel, or the index of the big integer among the literals, for an
+   *     element of its type
    * @param text the UTF-8 bytes of the string sentinel, for a word element, or null
    */
   public record UntilSentinel(Region until, long value, byte @Nullable [] text) implements Count {}
@@ -528,6 +555,7 @@ public final class Plan {
           Negate,
           Logic,
           Not,
+          TagTest,
           Size,
           Present,
           Flatten,
@@ -540,8 +568,8 @@ public final class Plan {
   /**
    * A constant scalar.
    *
-   * @param value the int, the bits of the float, the bool as 0 or 1, or the index of the string
-   *     among the literals
+   * @param value the int, the bits of the float, the bool as 0 or 1, or the index of the string or
+   *     big integer among the literals
    * @param type its type
    */
   public record Const(long value, Type.Scalar type) implements Expr {}
@@ -665,6 +693,15 @@ public final class Plan {
    * @param operand the operand
    */
   public record Not(Expr operand) implements Expr {}
+
+  /**
+   * Whether a variant has the arm of a tag.
+   *
+   * @param target the variant
+   * @param arm the number of the arm
+   * @param tag its tag
+   */
+  public record TagTest(Expr target, int arm, String tag) implements Expr {}
 
   /**
    * The number of elements of an array, or of Unicode scalars of a string.

@@ -22,6 +22,11 @@ public final class Numbers {
     return at == end;
   }
 
+  /** Returns whether the ASCII text is an optional sign and digits. */
+  public static boolean isInteger(byte[] text, int start, int end) {
+    return digits(text, afterSign(text, start, end), end) == end;
+  }
+
   private static int afterSign(byte[] text, int at, int end) {
     return at < end && (text[at] == '+' || text[at] == '-') ? at + 1 : at;
   }

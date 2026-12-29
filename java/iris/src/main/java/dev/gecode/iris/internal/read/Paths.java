@@ -27,7 +27,10 @@ final class Paths {
     /** The value of an optional arm, whose row the entry of the record in a column holds. */
     record Indexed(int index) implements Step {}
 
-    /** The value that the reader {@code arm} of a conditional stored, as an entry tells. */
+    /**
+     * The value that the reader {@code arm} of a conditional or the arm of a choice stored, as an
+     * entry tells.
+     */
     record Chosen(int index, int arm) implements Step {}
 
     /**
@@ -59,6 +62,11 @@ final class Paths {
 
   /** Finds {@code place} in the result of {@code root}. */
   static Found find(Executor executor, Plan.Block root, Place place) {
+    if (place.shape() instanceof Shape.MissingShape(Shape.RecordShape record, String name)) {
+      Found arm = find(executor, root, new Place(record, place.row()));
+      arm.path().add(new PathElement.Name(name));
+      return arm;
+    }
     Paths paths = new Paths(place.shape());
     if (!paths.find(root)) {
       throw new IllegalStateException("no reader fills " + place);
@@ -124,17 +132,7 @@ final class Paths {
         }
         yield false;
       }
-      case Plan.PatternLine pattern -> {
-        if (isRecord(pattern.starts())) {
-          yield true;
-        }
-        for (Plan.Part part : pattern.parts()) {
-          if (part instanceof Plan.Capture capture && within(capture.name(), capture.reader())) {
-            yield true;
-          }
-        }
-        yield false;
-      }
+      case Plan.PatternLine pattern -> isRecord(pattern.starts()) || captured(pattern.parts());
       case Plan.Matrix matrix -> {
         Shape.MatrixShape shape = matrix.shape();
         if (target.equals(shape)) {
@@ -157,6 +155,20 @@ final class Paths {
       case Plan.Conditional conditional ->
           below(new Step.Chosen(conditional.index(), 0), conditional.then())
               || below(new Step.Chosen(conditional.index(), 1), conditional.otherwise());
+      case Plan.Choice choice -> {
+        if (target instanceof Shape.VariantShape variant && variant.index() == choice.index()) {
+          yield true;
+        }
+        for (int k = 0; k < choice.branches().size(); k++) {
+          Plan.Branch branch = choice.branches().get(k);
+          steps.addLast(new Step.Chosen(choice.index(), k));
+          if ((branch.parts() != null && captured(branch.parts())) || find(branch.block())) {
+            yield true;
+          }
+          steps.removeLast();
+        }
+        yield false;
+      }
       case Plan.KeyedRows keyed -> {
         if (isArray(keyed.offsets())) {
           yield true;
@@ -174,6 +186,16 @@ final class Paths {
     };
   }
 
+  /** Extends the steps to the target within the captures of a pattern, or leaves them alone. */
+  private boolean captured(List<Plan.Part> parts) {
+    for (Plan.Part part : parts) {
+      if (part instanceof Plan.Capture capture && within(capture.name(), capture.reader())) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /** Returns whether the target is the record whose start column is {@code starts}. */
   private boolean isRecord(int starts) {
     return starts >= 0 && target instanceof Shape.RecordShape record && record.starts() == starts;
@@ -186,6 +208,18 @@ final class Paths {
       // A copy that can be absent is stored at the row of its entry.
       case Shape.IndexedShape indexed -> indexes(indexed.index()) || copied(indexed.element());
       case Shape.ChosenShape chosen -> false;
+      case Shape.MissingShape missing -> false;
+      case Shape.VariantShape variant -> {
+        if (target.equals(variant)) {
+          yield true;
+        }
+        for (int k = 0; k < variant.arms().size(); k++) {
+          if (copied(new Step.Chosen(variant.index(), k), variant.arms().get(k).record())) {
+            yield true;
+          }
+        }
+        yield false;
+      }
       case Shape.RecordShape record -> {
         if (target.equals(record)) {
           yield true;

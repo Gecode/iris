@@ -7,10 +7,10 @@ describes them; milestone M4d builds them.
 
 The library reads Iris 1.0 only. `Spec.languageVersion()` returns `"1.0"`.
 It reads what the opening job shop, DIMACS CNF, PSPLIB, QAPLIB, tours with
-time windows, Nonogram, DIMACS colouring, TSPLIB and CVRPLIB need:
+time windows, Nonogram, DIMACS colouring, TSPLIB, CVRPLIB and WCNF need:
 
-- int scalars, ranges and adjusted ranges, `float` and its ranges, exact
-  `decimal` numbers, `word`, `rest` and `raw` strings, records, named readers,
+- int scalars, ranges and adjusted ranges, `bigint` and its ranges, `float`
+  and its ranges, exact `decimal` numbers, `word`, `rest` and `raw` strings, records, named readers,
   discarded reads, and conditional readers with `if`;
 - arrays with a count, with an index name, open to the end of a line or the
   input, up to a blank line, and up to a sentinel;
@@ -21,9 +21,12 @@ time windows, Nonogram, DIMACS colouring, TSPLIB and CVRPLIB need:
   `required when` and `many` sections, defaults, sparse arrays with
   `keyed`, and dense arrays of rows in any order with `keyed` and `by`;
 - `line`, `line of`, `expect` and line patterns with captures;
+- `choice` between patterns for a token or for a line, with a fallback, and
+  the test `is` of the arm that was read;
 - the settings `format`, `comment`, `stop`, `separators` and
   `ignore blank lines`, and `skip blank lines`;
-- `let` and computed values with checked int and float arithmetic,
+- `let` and computed values with checked int and float arithmetic, exact
+  addition and subtraction of bigints,
   comparisons and boolean operators, `size`, `distinct`, `sum`, `min`, `max`,
   `all` and `any`, `floor`, `ceil` and `round`, `present` and `flatten`,
   checks with an explicit `at` location, and projections through arrays.
@@ -32,7 +35,7 @@ It reads input into owned values and reports each failure with its spans in
 the reader spec and the input, and a failed check also with the witness and
 context that the Specification selects. A later form is refused with
 `UnsupportedOperationException`, whose message names the task that implements
-it. For example, `choice` names task v1-041 and parameters name task v1-043.
+it. For example, `chars` names task v1-042 and parameters name task v1-043.
 
 ```java
 import dev.gecode.iris.Data;
@@ -67,16 +70,21 @@ try {
 ```
 
 `Spec.schema()` and `Data.schema()` describe the result: `IntSchema`,
-`FloatSchema`, `BoolSchema`, `StringSchema`, `ArraySchema`, `MatrixSchema`,
-`RecordSchema` and `OptionalSchema` are the permitted kinds of the sealed
-`Schema`, and `IntValue`, `FloatValue`, `BoolValue`, `StringValue`,
-`ArrayValue`, `MatrixValue`, `RecordValue` and `AbsentValue` those of the
-sealed `Value`. `getLong`, `getDouble`, `getBoolean` and `getString` read a
+`BigIntSchema`, `FloatSchema`, `BoolSchema`, `StringSchema`, `ArraySchema`,
+`MatrixSchema`, `RecordSchema`, `VariantSchema` and `OptionalSchema` are the
+permitted kinds of the sealed `Schema`, and `IntValue`, `BigIntValue`,
+`FloatValue`, `BoolValue`, `StringValue`, `ArrayValue`, `MatrixValue`,
+`RecordValue`, `VariantValue` and `AbsentValue` those of the sealed `Value`.
+`getLong`, `getBigInteger`, `getDouble`, `getBoolean` and `getString` read a
 scalar by name or index. A decimal is an int in units of its last place, which
 the `places` of its `IntSchema` names: `decimal places 2` reads `1.25` as 125.
 A `MatrixValue` gives its `rows()` and `columns()`, a row as an `ArrayValue`,
-and its cells row by row as a `long[]` or `double[]`; it keeps its width when
-it has no rows. A section that
+and its cells row by row as a `long[]`, `BigInteger[]` or `double[]`; it keeps
+its width when it has no rows. A choice gives a `VariantValue`, whose `tag()`
+names the arm that was read and whose `record()` holds the arm's fields. A
+projection passes through the arms: `formula.clauses.cost.weight` has an
+absent element for each clause whose arm has no weight, and a field to which
+the arms give different types cannot be projected. A section that
 did not occur, or a key without a line, is an `AbsentValue`: `isPresent` asks
 for it by name or index, and `getLong` and the others throw for it. A value
 with a default is always present, and nothing marks that the default supplied
@@ -151,7 +159,7 @@ a project does.
 | `iris/` | The library. `dev.gecode.iris` and the spec builder `dev.gecode.iris.build` are exported. `dev.gecode.iris.internal.syntax` holds the lexer and parser, `dev.gecode.iris.internal.prepare` turns a parsed spec into a read plan, and `dev.gecode.iris.internal.read` executes it into columns. |
 | `iris-driver/` | The conformance driver, which is not published. It reads 1.0 `parse` and `read` requests and answers `E-CALL-VERSION` for any other language version. A resource stop, or a file that it cannot read, exits with status 3 and writes a stop document. A later form, a whole-file read, a selector, parameters, `catalog` and `dzn` exit with status 2 and name their task on standard error; `catalog --format dzn` exits with status 2 for good, since catalog data has no dzn form. The JVM decodes arguments in the locale's encoding before `main` runs. Outside a UTF-8 locale on Linux, the driver reads the `--params` bytes from `/proc/self/cmdline`, and the POSIX start script `bin/iris-driver` runs the JVM with `LC_CTYPE` as `C.UTF-8` when the locale's character map is ASCII (`src/launcher/locale.sh`), so paths spelled in UTF-8 open as the Rust driver opens them. |
 | `iris-kotlin/` | The Kotlin extensions, which read Iris 1.0 through `dev.gecode:iris`: paths, projections and bulk conversions of `Value`. Its `JobShopTest` reads the opening job shop of `iris-consumer` from Kotlin. Its spec builder still prints Iris 0.1 and refuses to build until task v1-046. See [iris-kotlin/README.md](iris-kotlin/README.md). |
-| `iris-consumer/` | A consumer of the public API, which is not published. `JobShop` reads the opening job shop reader into its own records, and its tests cover both routes through the data, empty rows, failures with their spans and a later read. `Cnf` and `Psplib` copy DIMACS CNF clauses and PSPLIB projects into records; their tests read the examples of the Specification from `conformance/cases/1.0/spec-examples` and check the schema, a short successor row and a huge discarded count. `Qaplib` and `TspTw` copy matrices and time windows, and their tests check a wrapped row, a short one and a reversed window. `Nonogram` and `Colouring` copy clues and graphs from sections, and their tests check label aliases, a clue that does not fit, a default weight and an absent one, and a repeated key. `Tsplib` and `Cvrplib` copy distances, from a packed matrix or worked out from coordinates, and demands in the order of their nodes, and their tests check a layout that comes too late, a missing matrix, demand rows in reverse and a depot with a demand. The tests run with a 64 MiB heap. |
+| `iris-consumer/` | A consumer of the public API, which is not published. `JobShop` reads the opening job shop reader into its own records, and its tests cover both routes through the data, empty rows, failures with their spans and a later read. `Cnf` and `Psplib` copy DIMACS CNF clauses and PSPLIB projects into records; their tests read the examples of the Specification from `conformance/cases/1.0/spec-examples` and check the schema, a short successor row and a huge discarded count. `Qaplib` and `TspTw` copy matrices and time windows, and their tests check a wrapped row, a short one and a reversed window. `Nonogram` and `Colouring` copy clues and graphs from sections, and their tests check label aliases, a clue that does not fit, a default weight and an absent one, and a repeated key. `Tsplib` and `Cvrplib` copy distances, from a packed matrix or worked out from coordinates, and demands in the order of their nodes, and their tests check a layout that comes too late, a missing matrix, demand rows in reverse and a depot with a demand. `Wcnf` copies the clauses of both WCNF forms, and its tests check a sum beyond 64 bits and a first form that never falls back to the second. `Taillard` reads flow shops and job shops by their headers, and its tests check each matrix layout, the other axis against a strict matrix and a repeated machine. The tests run with a 64 MiB heap. |
 | `build-logic/` | The convention plugins `iris.java-conventions`, shared by the modules, `iris.kotlin-conventions`, `iris.kotlin-docs` for Dokka, and `iris.published` for the published modules: their POM metadata, sources and javadoc jars, signing and the Central Portal through the vanniktech Maven publish plugin. |
 | `gradle/libs.versions.toml` | The pinned versions. |
 | `CHANGELOG.md` | The changes of each release of the published modules. |
@@ -212,8 +220,9 @@ kinds of `Schema` and `Value`, and the error fields. `ErrorCodeTest` compares
 `./gradlew conformance` runs every case in `conformance/cases/1.0` with the
 installed driver's classes through the Rust runner and checks the development
 accounting of [`conformance/gaps/java.json`](../conformance/gaps/README.md).
-The 170 cases of the opening job shop, DIMACS CNF and PSPLIB, QAPLIB and time
-windows, Nonogram and DIMACS colouring, and TSPLIB and CVRPLIB in
+The 211 cases of the opening job shop, DIMACS CNF and PSPLIB, QAPLIB and time
+windows, Nonogram and DIMACS colouring, TSPLIB and CVRPLIB, and WCNF and
+ordered choices in
 [`docs/1.0-reader-cases.md`](../docs/1.0-reader-cases.md), with the two in
 `read/`, must pass, and so must every other case without an entry. A case with
 an entry must fail as the entry says.

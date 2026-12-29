@@ -3,6 +3,7 @@ package dev.gecode.iris;
 import dev.gecode.iris.internal.prepare.Shape;
 import dev.gecode.iris.internal.prepare.Type;
 import dev.gecode.iris.internal.read.Storage;
+import java.math.BigInteger;
 import java.util.Iterator;
 import java.util.List;
 import java.util.NoSuchElementException;
@@ -10,21 +11,22 @@ import java.util.Objects;
 import java.util.function.IntFunction;
 
 /**
- * A value of read data: an int, a float, a bool, a string, a record, an array, a matrix, or an
- * absent value.
+ * A value of read data: an int, a big integer, a float, a bool, a string, a record, a variant, an
+ * array, a matrix, or an absent value.
  *
- * <p>Records, arrays and matrices are views of the columns of the {@link Data} they come from. They
- * copy nothing and keep only that data alive, and like it they are immutable, so threads can share
- * them. {@link ArrayValue#project} and {@link RecordValue#project} select a field through arrays
- * without copying, as {@code jobs.steps.duration} does in a reader spec. A later step adds scalar
- * types, so a {@code switch} over the forms needs a default branch until the language is complete.
+ * <p>Records, variants, arrays and matrices are views of the columns of the {@link Data} they come
+ * from. They copy nothing and keep only that data alive, and like it they are immutable, so threads
+ * can share them. {@link ArrayValue#project} and {@link RecordValue#project} select a field through
+ * arrays without copying, as {@code jobs.steps.duration} does in a reader spec.
  */
 public sealed interface Value
     permits Value.IntValue,
+        Value.BigIntValue,
         Value.FloatValue,
         Value.BoolValue,
         Value.StringValue,
         Value.RecordValue,
+        Value.VariantValue,
         Value.ArrayValue,
         Value.MatrixValue,
         Value.AbsentValue {
@@ -49,6 +51,28 @@ public sealed interface Value
     @Override
     public String toString() {
       return Long.toString(value);
+    }
+  }
+
+  /**
+   * An integer of any size.
+   *
+   * @param value the integer
+   */
+  record BigIntValue(BigInteger value) implements Value {
+    /** Checks the integer. */
+    public BigIntValue {
+      Objects.requireNonNull(value);
+    }
+
+    @Override
+    public Schema schema() {
+      return Schema.BigIntSchema.INSTANCE;
+    }
+
+    @Override
+    public String toString() {
+      return value.toString();
     }
   }
 
@@ -141,12 +165,14 @@ public sealed interface Value
         long value = storage.value(scalar.column(), row);
         yield switch (scalar.type()) {
           case INT -> new IntValue(value);
+          case BIGINT -> new BigIntValue(storage.big(value));
           case FLOAT -> new FloatValue(Double.longBitsToDouble(value));
           case BOOL -> new BoolValue(value != 0);
           case STRING -> new StringValue(storage.string(value));
         };
       }
       case Shape.RecordShape record -> new RecordValue(storage, record, row);
+      case Shape.VariantShape variant -> new VariantValue(storage, variant, row);
       case Shape.ArrayShape array -> new ArrayValue(storage, array, row);
       case Shape.MatrixShape matrix -> new MatrixValue(storage, matrix, row);
       case Shape.IndexedShape indexed -> {
@@ -157,8 +183,12 @@ public sealed interface Value
       }
       case Shape.ChosenShape chosen -> {
         long entry = storage.value(chosen.index(), row);
-        yield view(storage, chosen.arm(entry), (int) entry);
+        Shape arm = chosen.arms().get(Shape.ChosenShape.arm(entry));
+        yield arm instanceof Shape.MissingShape
+            ? new AbsentValue((Schema.OptionalSchema) chosen.schema())
+            : view(storage, arm, (int) entry);
       }
+      case Shape.MissingShape missing -> throw new IllegalStateException("not stored: " + missing);
       case Shape.FlatShape flat -> throw new IllegalStateException("not stored: " + flat);
     };
   }
@@ -171,6 +201,10 @@ public sealed interface Value
       if (next == null) {
         throw new IllegalArgumentException(
             "no field '" + name + "' in " + selected.schema().toJson());
+      }
+      if (!Shape.agrees(next)) {
+        throw new IllegalArgumentException(
+            "the arms give '" + name + "' different types in " + selected.schema().toJson());
       }
       selected = next;
     }
@@ -234,6 +268,18 @@ public sealed interface Value
     }
 
     /**
+     * Returns the big integer of field {@code name}.
+     *
+     * @param name the field name
+     * @return the integer
+     * @throws IllegalArgumentException if the record has no such field
+     * @throws IllegalStateException if the field is not a bigint, or is absent
+     */
+    public BigInteger getBigInteger(String name) {
+      return asBigInt(get(name), name).value();
+    }
+
+    /**
      * Returns the float of field {@code name}.
      *
      * @param name the field name
@@ -282,6 +328,18 @@ public sealed interface Value
     }
 
     /**
+     * Returns the variant of field {@code name}.
+     *
+     * @param name the field name
+     * @return the variant
+     * @throws IllegalArgumentException if the record has no such field
+     * @throws IllegalStateException if the field is not a variant, or is absent
+     */
+    public VariantValue getVariant(String name) {
+      return asVariant(get(name), name);
+    }
+
+    /**
      * Returns the array of field {@code name}.
      *
      * @param name the field name
@@ -315,6 +373,54 @@ public sealed interface Value
      */
     public Value project(String... names) {
       return view(storage, select(shape, names), row);
+    }
+
+    @Override
+    public String toString() {
+      StringBuilder out = new StringBuilder();
+      Data.writeJson(out, this);
+      return out.toString();
+    }
+  }
+
+  /**
+   * The record of one of several tagged arms, as a choice reads it.
+   *
+   * <p>A program tells the arms apart by {@link #tag()}, whose value is one of the tags of {@link
+   * #schema()}, and reads the fields of that arm from {@link #record()}.
+   */
+  final class VariantValue implements Value {
+    private final Storage storage;
+    private final Shape.VariantShape shape;
+    private final int row;
+
+    VariantValue(Storage storage, Shape.VariantShape shape, int row) {
+      this.storage = storage;
+      this.shape = shape;
+      this.row = row;
+    }
+
+    @Override
+    public Schema.VariantSchema schema() {
+      return shape.schema();
+    }
+
+    private long entry() {
+      return storage.value(shape.index(), row);
+    }
+
+    private Shape.ArmShape arm() {
+      return shape.arms().get(Shape.ChosenShape.arm(entry()));
+    }
+
+    /** {@return the tag of the arm} */
+    public String tag() {
+      return arm().tag();
+    }
+
+    /** {@return the record of the arm} */
+    public RecordValue record() {
+      return new RecordValue(storage, arm().record(), (int) entry());
     }
 
     @Override
@@ -393,6 +499,18 @@ public sealed interface Value
     }
 
     /**
+     * Returns big integer element {@code index}.
+     *
+     * @param index the zero-based index
+     * @return the integer
+     * @throws IndexOutOfBoundsException if there is no such element
+     * @throws IllegalStateException if the elements are not bigints, or one is absent
+     */
+    public BigInteger getBigInteger(int index) {
+      return asBigInt(get(index), "[" + index + "]").value();
+    }
+
+    /**
      * Returns float element {@code index}.
      *
      * @param index the zero-based index
@@ -441,6 +559,18 @@ public sealed interface Value
     }
 
     /**
+     * Returns variant element {@code index}.
+     *
+     * @param index the zero-based index
+     * @return the variant
+     * @throws IndexOutOfBoundsException if there is no such element
+     * @throws IllegalStateException if the elements are not variants, or one is absent
+     */
+    public VariantValue getVariant(int index) {
+      return asVariant(get(index), "[" + index + "]");
+    }
+
+    /**
      * Returns array element {@code index}.
      *
      * @param index the zero-based index
@@ -472,6 +602,16 @@ public sealed interface Value
      */
     public long[] toLongArray() {
       return ints(storage, shape.element(), start(), size());
+    }
+
+    /**
+     * Copies the elements of an array of big integers.
+     *
+     * @return the integers in order
+     * @throws IllegalStateException if the elements are not bigints, or one is absent
+     */
+    public BigInteger[] toBigIntegerArray() {
+      return bigs(storage, shape.element(), start(), size());
     }
 
     /**
@@ -582,6 +722,19 @@ public sealed interface Value
     }
 
     /**
+     * Returns the big integer cell in row {@code row} and column {@code column}.
+     *
+     * @param row the zero-based row
+     * @param column the zero-based column
+     * @return the integer
+     * @throws IndexOutOfBoundsException if there is no such cell
+     * @throws IllegalStateException if the cells are not bigints
+     */
+    public BigInteger getBigInteger(int row, int column) {
+      return row(row).getBigInteger(column);
+    }
+
+    /**
      * Returns the float cell in row {@code row} and column {@code column}.
      *
      * @param row the zero-based row
@@ -602,6 +755,16 @@ public sealed interface Value
      */
     public long[] toLongArray() {
       return ints(storage, shape.element().element(), firstCell(), cells());
+    }
+
+    /**
+     * Copies the cells of a matrix of big integers, row by row.
+     *
+     * @return the integers, {@code rows() * columns()} of them
+     * @throws IllegalStateException if the cells are not bigints
+     */
+    public BigInteger[] toBigIntegerArray() {
+      return bigs(storage, shape.element().element(), firstCell(), cells());
     }
 
     /**
@@ -637,6 +800,16 @@ public sealed interface Value
     return ints;
   }
 
+  /** Copies {@code size} big integers of {@code shape} from row {@code start}. */
+  private static BigInteger[] bigs(Storage storage, Shape shape, int start, int size) {
+    requireElements(shape, Type.Scalar.BIGINT);
+    BigInteger[] bigs = new BigInteger[size];
+    for (int k = 0; k < size; k++) {
+      bigs[k] = storage.big(scalar(storage, shape, start + k));
+    }
+    return bigs;
+  }
+
   /** Copies {@code size} floats of {@code shape} from row {@code start}. */
   private static double[] floats(Storage storage, Shape shape, int start, int size) {
     requireElements(shape, Type.Scalar.FLOAT);
@@ -661,7 +834,7 @@ public sealed interface Value
           scalar(storage, indexed.element(), (int) storage.value(indexed.index(), row));
       case Shape.ChosenShape chosen -> {
         long entry = storage.value(chosen.index(), row);
-        yield scalar(storage, chosen.arm(entry), (int) entry);
+        yield scalar(storage, chosen.arms().get(Shape.ChosenShape.arm(entry)), (int) entry);
       }
       default -> throw new IllegalStateException("no scalar: " + shape);
     };
@@ -712,6 +885,20 @@ public sealed interface Value
       return ints;
     }
     throw mismatch(value, what, "an int");
+  }
+
+  private static BigIntValue asBigInt(Value value, String what) {
+    if (value instanceof BigIntValue big) {
+      return big;
+    }
+    throw mismatch(value, what, "a bigint");
+  }
+
+  private static VariantValue asVariant(Value value, String what) {
+    if (value instanceof VariantValue variant) {
+      return variant;
+    }
+    throw mismatch(value, what, "a variant");
   }
 
   private static FloatValue asFloat(Value value, String what) {

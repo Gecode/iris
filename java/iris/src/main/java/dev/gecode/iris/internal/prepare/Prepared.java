@@ -1,6 +1,7 @@
 package dev.gecode.iris.internal.prepare;
 
 import dev.gecode.iris.internal.syntax.Text;
+import java.math.BigInteger;
 import java.util.List;
 import java.util.Set;
 
@@ -18,6 +19,8 @@ import java.util.Set;
  * @param tracksStarts whether a read keeps where each record and array starts, for the witnesses of
  *     checks
  * @param literals the string literals of the reader spec, which start each read's string pool
+ * @param bigLiterals the big integers of the reader spec, which start each read's pool of them; the
+ *     first is zero
  */
 public record Prepared(
     Text spec,
@@ -27,11 +30,13 @@ public record Prepared(
     Counts counts,
     Set<Integer> spannedColumns,
     boolean tracksStarts,
-    List<String> literals) {
+    List<String> literals,
+    List<BigInteger> bigLiterals) {
   /** Copies the collections. */
   public Prepared {
     spannedColumns = Set.copyOf(spannedColumns);
     literals = List.copyOf(literals);
+    bigLiterals = List.copyOf(bigLiterals);
   }
 
   /**

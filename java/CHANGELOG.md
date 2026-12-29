@@ -49,6 +49,15 @@
   `toDoubleArray`. `IntSchema` has the component `places`, the number of
   decimal places of a decimal, and `IntSchema.INSTANCE` is the schema of an
   int.
+- `dev.gecode:iris` reads WCNF and the headers of Taillard's instances:
+  `choice` with patterns for a token or a line and a fallback, tag tests with
+  `is`, and `bigint`, whose values are exact at any size. `Schema` gains
+  `VariantSchema`, `ArmSchema` and `BigIntSchema`, and `Value` gains
+  `VariantValue`, with the `tag` and `record` of the arm that was read, and
+  `BigIntValue`. `RecordValue` and `ArrayValue` gain `getVariant` and
+  `getBigInteger`, `MatrixValue` gains `getBigInteger`, and arrays and
+  matrices `toBigIntegerArray`. A projection passes through the arms of a
+  choice, and an arm without the field gives an absent value.
 - A check of a local condition, such as `let b = m[i][j] > 0`, reports the
   values that select its witness, here `i` and `j`, as context.
 - The driver reads 1.0 `parse` and `read` requests, answers `E-CALL-VERSION`
@@ -73,8 +82,9 @@
   extensions follow paths with `data[name]`, `value[name]` and
   `value[i, j, ...]`, and add `asLong`, `asRecord`, `asArray` and `project`
   for every `Value`; `toIntArray`, `toLongArray`, `asSequence` and `leaves`
-  take arrays of the 1.0 values, `asDouble` reads a float and `toDoubleArray`
-  takes an array of floats. `Data.asSequence` is removed until the complete
+  take arrays of the 1.0 values, `asDouble` reads a float, `toDoubleArray`
+  takes an array of floats, `asBigInteger` reads a bigint and `asVariant` the
+  value of a choice. `Data.asSequence` is removed until the complete
   data bindings. The spec builder still prints
   Iris 0.1 and refuses to build until builders write Iris 1.0.
 - `dev.gecode:iris-processor` is left out of the build until its 1.0 port.

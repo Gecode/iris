@@ -9,6 +9,7 @@ import dev.gecode.iris.internal.syntax.Ast.Pending;
 import dev.gecode.iris.internal.syntax.Ast.Reader;
 import dev.gecode.iris.internal.syntax.Ast.Statement;
 import dev.gecode.iris.internal.syntax.Token.Kind;
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -583,10 +584,7 @@ public final class Parser {
         yield new Ast.KeyedRows(first.region(), count, key, base, line, block, from(start));
       }
       case "matrix" -> matrix();
-      case "choice" -> {
-        choice();
-        yield pending("an ordered choice", Step.FIVE, from(start));
-      }
+      case "choice" -> choice();
       default -> scalar();
     };
   }
@@ -635,28 +633,37 @@ public final class Parser {
     return new Ast.Matrix(rows, columns, cell, layout, boundary, keyword, prefix, from(start));
   }
 
-  private void choice() {
-    advance();
+  private Reader choice() {
+    Region keyword = advance().region();
     expect(Kind.OPEN_BRACE);
     skipNewline();
+    List<Ast.Branch> branches = new ArrayList<>();
     while (!at(Kind.CLOSE_BRACE)) {
+      int start = peek().start();
+      Region line = null;
+      Ast.Pattern pattern = null;
       if (atWord("otherwise")) {
         advance();
       } else {
         if (atWord("line")) {
-          advance();
+          line = advance().region();
         }
-        expect(Kind.STRING);
+        if (!at(Kind.STRING)) {
+          throw unexpected();
+        }
+        pattern = pattern();
       }
+      Region head = from(start);
       expect(Kind.ARROW);
-      name();
-      block();
+      Name tag = name();
+      branches.add(new Ast.Branch(line, pattern, head, tag, block()));
       if (at(Kind.CLOSE_BRACE)) {
         break;
       }
       separator();
     }
     advance();
+    return new Ast.Choice(keyword, List.copyOf(branches), from(keyword.start()));
   }
 
   /** Parses a reader that starts with an opening bracket. */
@@ -722,8 +729,7 @@ public final class Parser {
       Token number = advance();
       return new Ast.IntLiteral(checkedInt(number, signStart, negative), from(signStart));
     }
-    expect(Kind.BIG);
-    return pending("a big integer sentinel", Step.FIVE, from(signStart));
+    return number(expect(Kind.BIG), signStart, negative);
   }
 
   private Reader scalar() {
@@ -741,7 +747,7 @@ public final class Parser {
         }
         case "bigint" -> {
           advance();
-          return pending("a big integer reader", Step.FIVE, from(start));
+          return new Ast.BigIntReader(first.region());
         }
         case "decimal" -> {
           return decimal();
@@ -950,9 +956,9 @@ public final class Parser {
     }
     if (atWord("is")) {
       operator();
-      name();
+      Name tag = name();
       nest(height);
-      return pending("a variant test", Step.FIVE, from(left.region().start()));
+      return new Ast.TagTest(left, tag, from(left.region().start()));
     }
     return left;
   }
@@ -1108,7 +1114,11 @@ public final class Parser {
     Region region = new Region(start, number.end());
     return switch (number.kind()) {
       case INT -> new Ast.IntLiteral(checkedInt(number, start, negative), region);
-      case BIG -> pending("a big integer", Step.FIVE, region);
+      case BIG -> {
+        String digits = number.value().substring(0, number.value().length() - 1);
+        BigInteger value = BigIntegers.parse(digits);
+        yield new Ast.BigLiteral(negative ? value.negate() : value, region);
+      }
       default -> {
         String text = negative ? "-" + number.value() : number.value();
         double value = Double.parseDouble(text);

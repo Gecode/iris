@@ -2,6 +2,7 @@ package dev.gecode.iris.kotlin
 
 import dev.gecode.iris.Data
 import dev.gecode.iris.Value
+import java.math.BigInteger
 
 /**
  * Returns the value of the top-level field [name], as in `data["jobs"][0]["steps"]`.
@@ -35,6 +36,14 @@ public operator fun Value.get(vararg indices: Int): Value =
 public fun Value.asLong(): Long = (this as? Value.IntValue ?: mismatch("an int")).value
 
 /**
+ * Returns this bigint.
+ *
+ * @throws IllegalStateException if this is not a bigint
+ */
+public fun Value.asBigInteger(): BigInteger =
+    (this as? Value.BigIntValue ?: mismatch("a bigint")).value
+
+/**
  * Returns this float.
  *
  * @throws IllegalStateException if this is not a float
@@ -47,6 +56,15 @@ public fun Value.asDouble(): Double = (this as? Value.FloatValue ?: mismatch("a 
  * @throws IllegalStateException if this is not a record
  */
 public fun Value.asRecord(): Value.RecordValue = this as? Value.RecordValue ?: mismatch("a record")
+
+/**
+ * Returns this value as a variant, whose [Value.VariantValue.tag] names the arm that was read and
+ * whose [Value.VariantValue.record] holds the arm's fields.
+ *
+ * @throws IllegalStateException if this is not a variant
+ */
+public fun Value.asVariant(): Value.VariantValue =
+    this as? Value.VariantValue ?: mismatch("a variant")
 
 /**
  * Returns this value as an array, whose [Value.ArrayValue.size] counts its elements.
@@ -68,9 +86,11 @@ public fun Value.project(vararg names: String): Value =
         is Value.RecordValue -> project(*names)
         is Value.ArrayValue -> project(*names)
         is Value.IntValue,
+        is Value.BigIntValue,
         is Value.FloatValue,
         is Value.BoolValue,
         is Value.StringValue,
+        is Value.VariantValue,
         is Value.MatrixValue,
         is Value.AbsentValue -> mismatch("a record or an array")
     }

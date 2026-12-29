@@ -1,11 +1,12 @@
 package dev.gecode.iris.internal.read;
 
+import java.math.BigInteger;
 import java.util.List;
 
 /**
  * The columns of one read's result: a column of values per scalar field path, a column of offsets
- * per array level, which starts with 0 and gains the end of each array as it is read, and the pool
- * of the read's strings, which string values index.
+ * per array level, which starts with 0 and gains the end of each array as it is read, and the pools
+ * of the read's strings and that of its big integers, which such values index.
  *
  * <p>A read fills its own storage and hands it over complete; nothing changes it afterwards, so
  * threads can share it.
@@ -14,11 +15,13 @@ public final class Storage {
   private final Column[] values;
   private final Column[] offsets;
   private final List<String> strings;
+  private final List<BigInteger> bigs;
 
-  Storage(Column[] values, Column[] offsets, List<String> strings) {
+  Storage(Column[] values, Column[] offsets, List<String> strings, List<BigInteger> bigs) {
     this.values = values;
     this.offsets = offsets;
     this.strings = strings;
+    this.bigs = bigs;
   }
 
   /** Returns the value of {@code column} at {@code row}. */
@@ -29,6 +32,11 @@ public final class Storage {
   /** Returns the string with pool index {@code index}. */
   public String string(long index) {
     return strings.get((int) index);
+  }
+
+  /** Returns the big integer with pool index {@code index}. */
+  public BigInteger big(long index) {
+    return bigs.get((int) index);
   }
 
   /** Returns entry {@code row} of offsets column {@code column}: where an array's rows start. */

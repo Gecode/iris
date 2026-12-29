@@ -18,7 +18,8 @@ import org.jspecify.annotations.Nullable;
  * so a projection reads the same columns without copying. The values of an optional or keyed
  * section are stored in the order they are read, and a column of rows finds them; its entry is -1
  * where the value is absent. The two readers of a conditional store their values in columns of
- * their own, and a column of entries tells which of them holds the value, and where.
+ * their own, and a column of entries tells which of them holds the value, and where. The arms of a
+ * choice are stored in the same way.
  *
  * <p>The start columns, which exist only for a reader spec with checks, hold where each record or
  * array starts in the input, for the witnesses of failed checks; -1 names no start column.
@@ -40,7 +41,7 @@ public sealed interface Shape extends Type {
     while (at instanceof Rows rows) {
       at = rows.element().content();
     }
-    return at instanceof RecordShape;
+    return at instanceof RecordShape || at instanceof VariantShape;
   }
 
   /** {@return whether a value can be absent} */
@@ -48,7 +49,7 @@ public sealed interface Shape extends Type {
     return false;
   }
 
-  /** {@return the shape of a present value: a scalar, record, array or matrix} */
+  /** {@return the shape of a present value: a scalar, record, variant, array or matrix} */
   default Shape content() {
     return this;
   }
@@ -61,7 +62,10 @@ public sealed interface Shape extends Type {
     return null;
   }
 
-  /** {@return the shapes that a present value can have: one, unless a conditional reads it} */
+  /**
+   * {@return the shapes that a present value can have: one, unless several readers of a conditional
+   * or arms of a choice store it}
+   */
   default List<Shape> alternatives() {
     return List.of(this);
   }
@@ -74,6 +78,46 @@ public sealed interface Shape extends Type {
     List<Shape> elements =
         array.alternatives().stream().map(alternative -> ((Rows) alternative).element()).toList();
     return elements.size() == 1 ? elements.getFirst() : new ChosenShape(-1, elements);
+  }
+
+  /**
+   * Returns whether the arms of a choice that have the field that {@code shape} selects give it one
+   * type. They can still disagree on whether its value is present.
+   */
+  static boolean agrees(Shape shape) {
+    return switch (shape) {
+      case ScalarShape scalar -> true;
+      case RecordShape record -> true;
+      case VariantShape variant -> true;
+      case MissingShape missing -> true;
+      case Rows rows -> agrees(rows.element());
+      case IndexedShape indexed -> agrees(indexed.element());
+      case ChosenShape chosen -> {
+        Schema first = required(chosen.present().schema());
+        yield chosen.arms().stream()
+            .allMatch(arm ->
+                arm instanceof MissingShape
+                    || (agrees(arm) && required(arm.schema()).equals(first)));
+      }
+    };
+  }
+
+  private static Schema required(Schema schema) {
+    return schema instanceof Schema.OptionalSchema(Schema element) ? element : schema;
+  }
+
+  /** Returns {@code shape}, the shape of a variant, with arm {@code arm} alone. */
+  static Shape known(Shape shape, int arm) {
+    return switch (shape) {
+      case VariantShape variant ->
+          new VariantShape(variant.index(), variant.arms(), variant.starts(), arm);
+      case IndexedShape indexed ->
+          new IndexedShape(indexed.index(), known(indexed.element(), arm), indexed.absent());
+      case ChosenShape chosen ->
+          new ChosenShape(
+              chosen.index(), chosen.arms().stream().map(one -> known(one, arm)).toList());
+      default -> shape;
+    };
   }
 
   /**
@@ -170,7 +214,8 @@ public sealed interface Shape extends Type {
    * @param index the value column that holds, at each row, which arm holds the value and at which
    *     row, as {@link #entry} packs them; or -1 if the shape only describes values of an
    *     expression, whose places name their arm
-   * @param arms the shapes of the arms, whose schemas agree
+   * @param arms the shapes of the arms, whose schemas agree except on whether a value is present;
+   *     at least one of them has a value
    */
   record ChosenShape(int index, List<Shape> arms) implements Shape {
     /** Copies the list. */
@@ -183,19 +228,32 @@ public sealed interface Shape extends Type {
       return ((long) arm << 32) | row;
     }
 
-    /** Returns the shape of the arm that {@code entry} names. */
-    public Shape arm(long entry) {
-      return arms.get((int) (entry >>> 32));
+    /** Returns the number of the arm that {@code entry} names; its low half is the row. */
+    public static int arm(long entry) {
+      return (int) (entry >>> 32);
+    }
+
+    /** Returns the shape of the first arm that can have a value. */
+    private Shape present() {
+      for (Shape arm : arms) {
+        if (!(arm instanceof MissingShape)) {
+          return arm;
+        }
+      }
+      throw new IllegalStateException("no arm has a value: " + this);
     }
 
     @Override
     public Schema schema() {
-      return arms.getFirst().schema();
+      Schema schema = present().schema();
+      return optional() && !(schema instanceof Schema.OptionalSchema)
+          ? new Schema.OptionalSchema(schema)
+          : schema;
     }
 
     @Override
     public Type.@Nullable Scalar scalar() {
-      return arms.getFirst().scalar();
+      return present().scalar();
     }
 
     @Override
@@ -213,12 +271,12 @@ public sealed interface Shape extends Type {
 
     @Override
     public boolean optional() {
-      return arms.getFirst().optional();
+      return arms.stream().anyMatch(Shape::optional);
     }
 
     @Override
     public Shape content() {
-      return arms.getFirst().content();
+      return present().content();
     }
 
     @Override
@@ -231,7 +289,101 @@ public sealed interface Shape extends Type {
 
     @Override
     public List<Shape> alternatives() {
-      return arms.stream().flatMap(arm -> arm.alternatives().stream()).toList();
+      return arms.stream()
+          .filter(arm -> !(arm instanceof MissingShape))
+          .flatMap(arm -> arm.alternatives().stream())
+          .distinct()
+          .toList();
+    }
+  }
+
+  /**
+   * The record of the arm that a choice selected.
+   *
+   * @param index the value column that holds, at each row, which arm it is and the row of its
+   *     record, as {@link ChosenShape#entry} packs them
+   * @param arms the arms in order
+   * @param starts the start column of the variant, or -1
+   * @param only the number of the arm that a check or an enclosing test leaves, or -1 for any arm
+   */
+  record VariantShape(int index, List<ArmShape> arms, int starts, int only) implements Shape {
+    /** Copies the list. */
+    public VariantShape {
+      arms = List.copyOf(arms);
+    }
+
+    @Override
+    public Schema.VariantSchema schema() {
+      List<ArmShape> possible = only < 0 ? arms : List.of(arms.get(only));
+      return new Schema.VariantSchema(
+          possible.stream()
+              .map(arm -> new Schema.ArmSchema(arm.tag(), arm.record().schema()))
+              .toList());
+    }
+
+    @Override
+    public Type.@Nullable Scalar scalar() {
+      return null;
+    }
+
+    /** Returns the number of the arm {@code tag}, or -1 if there is none. */
+    public int arm(String tag) {
+      for (int k = 0; k < arms.size(); k++) {
+        if (arms.get(k).tag().equals(tag)) {
+          return k;
+        }
+      }
+      return -1;
+    }
+
+    /** Returns the shape of the field in whichever arm the value has, which can lack it. */
+    @Override
+    public @Nullable Shape select(String name) {
+      List<Shape> selected = new ArrayList<>(arms.size());
+      boolean found = false;
+      for (int k = 0; k < arms.size(); k++) {
+        RecordShape record = arms.get(only < 0 ? k : only).record();
+        Shape field = record.select(name);
+        found |= field != null;
+        selected.add(field == null ? new MissingShape(record, name) : field);
+      }
+      return found ? new ChosenShape(index, selected) : null;
+    }
+  }
+
+  /**
+   * An arm of a variant.
+   *
+   * @param tag its tag
+   * @param record the shape of its record
+   */
+  record ArmShape(String tag, RecordShape record) {}
+
+  /**
+   * A field that the arm of a choice does not have, whose value is always absent.
+   *
+   * @param record the record of the arm
+   * @param name the field name
+   */
+  record MissingShape(RecordShape record, String name) implements Shape {
+    @Override
+    public Schema schema() {
+      throw new IllegalStateException("never typed: " + this);
+    }
+
+    @Override
+    public Type.@Nullable Scalar scalar() {
+      return null;
+    }
+
+    @Override
+    public Shape select(String field) {
+      return this;
+    }
+
+    @Override
+    public boolean optional() {
+      return true;
     }
   }
 

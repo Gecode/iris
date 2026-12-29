@@ -5,6 +5,7 @@ import dev.gecode.iris.ErrorCode
 import dev.gecode.iris.IrisException
 import dev.gecode.iris.Spec
 import dev.gecode.iris.Value
+import java.math.BigInteger
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
@@ -77,6 +78,20 @@ class ExtensionsTest {
         assertArrayEquals(doubleArrayOf(1.0, -2000.0), data["xs"].toDoubleArray())
         assertThrows<IllegalStateException> { data["x"].asLong() }
         assertThrows<IllegalStateException> { rows[0]["xs"].toDoubleArray() }
+    }
+
+    @Test
+    fun readsTheArmOfAChoice() {
+        val data = read("x: choice { \"p\" => p { top: bigint } }\n", "p 18446744073709551616")
+        assertEquals("p", data["x"].asVariant().tag())
+        assertEquals(
+            BigInteger("18446744073709551616"),
+            data["x"].asVariant().record()["top"].asBigInteger(),
+        )
+        assertThrows<IllegalStateException> { data["x"].asRecord() }
+        assertThrows<IllegalStateException> { data["x"].project("top") }
+        assertThrows<IllegalStateException> { rows[0].asVariant() }
+        assertThrows<IllegalStateException> { rows[0]["xs"].asBigInteger() }
     }
 
     @Test

@@ -7,6 +7,7 @@ import dev.gecode.iris.internal.prepare.Shape;
 import dev.gecode.iris.internal.prepare.Type;
 import dev.gecode.iris.internal.syntax.LargeStack;
 import dev.gecode.iris.internal.syntax.Region;
+import java.math.BigInteger;
 import java.util.HashSet;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
@@ -15,9 +16,10 @@ import org.jspecify.annotations.Nullable;
  * Evaluates typed expressions over the columns of a read in progress.
  *
  * <p>Arithmetic is checked at each operator, and a float stays finite; {@code &&} and {@code ||}
- * short-circuit. Floats are their bits. Strings are indices into the read's string pool and compare
- * by Unicode scalar values. An evaluation error reports the failing operator, function name or
- * subscript, with the current result path.
+ * short-circuit. Floats are their bits. Strings and big integers are indices into the pools of the
+ * read, which gain a computed big integer only when it is the value of a whole expression. Strings
+ * compare by Unicode scalar values. An evaluation error reports the failing operator, function name
+ * or subscript, with the current result path.
  */
 final class Evaluator {
   private final Executor executor;
@@ -58,14 +60,24 @@ final class Evaluator {
   }
 
   /**
-   * Evaluates a scalar expression: an int, the bits of a float, a bool as 0 or 1, or a string's
-   * pool index.
+   * Evaluates a scalar expression: an int, the bits of a float, a bool as 0 or 1, or the pool index
+   * of a string or big integer.
    */
   long scalar(Plan.Expr expression) {
     LargeStack.stopIfInterrupted();
     return switch (expression) {
       case Plan.Const constant -> constant.value();
       case Plan.Load load -> load(load);
+      case Plan.Compare compare when compare.type() == Type.Scalar.BIGINT -> {
+        BigInteger left = big(compare.left());
+        BigInteger right = big(compare.right());
+        yield compare.operator().holds(left.compareTo(right)) ? 1 : 0;
+      }
+      case Plan.Arith arith when arith.type() == Type.Scalar.BIGINT -> executor.intern(big(arith));
+      case Plan.Negate negate when negate.type() == Type.Scalar.BIGINT ->
+          executor.intern(big(negate));
+      case Plan.Sum sum when sum.type() == Type.Scalar.BIGINT -> executor.intern(big(sum));
+      case Plan.Fold fold when fold.type() == Type.Scalar.BIGINT -> executor.intern(big(fold));
       case Plan.Compare compare -> {
         long left = scalar(compare.left());
         long right = scalar(compare.right());
@@ -88,6 +100,10 @@ final class Evaluator {
         yield (logic.and() ? left && test(logic.right()) : left || test(logic.right())) ? 1 : 0;
       }
       case Plan.Not not -> test(not.operand()) ? 0 : 1;
+      case Plan.TagTest test -> {
+        Place variant = value(test.target());
+        yield arm(variant) == test.arm() ? 1 : 0;
+      }
       case Plan.Size size -> {
         if (Plan.scalar(size.target()) == Type.Scalar.STRING) {
           String text = executor.string(scalar(size.target()));
@@ -115,6 +131,50 @@ final class Evaluator {
       case Plan.Round round -> round(round);
       case Plan.Flatten flatten -> throw new IllegalStateException("not a scalar: " + flatten);
     };
+  }
+
+  /** Evaluates an expression whose value is a big integer. */
+  private BigInteger big(Plan.Expr expression) {
+    LargeStack.stopIfInterrupted();
+    return switch (expression) {
+      case Plan.Arith arith -> {
+        BigInteger left = big(arith.left());
+        BigInteger right = big(arith.right());
+        yield switch (arith.operator()) {
+          case ADD -> left.add(right);
+          case SUBTRACT -> left.subtract(right);
+          case MULTIPLY, DIVIDE, REMAINDER ->
+              throw new IllegalStateException("no big integer operator: " + arith.operator());
+        };
+      }
+      case Plan.Negate negate -> big(negate.operand()).negate();
+      case Plan.Sum sum -> {
+        Place array = value(sum.target());
+        Region region = Plan.region(sum.target());
+        BigInteger total = BigInteger.ZERO;
+        for (int row = start(array); row < end(array); row++) {
+          total = total.add(executor.big(element(array, row, region)));
+        }
+        yield total;
+      }
+      case Plan.Fold fold -> {
+        Place array = value(fold.collection());
+        BigInteger total = BigInteger.ZERO;
+        for (int row = start(array); row < end(array); row++) {
+          if (selects(fold, array, row)) {
+            total = total.add(big(fold.body()));
+          }
+        }
+        yield total;
+      }
+      default -> executor.big(scalar(expression));
+    };
+  }
+
+  /** Returns the number of the arm that the variant at {@code place} has. */
+  private int arm(Place place) {
+    int index = ((Shape.VariantShape) place.shape()).index();
+    return Shape.ChosenShape.arm(executor.value(index, place.row()));
   }
 
   private boolean isPresent(Plan.Expr target) {
@@ -159,7 +219,7 @@ final class Evaluator {
         }
         case Shape.ChosenShape chosen -> {
           long entry = executor.value(chosen.index(), at.row());
-          at = new Place(chosen.arm(entry), (int) entry);
+          at = new Place(chosen.arms().get(Shape.ChosenShape.arm(entry)), (int) entry);
         }
         default -> {
           return at;
@@ -170,7 +230,8 @@ final class Evaluator {
 
   /** Returns whether the resolved {@code place} has no value. */
   static boolean isAbsent(Place place) {
-    return place.shape() instanceof Shape.IndexedShape;
+    return place.shape() instanceof Shape.IndexedShape
+        || place.shape() instanceof Shape.MissingShape;
   }
 
   /** Returns the place of the value itself at {@code place}, which {@code region} needs. */
@@ -223,7 +284,7 @@ final class Evaluator {
 
   /**
    * Selects a field of a value of {@code shape}, which differs from the shape that preparation knew
-   * if one reader of a conditional read the value.
+   * if one reader of a conditional or arm of a choice read the value.
    */
   @SuppressWarnings("ReferenceEquality") // Equal shapes that differ select equal fields.
   private static Shape select(Plan.Member member, Shape shape) {
@@ -241,13 +302,14 @@ final class Evaluator {
   private Place flatten(Plan.Flatten flatten) {
     Place array = value(flatten.target());
     Shape element = ((Shape.Rows) array.shape()).element();
+    boolean optional = element.optional();
     Shape.ChosenShape gathered = flatten.gathered();
     Column rows = executor.column(gathered.index());
     rows.clear();
     for (int row = start(array); row < end(array); row++) {
       LargeStack.stopIfInterrupted();
       Place inner = resolve(new Place(element, row));
-      if (!element.optional()) {
+      if (!optional) {
         int arm = arm(gathered, ((Shape.Rows) inner.shape()).element());
         for (int k = start(inner); k < end(inner); k++) {
           rows.add(Shape.ChosenShape.entry(arm, k));
@@ -397,6 +459,7 @@ final class Evaluator {
   int compare(Type.Scalar type, long left, long right) {
     return switch (type) {
       case INT, BOOL -> Long.compare(left, right);
+      case BIGINT -> executor.big(left).compareTo(executor.big(right));
       case STRING -> compareStrings(left, right);
       case FLOAT -> {
         // Both zeros are equal, unlike in Double.compare.
@@ -437,6 +500,7 @@ final class Evaluator {
       Object key =
           switch (type) {
             case STRING -> executor.string(value);
+            case BIGINT -> executor.big(value);
             // Adding zero makes both zeros equal.
             case FLOAT -> Double.longBitsToDouble(value) + 0.0;
             case null, default -> value;

@@ -32,8 +32,10 @@ try {
 | `value[name]` | The field of a record. |
 | `value[i, j, ...]` | The element that the indices select through nested arrays. |
 | `value.asLong()` | The int. |
+| `value.asBigInteger()` | The bigint. |
 | `value.asDouble()` | The float. |
 | `value.asRecord()`, `value.asArray()` | The value as the Java `RecordValue` or `ArrayValue`, whose `names()`, `size()` and typed getters then apply. |
+| `value.asVariant()` | The value of a choice as the Java `VariantValue`, whose `tag()` and `record()` give the arm. |
 | `value.project(names...)` | The Java projection of a record or an array: the field path selected through arrays, empty rows included, sharing the read's columns. |
 | `value.toIntArray()` | A new `IntArray` of an array of ints, or `ArithmeticException` for an int that does not fit an `Int`. |
 | `value.toLongArray()` | A new `LongArray` of an array of ints. |

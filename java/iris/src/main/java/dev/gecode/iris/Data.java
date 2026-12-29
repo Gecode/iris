@@ -2,6 +2,7 @@ package dev.gecode.iris;
 
 import dev.gecode.iris.internal.prepare.Shape;
 import dev.gecode.iris.internal.read.Storage;
+import java.math.BigInteger;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -54,25 +55,19 @@ public final class Data {
   static void writeJson(StringBuilder out, Value value) {
     switch (value) {
       case Value.IntValue(long ints) -> out.append(ints);
+      case Value.BigIntValue(BigInteger big) -> out.append('"').append(big).append('"');
       case Value.FloatValue(double number) -> Json.number(out, number);
       case Value.BoolValue(boolean bool) -> out.append(bool);
       case Value.StringValue(String text) -> Json.string(out, text);
       case Value.RecordValue record -> {
         out.append('{');
-        boolean first = true;
-        for (String name : record.names()) {
-          Value field = record.get(name);
-          if (field instanceof Value.AbsentValue) {
-            continue;
-          }
-          if (!first) {
-            out.append(',');
-          }
-          first = false;
-          Json.string(out, name);
-          out.append(':');
-          writeJson(out, field);
-        }
+        writeFields(out, record, "");
+        out.append('}');
+      }
+      case Value.VariantValue variant -> {
+        out.append("{\"$tag\":");
+        Json.string(out, variant.tag());
+        writeFields(out, variant.record(), ",");
         out.append('}');
       }
       case Value.ArrayValue array -> writeElements(out, array);
@@ -83,6 +78,22 @@ public final class Data {
         out.append('}');
       }
       case Value.AbsentValue absent -> out.append("null");
+    }
+  }
+
+  /** Appends the present fields of {@code record}, the first after {@code separator}. */
+  private static void writeFields(StringBuilder out, Value.RecordValue record, String separator) {
+    String before = separator;
+    for (String name : record.names()) {
+      Value field = record.get(name);
+      if (field instanceof Value.AbsentValue) {
+        continue;
+      }
+      out.append(before);
+      before = ",";
+      Json.string(out, name);
+      out.append(':');
+      writeJson(out, field);
     }
   }
 

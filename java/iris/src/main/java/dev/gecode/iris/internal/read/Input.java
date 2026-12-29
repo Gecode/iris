@@ -300,6 +300,12 @@ final class Input {
     skipBreak(contentEnd);
   }
 
+  /** Moves back to the start of the bounded line, from which nothing counts as read. */
+  void releaseLine() {
+    offset = boundStart;
+    bound = NONE;
+  }
+
   private void skipBreak(int contentEnd) {
     offset = contentEnd;
     if (offset < bytes.length && bytes[offset] == '\r') {

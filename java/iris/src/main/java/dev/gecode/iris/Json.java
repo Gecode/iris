@@ -76,6 +76,7 @@ final class Json {
       case Schema.IntSchema(var places) when places.isPresent() ->
           out.append("{\"type\":\"int\",\"places\":").append(places.getAsInt()).append('}');
       case Schema.IntSchema ints -> out.append("\"int\"");
+      case Schema.BigIntSchema() -> out.append("\"bigint\"");
       case Schema.FloatSchema() -> out.append("\"float\"");
       case Schema.BoolSchema() -> out.append("\"bool\"");
       case Schema.StringSchema() -> out.append("\"string\"");
@@ -101,6 +102,17 @@ final class Json {
           string(out, fields.get(k).name());
           out.append(',');
           schema(out, fields.get(k).schema());
+          out.append(']');
+        }
+        out.append("]}");
+      }
+      case Schema.VariantSchema(var arms) -> {
+        out.append("{\"variant\":[");
+        for (int k = 0; k < arms.size(); k++) {
+          out.append(k == 0 ? "[" : ",[");
+          string(out, arms.get(k).tag());
+          out.append(',');
+          schema(out, arms.get(k).record());
           out.append(']');
         }
         out.append("]}");

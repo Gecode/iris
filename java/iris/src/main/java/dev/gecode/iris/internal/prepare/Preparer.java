@@ -10,11 +10,13 @@ import dev.gecode.iris.internal.syntax.Parser;
 import dev.gecode.iris.internal.syntax.Refusal;
 import dev.gecode.iris.internal.syntax.Region;
 import dev.gecode.iris.internal.syntax.Text;
+import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -94,11 +96,14 @@ public final class Preparer {
   }
 
   private final Text spec;
-  private final Expressions expressions = new Expressions(this);
+  private final Facts facts = new Facts();
+  private final Expressions expressions = new Expressions(this, facts);
   private final Settings.Builder settings;
   private Set<Integer> spannedColumns = new HashSet<>();
   private final List<String> literals = new ArrayList<>();
   private final Map<String, Integer> literalIndices = new HashMap<>();
+  private final Map<BigInteger, Integer> bigLiterals =
+      new LinkedHashMap<>(Map.of(BigInteger.ZERO, 0));
   private int valueColumns;
   private int offsetColumns;
   private int startColumns;
@@ -106,7 +111,6 @@ public final class Preparer {
   private int payloads;
   private int depths = 1;
   private boolean checks;
-  private final Facts facts = new Facts();
 
   /** The uses of fields so far, from which each section arm takes the arms it needs before it. */
   private final List<Use> uses = new ArrayList<>();
@@ -168,7 +172,8 @@ public final class Preparer {
         new Prepared.Counts(valueColumns, offsetColumns, startColumns, slots, depths, payloads),
         checks ? spannedColumns : Set.of(),
         checks,
-        literals);
+        literals,
+        List.copyOf(bigLiterals.keySet()));
   }
 
   IrisException error(ErrorCode code, String message, Region region) {
@@ -184,6 +189,13 @@ public final class Preparer {
       literalIndices.put(value, index);
     }
     return index;
+  }
+
+  /** Returns the index of {@code value} among the big integer literals of a read. */
+  int literal(BigInteger value) {
+    int next = bigLiterals.size();
+    Integer index = bigLiterals.putIfAbsent(value, next);
+    return index == null ? next : index;
   }
 
   /** Allocates a slot. */
@@ -220,6 +232,10 @@ public final class Preparer {
       case Shape.IndexedShape indexed -> span(indexed.element());
       case Shape.ChosenShape chosen -> chosen.arms().forEach(this::span);
       case Shape.RecordShape record -> record.fields().forEach(this::span);
+      case Shape.VariantShape variant -> variant.arms().forEach(arm -> span(arm.record()));
+      case Shape.MissingShape missing -> {
+        // It has no value.
+      }
     }
   }
 
@@ -362,6 +378,15 @@ public final class Preparer {
       case Shape.RecordShape fields ->
           new Shape.RecordShape(
               fields.names(), fields.fields().stream().map(this::copy).toList(), startColumns++);
+      case Shape.VariantShape variant ->
+          new Shape.VariantShape(
+              column(),
+              variant.arms().stream()
+                  .map(arm -> new Shape.ArmShape(arm.tag(), (Shape.RecordShape) copy(arm.record())))
+                  .toList(),
+              startColumns++,
+              -1);
+      case Shape.MissingShape missing -> throw new IllegalStateException("no value: " + missing);
     };
   }
 
@@ -452,6 +477,8 @@ public final class Preparer {
       case Ast.Pending pending -> throw pending.refusal();
       case Ast.IntReader(Region region) ->
           scalar(new Plan.Scalar(Plan.ScalarKind.INT, column(), region));
+      case Ast.BigIntReader(Region region) ->
+          scalar(new Plan.Scalar(Plan.ScalarKind.BIGINT, column(), region));
       case Ast.FloatReader(Region region) ->
           scalar(new Plan.Scalar(Plan.ScalarKind.FLOAT, column(), region));
       case Ast.DecimalReader decimal -> decimal(decimal, scope);
@@ -513,6 +540,7 @@ public final class Preparer {
       case Ast.Matrix matrix -> matrix(matrix, scope, context);
       case Ast.KeyedRows keyed -> keyed(keyed, scope, context);
       case Ast.Conditional conditional -> conditional(conditional, scope, context);
+      case Ast.Choice choice -> choice(choice, scope, context);
       case Ast.NamedReader(Ast.Name name) -> {
         Scope.Binding binding = scope.lookup(name.text());
         if (binding == null) {
@@ -630,11 +658,15 @@ public final class Preparer {
           "the bounds of a range must be numbers of one type",
           range.region());
     }
+    Plan.ScalarKind kind =
+        switch (type) {
+          case INT -> Plan.ScalarKind.INT;
+          case BIGINT -> Plan.ScalarKind.BIGINT;
+          case FLOAT -> Plan.ScalarKind.FLOAT;
+          case BOOL, STRING -> throw new IllegalStateException("not a number: " + type);
+        };
     return new Plan.Scalar(
-        type == Type.Scalar.INT ? Plan.ScalarKind.INT : Plan.ScalarKind.FLOAT,
-        column,
-        new Plan.Range(low, false, high, range.highExclusive()),
-        range.region());
+        kind, column, new Plan.Range(low, false, high, range.highExclusive()), range.region());
   }
 
   private Readied text(Ast.TextForm form, Region region, Context context) {
@@ -758,7 +790,7 @@ public final class Preparer {
   /** Returns whether {@code kind} reads a number, rather than the index of a word. */
   private static boolean isNumber(Plan.ScalarKind kind) {
     return switch (kind) {
-      case INT, FLOAT, DECIMAL -> true;
+      case INT, BIGINT, FLOAT, DECIMAL -> true;
       case WORD, REST, RAW, CHOICE, INDEX -> false;
     };
   }
@@ -871,6 +903,129 @@ public final class Preparer {
     return agree ? then.start() : Start.NONE;
   }
 
+  private Readied choice(Ast.Choice choice, Scope scope, Context context) {
+    if (choice.branches().isEmpty()) {
+      throw error(
+          ErrorCode.E_SOURCE_SYNTAX, "a choice needs at least one branch", choice.keyword());
+    }
+    boolean lines = choice.branches().getFirst().line() != null;
+    List<Plan.Branch> branches = new ArrayList<>();
+    List<Shape.ArmShape> arms = new ArrayList<>();
+    List<Shape.ArmShape> delivered = new ArrayList<>();
+    Set<String> tags = new HashSet<>();
+    Set<List<Spelling>> spellings = new HashSet<>();
+    int depth = scope.depth() + 1;
+    depths = Math.max(depths, depth + 1);
+    for (Ast.Branch branch : choice.branches()) {
+      Ast.Pattern pattern = branch.pattern();
+      if (pattern == null && branches.size() + 1 < choice.branches().size()) {
+        throw error(
+            ErrorCode.E_SOURCE_CONTEXT, "only the last branch can be the fallback", branch.head());
+      }
+      String tag = branch.tag().text();
+      if (!tags.add(tag)) {
+        throw error(
+            ErrorCode.E_SOURCE_DUPLICATE,
+            "'" + tag + "' already names an arm",
+            branch.tag().region());
+      }
+      if (branch.line() != null) {
+        startsLine(branch.line(), context);
+      }
+      if (pattern != null && lines != (branch.line() != null)) {
+        throw error(
+            ErrorCode.E_SOURCE_CONTEXT,
+            "every pattern of a choice must match a line, or every one a token",
+            pattern.source().region());
+      }
+      // The record of an arm nests in the variant.
+      Parser.checkNesting(++nesting);
+      Scope.Fields record = new Scope.Fields(startColumns++);
+      Scope inner = Scope.block(scope, depth, record);
+      List<Plan.Part> parts = pattern == null ? null : pattern(pattern, inner);
+      Statements body = statements(branch.block().statements(), inner, context);
+      nesting--;
+      if (pattern != null && parts != null) {
+        checkBranch(pattern, parts, lines, spellings);
+      }
+      branches.add(
+          new Plan.Branch(parts, new Plan.Block(body.actions(), depth, record.starts), payloads++));
+      arms.add(new Shape.ArmShape(tag, record.shape()));
+      delivered.add(new Shape.ArmShape(tag, record.delivered()));
+    }
+    int index = column();
+    int starts = startColumns++;
+    return new Readied(
+        new Plan.Choice(choice.keyword(), lines, List.copyOf(branches), index, starts),
+        new Shape.VariantShape(index, arms, starts, -1),
+        new Shape.VariantShape(index, delivered, starts, -1),
+        lines ? Start.LINE : Start.TOKEN);
+  }
+
+  /** Checks that a pattern can match one item, and one that no pattern before it matches first. */
+  private void checkBranch(
+      Ast.Pattern pattern, List<Plan.Part> parts, boolean lines, Set<List<Spelling>> earlier) {
+    for (Plan.Part part : parts) {
+      if (!lines && part instanceof Plan.Blank) {
+        throw error(
+            ErrorCode.E_SOURCE_PATTERN,
+            "a pattern for a token has no blanks",
+            pattern.source().region());
+      }
+      if (!lines && part instanceof Plan.Capture capture && capture.reader().readsLine()) {
+        throw error(
+            ErrorCode.E_SOURCE_CONTEXT,
+            "a pattern for a token cannot read the rest of the line",
+            capture.reader().region());
+      }
+    }
+    if (!earlier.add(spellings(parts))) {
+      throw error(
+          ErrorCode.E_SOURCE_DUPLICATE,
+          "an earlier pattern matches the same items",
+          pattern.source().region());
+    }
+  }
+
+  /**
+   * What a part of a pattern matches.
+   *
+   * @param text the literal text before a capture or the end, with its blanks collapsed
+   * @param capture what the capture reads, or null at the end
+   * @param words the words of a vocabulary, or none
+   */
+  private record Spelling(String text, Plan.@Nullable ScalarKind capture, Set<String> words) {}
+
+  /** Returns what {@code parts} match, whatever the names and bounds of the captures. */
+  private static List<Spelling> spellings(List<Plan.Part> parts) {
+    List<Spelling> spellings = new ArrayList<>();
+    StringBuilder text = new StringBuilder();
+    for (Plan.Part part : parts) {
+      switch (part) {
+        case Plan.Fixed(byte[] fixed) -> text.append(new String(fixed, StandardCharsets.UTF_8));
+        case Plan.Blank blank -> text.append(' ');
+        case Plan.Capture capture -> {
+          Plan.Scalar reader = capture.reader();
+          Plan.ScalarKind kind =
+              switch (reader.kind()) {
+                case INT, BIGINT -> Plan.ScalarKind.INT;
+                case CHOICE, INDEX -> Plan.ScalarKind.CHOICE;
+                case FLOAT, DECIMAL, WORD, REST, RAW -> reader.kind();
+              };
+          Map<String, Long> words = reader.words();
+          spellings.add(
+              new Spelling(
+                  Labels.collapsed(text.toString()),
+                  kind,
+                  words == null ? Set.of() : words.keySet()));
+          text.setLength(0);
+        }
+      }
+    }
+    spellings.add(new Spelling(Labels.collapsed(text.toString()), null, Set.of()));
+    return spellings;
+  }
+
   private Plan.Times dimension(Expression size, Scope scope) {
     Plan.Expr prepared =
         expressions.typed(size, scope, Type.Scalar.INT, "a matrix dimension must be an int");
@@ -885,6 +1040,7 @@ public final class Preparer {
       case Plan.PatternLine line -> line.keyword();
       case Plan.Matrix matrix -> matrix.keyword();
       case Plan.KeyedRows keyed -> keyed.line();
+      case Plan.Choice choice -> choice.lines() ? choice.keyword() : null;
       case Plan.Conditional conditional -> {
         Region then = lineKeyword(conditional.then());
         yield then != null && then.equals(lineKeyword(conditional.otherwise())) ? then : null;
@@ -935,13 +1091,14 @@ public final class Preparer {
 
   private Plan.Count sentinel(
       Region until, Expression sentinel, Plan.Reader element, Region elementRegion) {
-    if (sentinel instanceof Ast.Pending pending) {
-      throw pending.refusal();
-    }
     Plan.ScalarKind kind = element instanceof Plan.Scalar scalar ? scalar.kind() : null;
     if (sentinel instanceof Ast.IntLiteral(long value, Region region)
         && kind == Plan.ScalarKind.INT) {
       return new Plan.UntilSentinel(until, value, null);
+    }
+    if (sentinel instanceof Ast.BigLiteral(BigInteger value, Region region)
+        && kind == Plan.ScalarKind.BIGINT) {
+      return new Plan.UntilSentinel(until, literal(value), null);
     }
     if (sentinel instanceof Ast.StringLiteral(String value, Region region)
         && kind == Plan.ScalarKind.WORD) {
@@ -1141,9 +1298,6 @@ public final class Preparer {
    * Prepares the literal after {@code default}, which must be a value of the scalar {@code reader}.
    */
   private Plan.Default fallback(Expression literal, Plan.Reader reader) {
-    if (literal instanceof Ast.Pending pending) {
-      throw pending.refusal();
-    }
     Region region = literal.region();
     if (reader instanceof Plan.Scalar scalar && isNumber(scalar.kind())) {
       Long value = number(literal, scalar);
@@ -1169,6 +1323,12 @@ public final class Preparer {
 
   /** Returns {@code literal} as {@code scalar} stores it, or null if it reads no such number. */
   private @Nullable Long number(Expression literal, Plan.Scalar scalar) {
+    if (literal instanceof Ast.BigLiteral || scalar.kind() == Plan.ScalarKind.BIGINT) {
+      return literal instanceof Ast.BigLiteral(BigInteger big, Region region)
+              && scalar.kind() == Plan.ScalarKind.BIGINT
+          ? Long.valueOf(literal(big))
+          : null;
+    }
     String text;
     double value;
     switch (literal) {

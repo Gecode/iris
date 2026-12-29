@@ -10,18 +10,19 @@ import java.util.OptionalInt;
  * The type of a value that a reader spec reads, as the Specification's data documents write it.
  *
  * <p>Two schemas are equal when they have the same form, field names, field order and element
- * schemas. A later step adds scalar types, so a {@code switch} over the forms needs a default
- * branch until the language is complete.
+ * schemas.
  */
 public sealed interface Schema
     permits Schema.IntSchema,
+        Schema.BigIntSchema,
         Schema.FloatSchema,
         Schema.BoolSchema,
         Schema.StringSchema,
         Schema.ArraySchema,
         Schema.MatrixSchema,
         Schema.OptionalSchema,
-        Schema.RecordSchema {
+        Schema.RecordSchema,
+        Schema.VariantSchema {
   /** {@return the schema in canonical JSON, such as {@code {"array":"int"}}} */
   default String toJson() {
     StringBuilder out = new StringBuilder();
@@ -45,6 +46,12 @@ public sealed interface Schema
         throw new IllegalArgumentException("a decimal has 0 to 18 places, not " + places);
       }
     }
+  }
+
+  /** The schema of an integer of any size. */
+  record BigIntSchema() implements Schema {
+    /** The one schema of this form. */
+    public static final BigIntSchema INSTANCE = new BigIntSchema();
   }
 
   /** The schema of a finite binary64 number. */
@@ -152,6 +159,61 @@ public sealed interface Schema
     public FieldSchema {
       Objects.requireNonNull(name);
       Objects.requireNonNull(schema);
+    }
+  }
+
+  /**
+   * The schema of the record of one of several tagged arms, as a choice reads it.
+   *
+   * @param arms the arms in order, at least one; once a check has established the tag of a value,
+   *     only its arm
+   */
+  record VariantSchema(List<ArmSchema> arms) implements Schema {
+    /**
+     * Copies the arms and checks their tags.
+     *
+     * @throws IllegalArgumentException if there is no arm or two arms have one tag
+     */
+    public VariantSchema {
+      arms = List.copyOf(arms);
+      if (arms.isEmpty()) {
+        throw new IllegalArgumentException("a variant without arms");
+      }
+      var tags = new HashSet<String>();
+      for (ArmSchema arm : arms) {
+        if (!tags.add(arm.tag())) {
+          throw new IllegalArgumentException("duplicate tag " + arm.tag());
+        }
+      }
+    }
+
+    /**
+     * Returns the schema of the record of the arm {@code tag}.
+     *
+     * @param tag the tag
+     * @return its schema, or empty if the variant has no such arm
+     */
+    public Optional<RecordSchema> arm(String tag) {
+      for (ArmSchema arm : arms) {
+        if (arm.tag().equals(tag)) {
+          return Optional.of(arm.record());
+        }
+      }
+      return Optional.empty();
+    }
+  }
+
+  /**
+   * An arm of a variant schema.
+   *
+   * @param tag the tag
+   * @param record the schema of the arm's record
+   */
+  record ArmSchema(String tag, RecordSchema record) {
+    /** Checks the parts. */
+    public ArmSchema {
+      Objects.requireNonNull(tag);
+      Objects.requireNonNull(record);
     }
   }
 }
