@@ -353,3 +353,24 @@ test("text the language rejects is a language error with its line", () => {
   assert.ok(error.message.startsWith(`${error.error.code}: `), error.message);
   assert.match(error.message, /\n {5}2 \| x: 0\.\.\ncall site: /u);
 });
+
+test("a handle that does not fit its own arm is a handle error", () => {
+  // The other arm has the depth that the handle claims.
+  const b = new SpecBuilder();
+  let line = 0;
+  b.field("t").choice((c) => {
+    c.token("a", (s) => {
+      s.pattern(p`a`);
+      s.field("y").read(int());
+    });
+    c.token("b", (s) => {
+      s.pattern(p`b`);
+      const xs = s.field("xs").each(2).read(int());
+      line = here() + 1;
+      s.compute("y", xs, { depth: 0, presence: "maybe" });
+    });
+  });
+  const error = buildError(b);
+  assert.equal(error.kind, "handle");
+  assert.equal(error.callSite?.line, line);
+});

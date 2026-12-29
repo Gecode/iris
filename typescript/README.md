@@ -590,6 +590,9 @@ b.source(); // the reader spec as Iris text
   asserts that a check makes a field present, and `compute(name, value,
   { depth, presence })` gives a computed field its own shape. `build()`
   checks every handle the builder returned against the success schema.
+  The arms of a choice may give one field different value types or depths:
+  each arm's handle has the types of its own arm, `y.dynamic()` leaves the
+  value type to the data, and `y.anyDepth()` the depth.
 - `data.get(handle)` returns the entry's data with the handle's type, such
   as `number[][]`, with `null` for an element an array can leave absent and
   `undefined` for an absent `"maybe"` entry; add `{ bigint: true }` for

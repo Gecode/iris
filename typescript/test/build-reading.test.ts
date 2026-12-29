@@ -178,6 +178,100 @@ test("a field of some arms reads through a handle that fits each of them", () =>
   throwsMismatch(() => data.get(asFloat), /holds/u);
 });
 
+test("arms that give a field different value types read through a dynamic handle", () => {
+  const b = new SpecBuilder();
+  const [, [ofA, ofB]] = b.field("t").choice((c) => {
+    const first = c.token("a", (s) => {
+      s.pattern(p`a`);
+      const y = s.field("y").read(int());
+      // The handle keeps the type of its own arm in expressions.
+      s.check(y.gt(0), "positive");
+      return y;
+    });
+    const second = c.token("b", (s) => {
+      s.pattern(p`b`);
+      const y = s.field("y").read(float());
+      s.check(y.gt(0), "positive");
+      return y;
+    });
+    return [first, second] as const;
+  });
+  assert.equal(
+    b.source(),
+    't: choice {\n  "a" => a {\n    y: int\n    check y > 0 "positive"\n  }\n' +
+      '  "b" => b {\n    y: float\n    check y > 0.0 "positive"\n  }\n}\n',
+  );
+  const first = read(b, "a 3");
+  const second = read(b, "b 2.5");
+  for (const y of [ofA.dynamic(), ofB.dynamic()]) {
+    assert.equal(first.get(y), 3);
+    assert.equal(second.get(y), 2.5);
+  }
+  // Neither static type holds for both arms.
+  throwsMismatch(() => first.get(ofA), /float values/u);
+  throwsMismatch(() => second.get(ofB), /int values/u);
+});
+
+test("arms that give a field different depths read through a handle of any depth", () => {
+  const b = new SpecBuilder();
+  const [, [ofA, ofB]] = b
+    .field("t")
+    .each(2)
+    .choice((c) => {
+      const first = c.token("a", (s) => {
+        s.pattern(p`a`);
+        return s.field("y").read(int());
+      });
+      const second = c.token("b", (s) => {
+        s.pattern(p`b`);
+        return s.field("y").each(2).read(int());
+      });
+      return [first, second] as const;
+    });
+  const data = read(b, "b 5 6 a 3");
+  for (const y of [ofA.anyDepth(), ofB.anyDepth()]) {
+    assert.deepEqual(data.get(y), [[5, 6], 3]);
+  }
+  throwsMismatch(() => data.get(ofA), /depth/u);
+});
+
+test("a field below a record of one arm is absent where the other arm has a value", () => {
+  const b = new SpecBuilder();
+  const [, [y, z]] = b.field("t").choice((c) => {
+    c.token("a", (s) => {
+      s.pattern(p`a`);
+      s.field("y").read(int());
+    });
+    return c.token("b", (s) => {
+      s.pattern(p`b`);
+      return s.field("y").block((r) => r.field("z").read(int()));
+    });
+  });
+  const first = read(b, "a 3");
+  const second = read(b, "b 4");
+  assert.equal(first.get(z), undefined);
+  assert.equal(second.get(z), 4);
+  assert.equal(first.get(y.dynamic()), 3);
+  assert.deepEqual(second.get(y.dynamic()), { z: 4 });
+});
+
+test("a field of an arm that a check rules out builds and reads", () => {
+  const b = new SpecBuilder();
+  const [t, y] = b.field("t").choice((c) => {
+    c.token("a", (s) => {
+      s.pattern(p`a`);
+      s.field("y").read(float());
+    });
+    return c.token("b", (s) => {
+      s.pattern(p`b`);
+      return s.field("y").read(int());
+    });
+  });
+  b.check(t.is("b"), "only b");
+  const data = read(b, "b 4");
+  assert.equal(data.get(b.required(y)), 4);
+});
+
 test("a mismatched handle is an access error", () => {
   const b = new SpecBuilder();
   const n = b.field("n").read(int());

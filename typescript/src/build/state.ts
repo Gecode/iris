@@ -61,6 +61,8 @@ export interface Definition {
 /** A handle of a result field that the builder returned, which `build()` checks. */
 export interface Returned {
   readonly field: Field<HandleValue, HandleDepth, Presence>;
+  /** The tags of the choice arms the field is defined in, outermost first. */
+  readonly arms: readonly string[];
   readonly site: CallSite | null;
 }
 
@@ -75,6 +77,8 @@ interface RecordNode {
 interface LexicalScope {
   readonly parent: number | null;
   readonly record: number;
+  /** The tag of the choice arm that the scope is the block of. */
+  readonly tag: string | null;
   readonly names: [string, number][];
 }
 
@@ -99,7 +103,7 @@ export class State {
   readonly slots: (readonly Token[] | null)[] = [];
   readonly definitions: Definition[] = [];
   readonly records: RecordNode[] = [{ parent: null, segment: "", detached: true }];
-  readonly scopes: LexicalScope[] = [{ parent: null, record: 0, names: [] }];
+  readonly scopes: LexicalScope[] = [{ parent: null, record: 0, tag: null, names: [] }];
   /** The scopes whose callbacks are running, innermost last. */
   readonly open: number[] = [0];
   readonly issues: Issue[] = [];
@@ -183,9 +187,27 @@ export class State {
     return record;
   }
 
-  scope(parent: number, record: number): number {
-    this.scopes.push({ parent, record, names: [] });
+  /** The scope of a block, or of the choice arm `tag`. */
+  scope(parent: number, record: number, tag: string | null = null): number {
+    this.scopes.push({ parent, record, tag, names: [] });
     return this.scopes.length - 1;
+  }
+
+  /** The tags of the choice arms that `origin` is defined in, outermost first. */
+  #arms(origin: Origin): string[] {
+    const tags: string[] = [];
+    let scope =
+      origin.kind === "definition" && origin.builder === this.id
+        ? this.definition(origin.definition).scope
+        : null;
+    while (scope !== null) {
+      const { parent, tag } = this.#scope(scope);
+      if (tag !== null) {
+        tags.unshift(tag);
+      }
+      scope = parent;
+    }
+    return tags;
   }
 
   recordOf(scope: number): number {
@@ -235,7 +257,7 @@ export class State {
   ): Field<V, D, P> {
     const field = new Field(path, origin, shape.valueType, shape.depth, shape.presence);
     if (this.#inResult(record)) {
-      this.returned.push({ field, site });
+      this.returned.push({ field, arms: this.#arms(origin), site });
     }
     return field;
   }

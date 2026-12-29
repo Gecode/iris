@@ -45,6 +45,8 @@ export interface Context {
   /** The slot of the pattern the block's statements must supply. */
   readonly pattern: number | null;
   readonly site: CallSite | null;
+  /** The tag, when the block is a choice arm. */
+  readonly tag?: string;
 }
 
 /** @internal `name`, with a `printable` issue at `site` unless it is a name. */
@@ -125,7 +127,7 @@ export class Scope<D extends HandleDepth, P extends Presence> {
     presence: P,
     body: (scope: Scope<D, P>) => R,
   ): R {
-    const id = state.scope(parent, record);
+    const id = state.scope(parent, record, context.tag);
     return Scope.run(new Scope(state, id, context, depth, presence), body);
   }
 
@@ -860,7 +862,7 @@ export class Choice<D extends HandleDepth> {
       state,
       this.#id,
       this.#record,
-      { pattern, site },
+      { pattern, site, tag: checked },
       this.#depth,
       "maybe",
       body,
@@ -1070,8 +1072,8 @@ export class SpecBuilder extends Scope<0, "required"> {
     } catch (error) {
       throw error instanceof IrisError ? BuildError.fromError(error, rendered.text) : error;
     }
-    for (const { field, site } of state.returned) {
-      const mismatch = handleMismatch(field, built.schema);
+    for (const { field, arms, site } of state.returned) {
+      const mismatch = handleMismatch(field, built.schema, arms);
       if (mismatch !== undefined) {
         throw BuildError.fromIssue(
           returnedIssue(field.path.join("."), mismatch, site),

@@ -151,6 +151,13 @@
   `floatLit(5e-324)` no longer throw `E-SOURCE-NUMBER`. A reader spec nested
   deeper than the Rust front end follows makes `Spec.parse` throw
   `ResourceStop` rather than trap.
+- `gecode-iris/build` accepts a choice whose arms give one field different
+  value types or depths: `build()` checks a handle against the arm it was made
+  in, where it refused the handle of every such field. The new
+  `Field.anyDepth()` leaves the depth to the data, as `dynamic()` leaves the
+  value type, and either reads the field of whichever arm was selected. A
+  field below a record of one arm is absent where the selected arm has another
+  value in its place.
 - The spec builder checks every name a function or method takes: `name`,
   both parts of `library`, `is`, each part of `member`, a binder of
   `over(...).named` and the key field of `keyed`. Text that is not an Iris

@@ -53,9 +53,20 @@ export class Field<V extends HandleValue, D extends HandleDepth, P extends Prese
     return new Field(this.path, this.origin, this.valueType, this.depth, "maybe");
   }
 
-  /** The same field, with its value type left to the data. */
+  /**
+   * The same field, with its value type left to the data. It reads a field
+   * whose choice arms give it different value types.
+   */
   override dynamic(): Field<"dyn", D, P> {
     return new Field(this.path, this.origin, "dyn", this.depth, this.presence);
+  }
+
+  /**
+   * The same field, with its depth left to the data. It reads a field whose
+   * choice arms give it different depths.
+   */
+  anyDepth(): Field<V, null, P> {
+    return new Field(this.path, this.origin, this.valueType, null, this.presence);
   }
 }
 

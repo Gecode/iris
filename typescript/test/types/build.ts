@@ -140,6 +140,8 @@ export function shapes(): void {
   same<typeof shape, Field<"record", 0, "required">>(true);
   same<typeof radius, Field<"int", 0, "maybe">>(true);
   same<ViewOf<typeof radius>, number | undefined>(true);
+  same<ReturnType<typeof radius.dynamic>, Field<"dyn", 0, "maybe">>(true);
+  same<ReturnType<typeof radius.anyDepth>, Field<"int", null, "maybe">>(true);
   const required = b.required(radius);
   same<typeof required, Field<"int", 0, "required">>(true);
   // @ts-expect-error -- `required` takes a maybe handle

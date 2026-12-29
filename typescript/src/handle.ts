@@ -171,11 +171,18 @@ export interface HandleMismatch {
  * Why `handle` does not fit `schema`, or `undefined` when it does: every
  * schema its path reaches, through each arm of a variant that has the next
  * field, must have its value type and depth, and a `required` handle needs
- * a value at each of its positions after every successful read.
+ * a value at each of its positions after every successful read. `own` has the
+ * tags of the choice arms that define the field, outermost first, when the
+ * handle comes from a statement in them: its value type and depth are then
+ * those of its own arm, whatever other arms give the field.
  */
-export function handleMismatch(handle: Handle, schema: RecordSchema): HandleMismatch | undefined {
+export function handleMismatch(
+  handle: Handle,
+  schema: RecordSchema,
+  own: readonly string[] = [],
+): HandleMismatch | undefined {
   const leaves: Reached[] = [];
-  const unknown = reach(schema, handle.path, 0, false, leaves);
+  const unknown = reach(schema, handle.path, own, 0, false, leaves);
   if (unknown !== undefined) {
     return { reason: "unknown", detail: `the data has no entry '${unknown}' on the handle's path` };
   }
@@ -210,20 +217,24 @@ interface Reached {
 /**
  * Pushes the schemas at the end of `path`, each with the number of arrays
  * crossed to it, and returns the first name that a record outside the arms
- * of variants lacks. Below an arm, a missing field reaches nothing.
+ * of variants lacks. Below an arm, a missing field, or one below a value
+ * that is not a record, reaches nothing. The variants on the path enter only
+ * the arms with the tags `own`, outermost first, and every arm once `own` is
+ * used up.
  */
 function reach(
   schema: Schema,
   path: readonly string[],
+  own: readonly string[],
   arrays: number,
   inArm: boolean,
   leaves: Reached[],
 ): string | undefined {
   if (schema.kind === "optional") {
-    return reach(schema.element, path, arrays, inArm, leaves);
+    return reach(schema.element, path, own, arrays, inArm, leaves);
   }
   if (schema.kind === "array") {
-    return reach(schema.element, path, arrays + 1, inArm, leaves);
+    return reach(schema.element, path, own, arrays + 1, inArm, leaves);
   }
   const [name, ...rest] = path;
   if (name === undefined) {
@@ -235,19 +246,24 @@ function reach(
     if (field === undefined) {
       return inArm ? undefined : name;
     }
-    return reach(field[1], rest, arrays, inArm, leaves);
+    return reach(field[1], rest, own, arrays, inArm, leaves);
   }
   if (schema.kind === "variant") {
-    for (const [, record] of schema.arms) {
+    const [tag, ...inner] = own;
+    for (const [armTag, record] of schema.arms) {
+      if (tag !== undefined && armTag !== tag) {
+        continue;
+      }
       const field = record.fields.find(([fieldName]) => fieldName === name);
-      const unknown = field === undefined ? undefined : reach(field[1], rest, arrays, true, leaves);
+      const unknown =
+        field === undefined ? undefined : reach(field[1], rest, inner, arrays, true, leaves);
       if (unknown !== undefined) {
         return unknown;
       }
     }
     return undefined;
   }
-  return name;
+  return inArm ? undefined : name;
 }
 
 function accepts(valueType: HandleValue, schema: Schema): boolean {
