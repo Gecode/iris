@@ -872,11 +872,10 @@ class ExampleChecker:
         if checked.status != 0:
             self.fail(fence, f"iris check failed: {first_line(checked.stderr)}")
             return False
-        if format_name is None:
-            formatted = iris_run(self.iris, ["fmt", "--check", "spec.iris"], self.work)
-            if formatted.status != 0:
-                diff = iris_run(self.iris, ["fmt", "--diff", "spec.iris"], self.work).stdout
-                self.fail(fence, "not formatted:\n" + diff)
+        formatted = iris_run(self.iris, ["fmt", "--check", "spec.iris"], self.work)
+        if formatted.status != 0:
+            diff = iris_run(self.iris, ["fmt", "--diff", "spec.iris"], self.work).stdout
+            self.fail(fence, "not formatted:\n" + diff)
         return True
 
     def run_output(self, spec: Fence, input_fence: Fence | None, output: Fence) -> None:

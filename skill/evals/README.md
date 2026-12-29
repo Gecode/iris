@@ -147,9 +147,3 @@ building the tasks and reported by the runs:
 | Plain JSON writes a big integer like a string and a matrix like an array of arrays | 7 | Expressed: the contract states the JSON spelling |
 | A job number written only on a job's first mode line | 1 | Workaround, reported by the run |
 | An open repetition `[]` has no index, so the depot's position cannot be named | 3 | Workaround, reported by the run |
-
-The format library's WCNF reader, `formats/wcnf/wcnf.iris`, is not laid out
-as `iris fmt` lays it out, so an agent that copies it for task 7 must format
-the copy. This is a repository issue for the owner of `formats/`, not an
-input feature; `check-examples` skips `iris fmt --check` for the thirteen
-format readers that `references/formats.md` quotes byte for byte.

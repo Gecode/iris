@@ -7,6 +7,10 @@ and carry over to the same forms in 1.0. Rules R15–R19 place the forms
 that 1.0 added on 2026-12-18. [Decisions](#decisions) records the
 alternatives considered and the evidence behind each.
 
+Every reader in `formats/` and every example of the agent skill is formatted.
+The other examples of the Specification keep the shorter layout that their text
+needs, such as a small record on one line.
+
 The [Iris Language Specification](../spec/1.0/README.md) defines the
 language. Formatting changes whitespace and line breaks while preserving
 tokens, comments, strings, names, numbers, and statement order. In particular,

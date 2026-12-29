@@ -420,11 +420,14 @@ formula: choice {
     clauses: [] {
       cost: choice {
         "h" => hard {}
-        otherwise => soft { weight: Weight }
+        otherwise => soft {
+          weight: Weight
+        }
       }
       literals: [until 0] int
     }
-    check sum(c in clauses where c.cost is soft: c.cost.weight) < 18446744073709551615n "total weight too large"
+    check sum(c in clauses where c.cost is soft: c.cost.weight) < 18446744073709551615n
+      "total weight too large"
   }
 }
 ```
