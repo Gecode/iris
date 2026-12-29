@@ -20,7 +20,7 @@ A canonical error is an object with exactly these members, all required:
 | `iris` | `"1.0"` |
 | `code` | A registered code below |
 | `class` | Its registered class |
-| `message` | A string; wording does not participate in conformance comparison |
+| `message` | For `E-CHECK-FAILED`, the message of the check. For another error a string whose wording does not participate in conformance comparison |
 | `spec_span` | A source span or null |
 | `input_span` | An input span or null |
 | `path` | An array of field names and nonnegative signed 64-bit indices, or null |
@@ -37,8 +37,9 @@ span can instead point to the demanding expression. Library source spans use
 the library origin. Context witnesses use the same path and span rules.
 An empty path selects the root; null means that no result path applies.
 
-Compare every member except message and span origin strings. Compare both
-source and input spans, including offsets, coordinates, context and instance.
+Compare every member except span origin strings and the messages of errors
+other than `E-CHECK-FAILED`. Compare both source and input spans, including
+offsets, coordinates, context and instance.
 A producer must emit origin even when null. Do not silently drop fields that
 a driver cannot report. Human tools can additionally render excerpts.
 
