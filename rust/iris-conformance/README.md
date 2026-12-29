@@ -71,11 +71,11 @@ recognized.
 
 ## Differential runs
 
-`differential` compares two or more drivers on generated or mutated cases. It
-needs one limit, `--cases N` or `--duration SECONDS`. `--version 1.0` mutates
-[Iris 1.0 cases](#iris-10) and runs the live drivers. The default, `0.1`, also
-generates cases, so run it in a checkout of the saved revision `e32d9f308c9593116505843ef1f3cb432250cd56`, whose drivers and
-`formats/` are 0.1; the live format library reads Iris 1.0:
+`differential` compares two or more drivers on generated and mutated cases. It
+needs one limit, `--cases N` or `--duration SECONDS`. `--version 1.0` makes
+[Iris 1.0 cases](#iris-10) for the live drivers. The default is `0.1`; run it in
+a checkout of the saved revision `e32d9f308c9593116505843ef1f3cb432250cd56`,
+whose drivers and `formats/` are 0.1, since the live ones read Iris 1.0:
 
 ```sh
 cargo run --release --locked -p gecode-iris-conformance -- differential \
@@ -89,10 +89,13 @@ Any driver of the protocol can take part. The [Java
 driver](../../java/README.md#building-and-testing) is
 `../java/iris-driver/build/install/iris-driver/bin/iris-driver` after
 `./gradlew :iris-driver:installDist` in `java/`; it starts a JVM for every
-request, so a run compares far fewer cases in the same time. The scheduled
-[assurance workflow](../../.github/workflows/assurance.yml) compares the Rust
-and C++ drivers for half an hour on each language version, and the 0.1 Rust
-and Java drivers for five minutes.
+request, so a run compares far fewer cases in the same time. A driver that can
+answer many requests in one process takes part with `--server COMMAND` in place
+of `--driver COMMAND`, as [Iris 1.0](#iris-10) shows. The scheduled
+[assurance workflow](../../.github/workflows/assurance.yml) compares the live
+Rust driver with the C++ and with the Java driver for half an hour each, and the
+saved 0.1 Rust driver with the C++ one as long and with the Java one for five
+minutes.
 
 Case `I` of seed `S` depends on `(S, I)` alone, so `--seed S --start I
 --cases 1` replays it. Without `--seed` the run picks one from the clock and
@@ -106,19 +109,21 @@ prints it. Each case is made by one of two strategies:
   cases of chapter 10, and changes one to three tokens, lines, settings or
   parameters. Without roots only `generate` runs.
 
-Every driver gets `parse`, `read`, `catalog` as JSON and as dzn, and `dzn`
-for each case; when all agree the spec fails to parse, the rest are
-skipped. Outcomes are compared as the runner compares them with an
-expectation: data and catalogs by value, errors by code, line,
-column and record path, dzn byte for byte. A difference, or any exit status other than 0
-or 1, a timeout (`--timeout`, 30 seconds) or undecodable output, stops the
-run. The case is reduced while it still fails in the same way: whole libraries,
-parameters and the selector go first, then lines and then tokens of the spec,
-libraries and input. With `--keep DIR`, `DIR/original/` and `DIR/reduced/` hold it as
-a conformance case without an expectation, and `drivers.txt` holds each
-driver's command, status and output; without it the reduced case is
-printed. The run then prints the replay command and exits 1. It ends with a
-line such as
+Every driver gets `parse`, `read`, `catalog` as JSON and as dzn, and `dzn` for
+each case; when all agree the spec fails to parse, the rest are skipped.
+Outcomes are compared as the runner compares them with an expectation: data and
+catalogs by value, errors by code, line, column and record path, dzn byte for
+byte. A difference, or any exit status other than 0 or 1, a timeout
+(`--timeout`, 30 seconds) or undecodable output, stops the run. A driver that
+does not answer in time is killed with everything it started, and on Unix also
+when the runner is interrupted or killed
+([timeouts](../../conformance/README.md)). The case is reduced while it still
+fails in the same way: whole libraries, parameters and the selector go first,
+then lines and then tokens of the spec, libraries and input. With `--keep DIR`,
+`DIR/original/` and `DIR/reduced/` hold it as a conformance case without an
+expectation, and `drivers.txt` holds each driver's command, status and output;
+without it the reduced case is printed. The run then prints the replay command
+and exits 1. It ends with a line such as
 
 ```text
 Differential: seed=7 cases=12000 comparisons=48000 disagreements=0
@@ -142,19 +147,51 @@ cargo run --release --locked -p gecode-iris-conformance -- differential --versio
   ../conformance/cases/1.0 ../formats
 ```
 
-Every case is a mutated conformance case, so a case directory is required.
-One to three mutations change its spec, input, library declarations,
-parameters or selector: numbers at the limits of their types, other readers,
-operators and names, new statements and checks on names of the spec, lines and
-tokens deleted, repeated, exchanged or taken from another case, other line
-breaks, truncation, and characters outside ASCII or invalid UTF-8. The case
-also depends on the seeds, so replay a case with the case tree it came from.
+In place of a `--driver`, `--server` names a command that answers many requests
+in one process. The runner starts one for each job, writes the arguments of a
+request as one line with a JSON array, and reads one line with a JSON object,
+whose members `status`, `stdout` and `stderr` are what the driver would exit
+with and print. Java's `iris-driver-serve` does so, because the start of a JVM
+costs more than most requests:
+
+```sh
+  --server "\"$PWD/../java/iris-driver/build/install/iris-driver/bin/iris-driver-serve\"" \
+```
+
+With case directories, half of the cases are generated and half are mutated;
+without them all are generated.
+
+- `generate` (`src/differential/generate_1_0/`) writes a reader spec from the
+  whole language and an input that follows it: records, counted, open and
+  terminated arrays, bounded lines, patterns, tokens with vocabularies, numbers
+  of every type with bounds, sentinels and decimals, matrices in every row form
+  and layout, choices, conditionals, sections with every form of arm, named
+  readers, settings, parameters, libraries, computed and local values, checks
+  with locations, and instances with counts and keys. The generator keeps the
+  types and the values that direct a read, so that over nine in ten reader specs
+  are valid and over a third of the inputs read to the end. Some tokens, counts
+  and lines are wrong on purpose, among them sizes far beyond the input, which
+  must not make a reader loop. Half of the generated cases are then changed
+  further, most often in the input, and otherwise in the spec, the libraries,
+  the parameters or the selector.
+- `mutate` changes a conformance case one to three times, in its spec, input,
+  library declarations, parameters or selector: numbers at the limits of their
+  types, other readers, operators and names, new statements and checks on names
+  of the spec, lines and tokens deleted, repeated, exchanged or taken from
+  another case, other line breaks, truncation, and characters outside ASCII or
+  invalid UTF-8. Such a case also depends on the seeds, so replay it with the
+  case tree it came from.
 
 Every driver gets `parse`, `read`, `read_all`, `catalog` and `dzn`. Outcomes
 are equal when every member of an error but its message is (the message of a
 failed check is the reader spec's own text and counts too), with both spans,
 the path, the context and the instance, and when schemas and data are. Two
 errors that name different request files also differ.
+
+A stop at the maximum of work, nesting or expansion of a reader is no language
+result. Such a request compares nothing, and the run counts these cases apart
+from the outcomes. The readers share the maximum of nesting, so a nesting stop
+where another reader does not stop is a difference.
 
 [The open questions](../../docs/1.0-open-questions.md) leave a few differences
 to the readers. Each has a rule in `src/differential/rules.rs` that cites its
@@ -163,10 +200,12 @@ heading there, and the run prints how many cases each rule excused:
 | Rule | Excuses |
 |---|---|
 | `record-start` | A failed check whose zero-width witness spans lie at different places |
-| `library-name` | `E-SOURCE-LIBRARY` for a library whose name is a reserved word or `_`, where the other reader accepts the name |
+| `library-name` | `E-SOURCE-LIBRARY` for a library whose name is a reserved word or `_`, or `E-LIBRARY-CONSTANT` for the first constant called `_`, where the other reader accepts the name |
 | `library-order` | An invalid library reported by one reader and a later error of the reader spec by the other, or, before a library called `iris` or named twice, a number or pattern error by one and another error after the syntax that starts earlier by the other |
+| `layouts-capture` | `E-SOURCE-TYPE` at the reader of a capture that is declared with `layouts`, from one reader |
+| `colon-blanks` | Any difference on an input with a blank beside a colon where a pattern has the colon and no blank |
+| `row-start` | Failed checks, equal except that the first row of a matrix has a zero-width input span in one reader and none in the other, for a reader spec with `layouts` |
 | `exponent-digits` | dzn that differs in the leading zeros of exponents |
-| `resource-stop` | A stop of one reader at its maximum of work or of expansion, or of both at any maximum. The readers share the maximum of nesting, so a nesting stop of one reader alone is a difference |
 
 Any other difference fails the run. When a question is settled, remove its
 rule with its entry; a test fails for a rule whose heading is gone. A

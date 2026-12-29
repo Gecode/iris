@@ -15,6 +15,7 @@ pub mod examples;
 pub mod gaps;
 pub mod grammar;
 pub mod ledger;
+mod process;
 pub mod report;
 
 use std::num::NonZero;

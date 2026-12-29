@@ -217,7 +217,7 @@ fn version_1_0_reduces_a_difference_in_a_library() {
 }
 
 #[test]
-fn version_1_0_needs_case_roots() {
+fn version_1_0_generates_cases_without_roots() {
     let driver = fake_driver("");
     let output = differential(&[
         "--version",
@@ -227,9 +227,100 @@ fn version_1_0_needs_case_roots() {
         "--driver",
         &driver,
         "--cases",
+        "3",
+        "--seed",
         "1",
     ]);
-    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let text = stdout(&output);
+    assert!(text.contains("strategies: generate=3\n"), "{text}");
+}
+
+#[test]
+fn a_server_answers_many_requests() {
+    let driver = fake_driver("");
+    let arguments = |server: &str, seed: &str| {
+        differential(&[
+            "--version",
+            "1.0",
+            "--driver",
+            &driver,
+            "--server",
+            server,
+            "--seed",
+            seed,
+            "--cases",
+            "5",
+        ])
+    };
+    let output = arguments(&fake_driver("--serve"), "1");
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let text = stdout(&output);
+    assert!(text.contains("cases=5 comparisons=25"), "{text}");
+
+    // One that ends or answers something else fails the run.
+    for server in ["--serve --exit 3", "--serve --skew"] {
+        let output = arguments(&fake_driver(server), "1");
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        assert!(stdout(&output).contains(" --server "), "{output:?}");
+    }
+}
+
+/// A driver that hangs is killed at the time limit with what it started, and
+/// when the runner is killed.
+#[cfg(unix)]
+#[test]
+fn no_driver_outlives_the_runner() {
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
+
+    let alive = |process: &str| {
+        Command::new("/bin/sh")
+            .args(["-c", "kill -0 \"$1\" 2>/dev/null", "sh", process])
+            .status()
+            .unwrap()
+            .success()
+    };
+    let wait = |done: &dyn Fn() -> bool| {
+        let started = Instant::now();
+        while !done() {
+            assert!(started.elapsed() < Duration::from_secs(60), "still waiting");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    let directory = TempDir::new().unwrap();
+    // It starts a process of its own, then lists both and waits for it.
+    let script = directory.path().join("hang.sh");
+    fs::write(&script, "sleep 600 &\necho $$ $! >> \"$1\"\nwait\n").unwrap();
+    for killed in [false, true] {
+        let list = directory.path().join(format!("processes-{killed}"));
+        let driver = shell_words::join([
+            "/bin/sh".into(),
+            script.to_string_lossy(),
+            list.to_string_lossy(),
+        ]);
+        let mut runner = Command::new(env!("CARGO_BIN_EXE_iris-conformance"))
+            .args(["differential", "--version", "1.0", "--cases", "1"])
+            .args(["--seed", "1", "--driver", &driver, "--driver", &driver])
+            .args(["--timeout", if killed { "600" } else { "0.5" }])
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let listed = || fs::read_to_string(&list).unwrap_or_default();
+        wait(&|| listed().ends_with('\n'));
+        if killed {
+            // On Unix this is SIGKILL, which leaves the runner no last word.
+            runner.kill().unwrap();
+            runner.wait().unwrap();
+        } else {
+            // Reducing this hang takes long, so watch the first process alone.
+            let first = listed().lines().next().unwrap().to_owned();
+            wait(&|| !first.split(' ').any(alive));
+            runner.kill().unwrap();
+            runner.wait().unwrap();
+        }
+        wait(&|| !listed().split_whitespace().any(alive));
+    }
 }
 
 fn replay_start(report: &str) -> String {

@@ -21,11 +21,15 @@ pub(super) struct Rule {
 }
 
 /// Every rule, in the order in which they are tried.
-pub(super) const RULES: [Rule; 5] = [
+pub(super) const RULES: [Rule; 7] = [
     Rule {
         name: "record-start",
         question: "### 3. Where does a record start?",
-        allows: record_start,
+        allows: |_, left, right| {
+            same_check_but(left, right, |_, left, right| {
+                same_or_zero_width(left, right)
+            })
+        },
     },
     Rule {
         name: "library-name",
@@ -33,7 +37,9 @@ pub(super) const RULES: [Rule; 5] = [
         allows: |case, left, right| {
             left.outcome.is_ok()
                 && right.outcome.is_ok()
-                && library_name_rejected(case, left) != library_name_rejected(case, right)
+                && (library_name_rejected(case, left) != library_name_rejected(case, right)
+                    || nameless_constant_rejected(case, left)
+                        != nameless_constant_rejected(case, right))
         },
     },
     Rule {
@@ -42,24 +48,27 @@ pub(super) const RULES: [Rule; 5] = [
         allows: library_order,
     },
     Rule {
+        name: "layouts-capture",
+        question: "### 10. May a type declared with `layouts` be a capture?",
+        allows: |case, left, right| layouts_capture(case, left) != layouts_capture(case, right),
+    },
+    Rule {
+        name: "colon-blanks",
+        question: "### 13. May blanks stand beside a literal colon that has none in the pattern?",
+        allows: |case, _, _| blanks_beside_colon(case),
+    },
+    Rule {
+        name: "row-start",
+        question: "### 15. Where does a row start whose first cell is an omitted diagonal?",
+        allows: |case, left, right| {
+            case.spec.windows(7).any(|word| word == b"layouts")
+                && same_check_but(left, right, same_or_first_row)
+        },
+    },
+    Rule {
         name: "exponent-digits",
         question: "## Differences that need no rule",
         allows: exponent_digits,
-    },
-    Rule {
-        name: "resource-stop",
-        question: "## Differences that need no rule",
-        allows: |_, left, right| {
-            // The readers have one maximum of nesting, so that a stop at it
-            // needs a stop of the other reader too.
-            let nested = |reply: &Reply| stop(reply) == Some(Stop::Nesting);
-            match (stop(left), stop(right)) {
-                (Some(_), Some(_)) => true,
-                (Some(_), None) => !nested(left) && right.outcome.is_ok(),
-                (None, Some(_)) => !nested(right) && left.outcome.is_ok(),
-                (None, None) => false,
-            }
-        },
     },
 ];
 
@@ -69,10 +78,13 @@ pub(super) fn excuse(case: &GeneratedCase, left: &Reply, right: &Reply) -> Optio
     ALL.iter().find(|rule| (rule.allows)(case, left, right))
 }
 
-/// Failed checks, reported or in a catalog, that are equal except for where
-/// witnesses without a token start: both readers give a zero-width span, at
-/// different places.
-fn record_start(_: &GeneratedCase, left: &Reply, right: &Reply) -> bool {
+/// Whether two input spans of the value with a path are equal, or differ in
+/// the way that a rule allows.
+type SameSpan = fn(path: &Value, left: &Value, right: &Value) -> bool;
+
+/// Failed checks, reported or in a catalog, that are equal except for input
+/// spans that `same_span` allows to differ.
+fn same_check_but(left: &Reply, right: &Reply, same_span: SameSpan) -> bool {
     let (Ok(left_outcome), Ok(right_outcome)) = (&left.outcome, &right.outcome) else {
         return false;
     };
@@ -105,13 +117,14 @@ fn record_start(_: &GeneratedCase, left: &Reply, right: &Reply) -> bool {
     same_origins(left, right)
         && pairs
             .into_iter()
-            .all(|(left, right)| same_check_but_record_start(left, right))
+            .all(|(left, right)| same_failure_but(left, right, same_span))
 }
 
-fn same_check_but_record_start(left: &Value, right: &Value) -> bool {
+fn same_failure_but(left: &Value, right: &Value, same_span: SameSpan) -> bool {
     let (Some(left), Some(right)) = (left.as_object(), right.as_object()) else {
         return false;
     };
+    let path = left.get("path").unwrap_or(&Value::Null);
     left.get("code").and_then(Value::as_str) == Some("E-CHECK-FAILED")
         && left.len() == right.len()
         && left.iter().all(|(name, left)| {
@@ -119,27 +132,143 @@ fn same_check_but_record_start(left: &Value, right: &Value) -> bool {
                 return false;
             };
             match name.as_str() {
-                "input_span" => same_or_zero_width(left, right),
-                "context" => same_context(left, right),
+                "input_span" => same_span(path, left, right),
+                "context" => same_context(left, right, same_span),
                 _ => left == right,
             }
         })
 }
 
-fn same_context(left: &Value, right: &Value) -> bool {
+fn same_context(left: &Value, right: &Value, same_span: SameSpan) -> bool {
     let (Some(left), Some(right)) = (left.as_array(), right.as_array()) else {
         return false;
     };
     left.len() == right.len()
         && left.iter().zip(right).all(|(left, right)| {
             left["path"] == right["path"]
-                && same_or_zero_width(&left["input_span"], &right["input_span"])
+                && same_span(&left["path"], &left["input_span"], &right["input_span"])
         })
 }
 
+/// Witnesses without a token start at different places: both readers give a
+/// zero-width span.
 fn same_or_zero_width(left: &Value, right: &Value) -> bool {
-    let zero_width = |span: &Value| span["start"].is_u64() && span["start"] == span["end"];
     left == right || (zero_width(left) && zero_width(right))
+}
+
+fn zero_width(span: &Value) -> bool {
+    span["start"].is_u64() && span["start"] == span["end"]
+}
+
+/// The first row of a matrix has a zero-width span in one reader and none in
+/// the other.
+fn same_or_first_row(path: &Value, left: &Value, right: &Value) -> bool {
+    let first = path.as_array().and_then(|path| path.last()) == Some(&Value::from(0));
+    left == right
+        || first && (left.is_null() && zero_width(right) || zero_width(left) && right.is_null())
+}
+
+/// Whether `reply` rejects a capture of `case` because its reader has a table
+/// of layouts.
+fn layouts_capture(case: &GeneratedCase, reply: &Reply) -> bool {
+    let Ok(Outcome::DraftError(error)) = &reply.outcome else {
+        return false;
+    };
+    let offset = |name: &str| usize::try_from(error["spec_span"][name].as_u64()?).ok();
+    let (Some(start), Some(end), Ok(spec)) = (
+        offset("start"),
+        offset("end"),
+        std::str::from_utf8(&case.spec),
+    ) else {
+        return false;
+    };
+    // A capture `{name:T}` whose reader the error selects
+    let captured = |name: &&str| {
+        spec[..start].ends_with(':') && spec[end..].starts_with('}') && !name.is_empty()
+    };
+    error["code"] == "E-SOURCE-TYPE"
+        && spec
+            .get(start..end)
+            .filter(captured)
+            .is_some_and(|name| names_layouts(spec, name))
+}
+
+/// Whether a `type` of `spec` gives `name` to a table of layouts, or to
+/// another name of one.
+fn names_layouts(spec: &str, name: &str) -> bool {
+    // A valid reader spec names a type only after its definition.
+    spec.match_indices("type").any(|(at, word)| {
+        let definition = spec[at + word.len()..]
+            .trim_start()
+            .strip_prefix(name)
+            .and_then(|rest| rest.trim_start().strip_prefix('='))
+            .map_or("", str::trim_start);
+        let end = definition
+            .find(|character: char| !character.is_ascii_alphanumeric() && character != '_')
+            .unwrap_or(definition.len());
+        let reader = &definition[..end];
+        reader == "layouts" || !reader.is_empty() && names_layouts(&spec[..at], reader)
+    })
+}
+
+/// Whether a line of the input of `case` has a blank beside a colon where the
+/// literal text of a pattern has a colon and no blank.
+fn blanks_beside_colon(case: &GeneratedCase) -> bool {
+    let (Ok(spec), Ok(input)) = (
+        std::str::from_utf8(&case.spec),
+        std::str::from_utf8(&case.input),
+    ) else {
+        return false;
+    };
+    let blank = [' ', '\t'];
+    tight_colons(spec).into_iter().any(|(word, before, after)| {
+        input.lines().any(|line| {
+            line.match_indices(':').any(|(at, _)| {
+                let (left, right) = (&line[..at], &line[at + 1..]);
+                left.trim_end_matches(blank).ends_with(word)
+                    && (before && left.ends_with(blank) || after && right.starts_with(blank))
+            })
+        })
+    })
+}
+
+/// The literal colons in the patterns of `spec` that lack a blank on a side:
+/// the literal word before each, and whether the blank is missing before and
+/// after it. A pattern stands after `line` or `until` or before `=>`, which no
+/// section label does.
+fn tight_colons(spec: &str) -> Vec<(&str, bool, bool)> {
+    let mut colons = Vec::new();
+    // A string cannot span lines, and an escaped quote or a comment at worst
+    // adds or hides a colon.
+    for line in spec.lines() {
+        let parts: Vec<&str> = line.split('"').collect();
+        for (index, text) in parts.iter().enumerate().skip(1).step_by(2) {
+            let before = parts[index - 1].trim_end();
+            let after = parts.get(index + 1).map_or("", |after| after.trim_start());
+            if !(before.ends_with("line") || before.ends_with("until") || after.starts_with("=>")) {
+                continue;
+            }
+            let mut depth = 0;
+            for (at, character) in text.char_indices() {
+                match character {
+                    '{' => depth += 1,
+                    '}' => depth -= 1,
+                    ':' if depth == 0 => {
+                        let (left, right) = (&text[..at], &text[at + 1..]);
+                        let trimmed = left.trim_end();
+                        let word = trimmed.rsplit([' ', '\t', '{', '}', ':']).next();
+                        let before = left.len() == trimmed.len();
+                        let after = !right.starts_with([' ', '\t']);
+                        if before || after {
+                            colons.push((word.unwrap_or_default(), before, after));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    colons
 }
 
 /// The words that Source reserves, and `_`, which is no name either.
@@ -188,6 +317,43 @@ fn library_name_rejected(case: &GeneratedCase, reply: &Reply) -> bool {
     first.is_some() && first == rejected_library(case, reply)
 }
 
+/// Whether `reply` rejects the first constant of a library of `case` that is
+/// called `_`. A reader that accepts that name still rejects a second one.
+fn nameless_constant_rejected(case: &GeneratedCase, reply: &Reply) -> bool {
+    let Ok(Outcome::DraftError(error)) = &reply.outcome else {
+        return false;
+    };
+    let span = &error["spec_span"];
+    let (Some(start), Some(end)) = (span["start"].as_u64(), span["end"].as_u64()) else {
+        return false;
+    };
+    let origin = reply.origins.iter().flatten().next().map(String::as_str);
+    error["code"] == "E-LIBRARY-CONSTANT"
+        && case.libraries.iter().enumerate().any(|(index, library)| {
+            origin.is_none_or(|origin| origin == library_name(index))
+                && nameless_constant(library)
+                    .is_some_and(|at| (start, end) == (at as u64, at as u64 + 1))
+        })
+}
+
+/// The offset of the first name `_` of a constant in a library declaration.
+fn nameless_constant(library: &[u8]) -> Option<usize> {
+    let mut offset = 0;
+    for line in std::str::from_utf8(library).ok()?.split_inclusive('\n') {
+        let blank = [' ', '\t'];
+        if let Some(rest) = line.trim_start_matches(blank).strip_prefix("let")
+            && let name = rest.trim_start_matches(blank)
+            && name.len() < rest.len()
+            && let Some(after) = name.strip_prefix('_')
+            && !after.starts_with(|next: char| next.is_ascii_alphanumeric() || next == '_')
+        {
+            return Some(offset + line.len() - name.len());
+        }
+        offset += line.len();
+    }
+    None
+}
+
 /// The index of the library of `case` at whose name `reply` reports
 /// `E-SOURCE-LIBRARY`.
 fn rejected_library(case: &GeneratedCase, reply: &Reply) -> Option<usize> {
@@ -199,7 +365,7 @@ fn rejected_library(case: &GeneratedCase, reply: &Reply) -> Option<usize> {
     }
     let span = &error["spec_span"];
     let span = (span["start"].as_u64()?, span["end"].as_u64()?);
-    let origin = reply.origins.first().and_then(Option::as_deref);
+    let origin = reply.origins.iter().flatten().next().map(String::as_str);
     case.libraries
         .iter()
         .enumerate()
@@ -374,7 +540,7 @@ fn in_number(text: &[u8]) -> bool {
 
 /// A stop at a maximum of a reader.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Stop {
+pub(super) enum Stop {
     /// The maximum of nesting, which the readers share.
     Nesting,
     /// A maximum of work or of expansion, which is a reader's own.
@@ -383,7 +549,7 @@ enum Stop {
 
 /// What the readers say when a maximum stops them. A host failure with any
 /// other message is a failure of the run.
-const RESOURCE_STOPS: [(&str, Stop); 6] = [
+const RESOURCE_STOPS: [(&str, Stop); 10] = [
     // Rust
     ("host resource limit exhausted", Stop::Own),
     ("nested too deeply", Stop::Nesting),
@@ -392,11 +558,16 @@ const RESOURCE_STOPS: [(&str, Stop); 6] = [
     ("the reader spec nests too deeply", Stop::Nesting),
     ("the reader spec expands to too many fields", Stop::Own),
     ("a matrix dimension exceeds the address space", Stop::Own),
+    // Java, whose reader spec that nests too deeply says the same as in C++
+    ("the read exceeded its maximum of work", Stop::Own),
+    ("the JVM stack is too small", Stop::Own),
+    ("a column of the result is full", Stop::Own),
+    ("java.lang.OutOfMemoryError", Stop::Own),
 ];
 
 /// The stop at a maximum of the reader that `reply` is, which is not a
 /// language error and has at most the document of a resource stop.
-fn stop(reply: &Reply) -> Option<Stop> {
+pub(super) fn stop(reply: &Reply) -> Option<Stop> {
     let stderr = String::from_utf8_lossy(&reply.stderr);
     let stopped = reply.host_failure
         && (reply.stdout.is_empty()
@@ -411,8 +582,9 @@ fn stop(reply: &Reply) -> Option<Stop> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::differential::Strategy;
+    use crate::differential::{Strategy, Verdict, judge, origins};
     use serde_json::json;
+    use std::path::Path;
 
     const PARSED: &str = r#"{"iris":"1.0","parsed":true}"#;
 
@@ -438,6 +610,7 @@ mod tests {
             outcome: Outcome::decode(kind, stdout.as_bytes(), "1.0"),
             origins: Vec::new(),
             host_failure: false,
+            timed_out: false,
         }
     }
 
@@ -477,6 +650,65 @@ mod tests {
     }
 
     #[test]
+    fn colon_blanks_needs_a_tight_colon_and_a_blank_beside_it() {
+        let excused = |spec: &str, input: &str| {
+            let mut case = case(&[]);
+            case.spec = spec.into();
+            case.input = input.into();
+            excused(
+                &case,
+                &reply(OutcomeKind::Parse, PARSED),
+                &error(&check_failed(0, 0, "a", 0)),
+            )
+        };
+        let allowed = Some("colon-blanks");
+        assert_eq!(excused("line \"w3: {x:int}\"", "w3 : 5"), allowed);
+        assert_eq!(excused("line \"w3 :{x:int}\"", "w3: 5"), allowed);
+        assert_eq!(excused("line \"{k:word}:{x:int}\"", "a: 5"), allowed);
+        assert_eq!(excused("line \"w3: {x:int}\"", "w3: 5"), None);
+        assert_eq!(excused("line \"w3 : {x:int}\"", "w3 : 5"), None);
+        assert_eq!(excused("line \"w3 {x:int}\"", "w3 : 5"), None);
+        assert_eq!(excused("line \"w3: {x:int}\"", "w4 : 5"), None);
+        let branch = "x: choice { \"w3:{x:int}\" => a {} }";
+        assert_eq!(excused(branch, "w3 :5"), allowed);
+        let label = "sections until eof { x: \"w3:\" int }";
+        assert_eq!(excused(label, "w3 : 5"), None);
+    }
+
+    #[test]
+    fn layouts_capture_needs_the_name_of_a_table() {
+        let excused = |spec: &str, name: &str| {
+            let mut case = case(&[]);
+            case.spec = spec.into();
+            let start = spec.rfind(name).unwrap();
+            let mut document = check_failed(0, 0, "a", 0);
+            document["code"] = json!("E-SOURCE-TYPE");
+            document["class"] = json!("source");
+            document["spec_span"]["start"] = json!(start);
+            document["spec_span"]["end"] = json!(start + name.len());
+            document["input_span"] = Value::Null;
+            document["path"] = Value::Null;
+            document["context"] = json!([]);
+            excused(&case, &reply(OutcomeKind::Parse, PARSED), &error(&document))
+        };
+        let table = "type T = layouts { \"A\" => full }\n";
+        assert_eq!(
+            excused(&format!("{table}line \"{{f:T}}\""), "T"),
+            Some("layouts-capture")
+        );
+        assert_eq!(excused(&format!("{table}f: T"), "T"), None);
+        assert_eq!(
+            excused(&format!("{table}type U = T\nline \"{{f:U}}\""), "U"),
+            Some("layouts-capture")
+        );
+        assert_eq!(
+            excused(&format!("{table}type U = int\nline \"{{f:U}}\""), "U"),
+            None
+        );
+        assert_eq!(excused("type T = [2] int\nline \"{f:T}\"", "T"), None);
+    }
+
+    #[test]
     fn record_start_allows_only_zero_width_places_to_differ() {
         let case = case(&[]);
         let at = |start, end, path, witness| error(&check_failed(start, end, path, witness));
@@ -499,6 +731,55 @@ mod tests {
         moved["input_span"]["start"] = json!(5);
         moved["input_span"]["end"] = json!(5);
         assert_eq!(excused(&case, &error(&range), &error(&moved)), None);
+    }
+
+    #[test]
+    fn row_start_allows_only_the_first_row_of_a_layout_to_lack_a_span() {
+        let mut case = case(&[]);
+        case.spec = b"m: matrix[2, 2] int layout f".into();
+        let at = |path: Value, span: Option<(u64, u64)>| {
+            let (start, end) = span.unwrap_or_default();
+            let mut document = check_failed(start, end, "m", 4);
+            document["path"] = path;
+            if span.is_none() {
+                document["input_span"] = Value::Null;
+            }
+            error(&document)
+        };
+        let none = at(json!(["m", 0]), None);
+        let some = at(json!(["m", 0]), Some((4, 4)));
+        assert_eq!(excused(&case, &none, &some), None);
+        case.spec = b"f: layouts { \"U\" => upper by rows }".into();
+        assert_eq!(excused(&case, &none, &some), Some("row-start"));
+        // The span of the check itself still pairs with its counterpart.
+        let named = |mut reply: Reply, input: &str| {
+            let span = |file: &str| {
+                format!(r#"{{"origin":"/r/{file}","start":0,"end":0,"line":1,"column":1}}"#)
+            };
+            let input = if input.is_empty() {
+                "null".into()
+            } else {
+                span(input)
+            };
+            let document = format!(
+                r#"{{"spec_span":{},"input_span":{input}}}"#,
+                span("spec.bin")
+            );
+            reply.origins = origins(document.as_bytes(), Path::new("/r"));
+            reply
+        };
+        let none = named(at(json!(["m", 0]), None), "");
+        let some = named(at(json!(["m", 0]), Some((4, 4))), "input.bin");
+        assert_eq!(excused(&case, &none, &some), Some("row-start"));
+        assert_eq!(
+            excused(&case, &none, &at(json!(["m", 0]), Some((4, 5)))),
+            None
+        );
+        let row = json!(["m", 1]);
+        assert_eq!(
+            excused(&case, &at(row.clone(), None), &at(row, Some((4, 4)))),
+            None
+        );
     }
 
     #[test]
@@ -569,6 +850,26 @@ mod tests {
     }
 
     #[test]
+    fn library_name_covers_the_first_constant_without_a_name() {
+        let case = case(&["library L\nlet a = 1\n  let _ = 1\nlet _ = 2\n"]);
+        let rejected = |start: u64| {
+            let mut reply = error(&json!({
+                "iris": "1.0", "code": "E-LIBRARY-CONSTANT", "class": "source", "message": "",
+                "spec_span": {"origin": null, "start": start, "end": start + 1, "line": 1, "column": 1},
+                "input_span": null, "path": null, "instance": null, "context": [],
+            }));
+            reply.origins = vec![Some("library-0.iris-library".into())];
+            reply
+        };
+        let accepted = reply(OutcomeKind::Parse, PARSED);
+        let first = rejected(26);
+        assert_eq!(excused(&case, &first, &accepted), Some("library-name"));
+        assert_eq!(excused(&case, &first, &rejected(36)), Some("library-name"));
+        assert_eq!(excused(&case, &rejected(36), &accepted), None);
+        assert_eq!(excused(&case, &rejected(14), &accepted), None);
+    }
+
+    #[test]
     fn library_order_excuses_one_library_error_against_a_later_spec_error() {
         let source = |code: &str, start: u64, end: u64| {
             error(&json!({
@@ -634,6 +935,7 @@ mod tests {
 
     #[test]
     fn resource_stop_needs_the_message_of_a_known_stop() {
+        const MESSAGE: &str = "iris-driver: host resource limit exhausted\n";
         let case = case(&[]);
         let stop = |stderr: &str, stdout: &str| Reply {
             stderr: stderr.into(),
@@ -642,32 +944,43 @@ mod tests {
             host_failure: true,
             ..reply(OutcomeKind::Parse, PARSED)
         };
-        let accepted = reply(OutcomeKind::Parse, PARSED);
-        let known = stop("iris-driver: host resource limit exhausted\n", "");
-        assert_eq!(excused(&case, &known, &accepted), Some("resource-stop"));
         let documented = |kind: &str| {
             let document = json!({"iris": "1.0", "stop": {"kind": kind, "message": "m"}});
-            stop(
-                "iris-driver: host resource limit exhausted\n",
-                &document.to_string(),
-            )
+            stop(MESSAGE, &document.to_string())
         };
-        assert_eq!(
-            excused(&case, &documented("resource"), &known),
-            Some("resource-stop")
-        );
+        let known = || stop(MESSAGE, "");
+        let accepted = || reply(OutcomeKind::Parse, PARSED);
+        let stopped = |replies: &[Reply]| match judge("1.0", &case, replies) {
+            Verdict::Stopped => true,
+            Verdict::Differ => false,
+            verdict => panic!("{verdict:?}"),
+        };
+        assert!(stopped(&[known(), accepted()]));
+        assert!(stopped(&[accepted(), known()]));
+        assert!(stopped(&[documented("resource"), known()]));
+        // A stop excuses no difference between the other readers.
+        let failed = || error(&check_failed(0, 1, "x", 0));
+        assert!(stopped(&[known(), failed(), failed()]));
+        assert!(!stopped(&[known(), failed(), accepted()]));
         for other in [
-            documented("io"),
-            stop("iris-driver: vector\n", ""),
-            stop("iris-driver: host resource limit exhausted\n", "{"),
-            Reply {
-                host_failure: false,
-                ..stop("iris-driver: host resource limit exhausted\n", "")
+            || {
+                let document = r#"{"iris":"1.0","stop":{"kind":"io","message":"m"}}"#;
+                (MESSAGE, document, true)
             },
+            || ("iris-driver: vector\n", "", true),
+            || (MESSAGE, "{", true),
+            || (MESSAGE, "", false),
         ] {
-            assert_eq!(excused(&case, &other, &accepted), None);
+            let other = || {
+                let (stderr, stdout, host_failure) = other();
+                Reply {
+                    host_failure,
+                    ..stop(stderr, stdout)
+                }
+            };
+            assert!(!stopped(&[other(), accepted()]));
             // A stop of one reader does not excuse a crash of the other.
-            assert_eq!(excused(&case, &other, &known), None);
+            assert!(!stopped(&[other(), known()]));
         }
     }
 
@@ -681,15 +994,16 @@ mod tests {
             host_failure: true,
             ..reply(OutcomeKind::Parse, PARSED)
         };
-        let accepted = reply(OutcomeKind::Parse, PARSED);
-        let rust = stop("r.iris:1:9: readers and expressions are nested too deeply");
-        let cpp = stop("the reader spec nests too deeply");
-        let expansion = stop("the reader spec expands to too many fields");
-        for nesting in [&rust, &cpp] {
-            assert_eq!(excused(&case, nesting, &accepted), None);
-            assert_eq!(excused(&case, &accepted, nesting), None);
-            assert_eq!(excused(&case, nesting, &expansion), Some("resource-stop"));
+        let accepted = || reply(OutcomeKind::Parse, PARSED);
+        let rust = || stop("r.iris:1:9: readers and expressions are nested too deeply");
+        let cpp = || stop("the reader spec nests too deeply");
+        let expansion = || stop("the reader spec expands to too many fields");
+        let stopped = |replies: &[Reply]| matches!(judge("1.0", &case, replies), Verdict::Stopped);
+        for nesting in [&rust as &dyn Fn() -> Reply, &cpp] {
+            assert!(!stopped(&[nesting(), accepted()]));
+            assert!(!stopped(&[accepted(), nesting()]));
+            assert!(stopped(&[nesting(), expansion()]));
         }
-        assert_eq!(excused(&case, &rust, &cpp), Some("resource-stop"));
+        assert!(stopped(&[rust(), cpp()]));
     }
 }

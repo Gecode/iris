@@ -1,14 +1,18 @@
 //! Greedy reduction of a failing case: drop its libraries, parameters and
 //! selector, then delete lines and then tokens of its spec, libraries and
-//! input, while the case still fails.
+//! input, and unwrap the blocks of its spec, while the case still fails.
 
 use super::GeneratedCase;
 use super::mutate::token_spans;
 
+/// A way to divide a text into pieces that a reduction can leave out.
+type Split = fn(&[u8]) -> Vec<Vec<u8>>;
+
 /// Reduce `case`, keeping each deletion after which `fails` still holds.
 /// Whole parts go first, then runs of lines and runs of tokens, which halve
-/// from half the lines or tokens of a text down to single ones. `fails` is
-/// called at most `budget` times.
+/// from half the lines or tokens of a text down to single ones. Blocks come
+/// apart between two rounds of these. `fails` is called at most `budget`
+/// times.
 pub(super) fn reduce(
     case: &GeneratedCase,
     budget: usize,
@@ -20,12 +24,11 @@ pub(super) fn reduce(
         fails,
     };
     search.drop_parts();
-    for split in [split_lines, split_tokens] {
-        search.shorten(Part::Spec, split);
-        for index in 0..search.reduced.libraries.len() {
-            search.shorten(Part::Library(index), split);
-        }
-        search.shorten(Part::Input, split);
+    search.shorten_all(&[split_lines]);
+    search.unwrap_blocks();
+    search.shorten_all(&[split_lines, split_tokens]);
+    if search.unwrap_blocks() {
+        search.shorten_all(&[split_tokens]);
     }
     search.reduced
 }
@@ -65,6 +68,51 @@ impl<F: FnMut(&GeneratedCase) -> bool> Search<F> {
             let mut candidate = self.reduced.clone();
             candidate.selector = None;
             self.accept(candidate);
+        }
+    }
+
+    fn shorten_all(&mut self, splits: &[Split]) {
+        for &split in splits {
+            self.shorten(Part::Spec, split);
+            for index in 0..self.reduced.libraries.len() {
+                self.shorten(Part::Library(index), split);
+            }
+            self.shorten(Part::Input, split);
+        }
+    }
+
+    /// Delete each bracket of the spec together with its partner: with all
+    /// between them, with the start of the statement before the first, or
+    /// alone. Returns whether any deletion was kept.
+    fn unwrap_blocks(&mut self) -> bool {
+        let mut kept = false;
+        let mut skipped = 0;
+        loop {
+            let pieces = split_tokens(&self.reduced.spec);
+            let Some(&(open, close)) = pairs(&pieces).get(skipped) else {
+                return kept;
+            };
+            let statement = pieces[..open]
+                .iter()
+                .rposition(|piece| b"\n,{}".contains(&piece[0]))
+                .map_or(0, |end| end + 1);
+            let (inside, after) = (&pieces[open + 1..close], &pieces[close + 1..]);
+            let deletions = [
+                [&pieces[..statement], &[], after],
+                [&pieces[..open], &[], after],
+                [&pieces[..statement], inside, after],
+                [&pieces[..open], inside, after],
+            ];
+            let accepted = deletions.into_iter().any(|parts| {
+                let mut candidate = self.reduced.clone();
+                candidate.spec = parts.concat().concat();
+                self.accept(candidate)
+            });
+            if accepted {
+                kept = true;
+            } else {
+                skipped += 1;
+            }
         }
     }
 
@@ -119,6 +167,25 @@ impl Part {
             Self::Input => &mut case.input,
         }
     }
+}
+
+/// The positions of each opening bracket and its partner, outermost first.
+/// Brackets in strings count too.
+fn pairs(pieces: &[Vec<u8>]) -> Vec<(usize, usize)> {
+    let mut open = Vec::new();
+    let mut pairs = Vec::new();
+    for (index, piece) in pieces.iter().enumerate() {
+        let closes = |start: &(u8, usize)| {
+            [(b'{', b'}'), (b'[', b']'), (b'(', b')')].contains(&(start.0, piece[0]))
+        };
+        if b"{[(".contains(&piece[0]) {
+            open.push((piece[0], index));
+        } else if let Some((_, start)) = open.pop_if(|start| closes(start)) {
+            pairs.push((start, index));
+        }
+    }
+    pairs.sort_unstable();
+    pairs
 }
 
 /// The lines of `bytes`, each with its LF if it has one.
@@ -208,6 +275,19 @@ mod tests {
         assert_eq!(reduced.selector, full.selector);
         assert_eq!(reduced.input, b"2 ");
         assert!(reduced.spec.is_empty());
+    }
+
+    #[test]
+    fn unwraps_blocks_around_the_failure() {
+        let spec = "n: int\nx: choice {\n  otherwise => a { y: [2] { z: bad (1 + 2) } }\n}\n";
+        let balanced = |spec: &[u8]| {
+            let count = |byte| spec.iter().filter(|&&found| found == byte).count();
+            count(b'{') == count(b'}') && count(b'(') == count(b')')
+        };
+        let reduced = reduce(&case(spec, ""), 500, |candidate| {
+            contains(&candidate.spec, "bad") && balanced(&candidate.spec)
+        });
+        assert_eq!(reduced.spec, b"bad ");
     }
 
     #[test]

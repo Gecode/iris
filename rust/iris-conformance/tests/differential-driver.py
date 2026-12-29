@@ -6,11 +6,15 @@ the spec. With --skew it adds 1 when a spec line contains a colon, so it
 disagrees with the plain driver exactly then. For version 1.0 it writes 1.0
 documents and also accepts read_all, --selector and --library; with
 --skew-library a library file that contains an equals sign adds 1. With
---exit N it exits N without output for every request but parse. With --sleep SECONDS it waits
-that long before answering any request but parse.
+--exit N it exits N without output for every request but parse. With --sleep
+SECONDS it waits that long before answering any request but parse. With --serve
+it answers requests from standard input, as `differential --server` sends them;
+--exit then ends the process at the first request that is not parse.
 """
 
 import argparse
+import contextlib
+import io
 import json
 import sys
 import time
@@ -33,7 +37,23 @@ def document(operation: str, value: int) -> dict[str, object]:
     return {"iris": "1.0", "schema": schema, "data": data}
 
 
-def main() -> int:
+def serve(options: list[str]) -> int:
+    for line in sys.stdin.buffer:
+        request = json.loads(line)
+        written = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+        with contextlib.redirect_stdout(written):
+            status = main([*options, *request])
+        if status not in (0, 1):
+            return status
+        stdout = written.buffer.getvalue().decode()
+        print(json.dumps({"status": status, "stdout": stdout, "stderr": ""}), flush=True)
+    return 0
+
+
+def main(arguments: list[str]) -> int:
+    if "--serve" in arguments:
+        arguments.remove("--serve")
+        return serve(arguments)
     parser = argparse.ArgumentParser()
     parser.add_argument("--skew", action="store_true")
     parser.add_argument("--skew-library", action="store_true")
@@ -47,7 +67,7 @@ def main() -> int:
     parser.add_argument("--library", type=Path, action="append", default=[])
     parser.add_argument("--version", required=True)
     parser.add_argument("--format", choices=["json", "dzn"])
-    args = parser.parse_args()
+    args = parser.parse_args(arguments)
     if args.operation == "parse":
         answer(json.dumps({"iris": args.version, "parsed": True}) + "\n")
         return 0
@@ -72,4 +92,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

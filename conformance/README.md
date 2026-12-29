@@ -531,8 +531,8 @@ cargo run --locked -p gecode-iris-conformance -- run --driver '<command>' \
 The default language is `0.1`. Use `--version 1.0` for the
 [draft cases](#draft-10-cases), including recursive data, structured
 errors and byte-for-byte dzn results. Running those cases requires a
-driver that supports 1.0. `differential --version 1.0` compares two such
-drivers on [mutated cases](../rust/iris-conformance/README.md#iris-10).
+driver that supports 1.0. `differential --version 1.0` compares such drivers
+on [generated and mutated cases](../rust/iris-conformance/README.md#iris-10).
 
 `--gaps MANIFEST` replaces the pass requirement with the development
 accounting of [gaps](gaps/README.md): every failing case must have an entry
@@ -554,9 +554,11 @@ Request arguments are appended as separate argv elements. The runner retains its
 invocation directory, closes driver stdin, and passes absolute spec/input paths.
 
 Stdout and stderr are drained concurrently. The deadline covers child execution
-and pipe completion. A timeout kills and reaps the direct child. Wrappers must
-forward exit status, complete streams and clean up their descendants. The runner
-does not manage arbitrary process trees.
+and pipe completion. On Unix each driver leads a process group of its own, which
+a timeout kills with everything the driver started in it. When the runner itself
+is interrupted or killed, a small shell process that it started kills the groups
+that remain. Elsewhere a timeout kills the direct child alone. Wrappers must
+forward exit status and complete streams.
 
 Cases are all loaded before any driver runs. Configuration errors stop the run;
 executed failures do not prevent later valid cases from running. Each case prints

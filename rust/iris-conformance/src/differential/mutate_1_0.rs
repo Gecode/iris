@@ -30,6 +30,35 @@ pub(super) fn mutate(rng: &mut Rng, seeds: &[Seed]) -> GeneratedCase {
     case
 }
 
+/// Change a generated case in half of the calls: mostly its input, so that
+/// a valid reader spec meets a broken boundary, a repeated key or a malformed
+/// number. The case itself donates lines and tokens.
+pub(super) fn perturb(rng: &mut Rng, mut case: GeneratedCase) -> GeneratedCase {
+    let changes = rng.below(100);
+    if changes < 50 {
+        return case;
+    }
+    let own = [Seed {
+        spec: case.spec.clone(),
+        input: case.input.clone(),
+        params: case.params.clone(),
+        libraries: case.libraries.clone(),
+        selector: case.selector.clone(),
+    }];
+    match changes {
+        50..85 => {
+            for _ in 0..rng.between(1, 2) {
+                mutate_input(rng, &mut case.input, &own);
+            }
+        }
+        85..93 => mutate_spec(rng, &mut case.spec, &own),
+        93..95 => mutate_libraries(rng, &mut case.libraries, &own),
+        95..98 => case.params = mutate_params(rng, case.params.as_deref(), &case.spec),
+        _ => case.selector = mutate_selector(rng, &case.input),
+    }
+    case
+}
+
 const INTEGERS: [&str; 16] = [
     "0",
     "1",

@@ -4,17 +4,20 @@
 //! Case `index` of a run with `seed` depends on those two numbers and the
 //! case roots alone, so a failure replays with `--seed S --start I --cases 1`.
 //! For Iris 0.1 each case runs five requests: parse, read, catalog as JSON
-//! and as dzn, and dzn. For Iris 1.0, whose cases are all mutated conformance
-//! cases, read_all takes the place of the dzn catalog. Outcomes compare as the
-//! conformance runner compares them: 0.1 errors by code, location and record
-//! path, 1.0 errors by every member except the message (which counts for a
-//! failed check), data by canonical value. Any difference, and any status that
-//! is neither success nor a language error, is a failure, unless one of the
-//! `rules` for the open questions of Iris 1.0 excuses it. The tool then
-//! reduces the case and writes it in the conformance case layout, without an
-//! expectation, which the conformance process chooses.
+//! and as dzn, and dzn. For Iris 1.0 read_all takes the place of the dzn
+//! catalog. Outcomes compare as the conformance runner compares them: 0.1
+//! errors by code, location and record path, 1.0 errors by every member except
+//! the message (which counts for a failed check), data by canonical value. Any
+//! difference, and any status that is neither success nor a language error, is
+//! a failure, unless one of the `rules` for the open questions of Iris 1.0
+//! excuses it. A 1.0 reader that stops at a maximum of its own, of work or of
+//! nesting, says nothing about the case; such requests count apart from the
+//! compared ones. The tool then reduces a failing case and writes it in the
+//! conformance case layout, without an expectation, which the conformance
+//! process chooses.
 
 mod generate;
+mod generate_1_0;
 mod mutate;
 mod mutate_1_0;
 mod reduce;
@@ -31,15 +34,18 @@ use std::time::{Duration, Instant};
 
 use crate::canonical::{Outcome, OutcomeKind};
 use crate::case::{Case, Operation, OutputFormat, Selector};
-use crate::driver::DriverCommand;
+use crate::driver::{DriverCommand, DriverFailure, DriverServer};
 use mutate::Seed;
 use rng::Rng;
 use rules::Rule;
 
 #[derive(Debug)]
 pub struct Options {
-    /// Driver commands, at least two
+    /// Driver commands
     pub drivers: Vec<String>,
+    /// Commands of drivers that answer many requests in one process, after
+    /// `drivers`; at least two commands in all
+    pub servers: Vec<String>,
     pub seed: u64,
     /// Index of the first case
     pub start: u64,
@@ -102,13 +108,23 @@ pub fn generate(seed: u64, index: u64) -> GeneratedCase {
     }
 }
 
+/// Generate Iris 1.0 case `index` of a run with `seed` with the `generate`
+/// strategy, before any perturbation: a reader spec that is valid but for rare
+/// slips and an input that it reads but for rare faults.
+pub fn generate_1_0(seed: u64, index: u64) -> GeneratedCase {
+    generate_1_0::generate(&mut Rng::for_case(seed, index))
+}
+
 /// Case `index` of a run with `seed`: generated, or a mutated seed when there
-/// are seeds and the case's generator chooses one. Iris 1.0 has no generator,
-/// so its cases are all mutated seeds.
+/// are seeds and the case's generator chooses one.
 fn case_for(version: &str, seed: u64, index: u64, seeds: &[Seed]) -> GeneratedCase {
     let mut rng = Rng::for_case(seed, index);
     if version == "1.0" {
-        return mutate_1_0::mutate(&mut rng, seeds);
+        if !seeds.is_empty() && rng.chance(50) {
+            return mutate_1_0::mutate(&mut rng, seeds);
+        }
+        let case = generate_1_0::generate(&mut rng);
+        return mutate_1_0::perturb(&mut rng, case);
     }
     if seeds.is_empty() || rng.chance(50) {
         return generate(seed, index);
@@ -199,6 +215,8 @@ pub struct Reply {
     pub origins: Vec<Option<String>>,
     /// Whether the driver reported a host failure, which a resource stop is
     pub host_failure: bool,
+    /// Whether the driver was killed at the time limit
+    pub timed_out: bool,
 }
 
 impl Reply {
@@ -238,12 +256,15 @@ pub struct Tally {
     pub outcomes: BTreeMap<&'static str, u64>,
     /// How many cases each rule excused a difference in
     pub excused: BTreeMap<&'static str, u64>,
+    /// How many cases a driver answered in part with a resource stop
+    pub stopped: u64,
 }
 
 impl Tally {
     fn add(&mut self, other: Self) {
         self.cases += other.cases;
         self.comparisons += other.comparisons;
+        self.stopped += other.stopped;
         for (target, source) in [
             (&mut self.strategies, other.strategies),
             (&mut self.requests, other.requests),
@@ -297,6 +318,14 @@ impl Report {
                 .collect();
             writeln!(text, "  {label}: {}", counts.join(" "))
                 .expect("writing to String cannot fail");
+        }
+        if tally.stopped > 0 {
+            writeln!(
+                text,
+                "  resource stops: cases={}, whose stopped requests compare nothing",
+                tally.stopped
+            )
+            .expect("writing to String cannot fail");
         }
         for rule in &rules::RULES {
             if let Some(count) = tally.excused.get(rule.name) {
@@ -361,18 +390,25 @@ fn render_disagreement(text: &mut String, seed: u64, disagreement: &Disagreement
 
 /// Calls of the failure predicate that reduction may spend.
 const REDUCTION_BUDGET: usize = 1000;
+/// The time after which reduction keeps what it has.
+const REDUCTION_TIME: Duration = Duration::from_secs(300);
+/// The most time a driver gets for one request while a case that hangs is
+/// reduced.
+const HANG_TIMEOUT: Duration = Duration::from_secs(3);
 
 pub fn run(options: &Options) -> Result<Report, String> {
     validate(options)?;
-    let drivers: Vec<DriverCommand> = options
-        .drivers
-        .iter()
-        .map(|driver| DriverCommand::parse(driver))
-        .collect::<Result<_, _>>()?;
+    let drivers = commands(&options.drivers)?;
+    let servers = commands(&options.servers)?;
+    let panel = Panel {
+        version: &options.version,
+        drivers: &drivers,
+        servers: &servers,
+    };
     let seeds = mutate::load_seeds(&options.roots, &options.version)?;
     let session = Session {
         options,
-        drivers: &drivers,
+        panel,
         seeds: &seeds,
         next: AtomicU64::new(options.start),
         stop: AtomicBool::new(false),
@@ -408,13 +444,20 @@ pub fn run(options: &Options) -> Result<Report, String> {
             replay: None,
         });
     };
-    let disagreement = settle(options, &drivers, failure)?;
+    let disagreement = settle(options, panel, failure)?;
     Ok(Report {
         seed: options.seed,
         tally,
         replay: Some(replay_command(options, disagreement.index)),
         disagreement: Some(disagreement),
     })
+}
+
+fn commands(commands: &[String]) -> Result<Vec<DriverCommand>, String> {
+    commands
+        .iter()
+        .map(|command| DriverCommand::parse(command))
+        .collect()
 }
 
 fn validate(options: &Options) -> Result<(), String> {
@@ -424,11 +467,8 @@ fn validate(options: &Options) -> Result<(), String> {
             options.version
         ));
     }
-    if options.version == "1.0" && options.roots.is_empty() {
-        return Err("version 1.0 mutates cases, so it needs a case directory".into());
-    }
-    if options.drivers.len() < 2 {
-        return Err("differential needs at least two --driver commands".into());
+    if options.drivers.len() + options.servers.len() < 2 {
+        return Err("differential needs at least two --driver or --server commands".into());
     }
     if options.jobs == 0 {
         return Err("jobs must be positive".into());
@@ -461,7 +501,7 @@ struct Failure {
 /// The state the workers share.
 struct Session<'a> {
     options: &'a Options,
-    drivers: &'a [DriverCommand],
+    panel: Panel<'a>,
     seeds: &'a [Seed],
     next: AtomicU64,
     stop: AtomicBool,
@@ -472,7 +512,7 @@ struct Session<'a> {
 impl Session<'_> {
     /// Compare cases until the limit, or until a worker finds a failure.
     fn work(&self) -> Result<Tally, String> {
-        let scratch = tempfile::tempdir().map_err(|error| error.to_string())?;
+        let mut bench = Bench::new(self.panel)?;
         let mut tally = Tally::default();
         while !self.stop.load(Ordering::Relaxed) {
             let index = self.next.fetch_add(1, Ordering::Relaxed);
@@ -484,7 +524,7 @@ impl Session<'_> {
                 break;
             }
             let case = case_for(&self.options.version, self.options.seed, index, self.seeds);
-            match compare(self.drivers, self.options, scratch.path(), &case)? {
+            match bench.compare(&case, self.options.timeout)? {
                 Ok(compared) => {
                     tally.add(compared);
                     *tally.strategies.entry(case.strategy.label()).or_default() += 1;
@@ -507,40 +547,114 @@ impl Session<'_> {
     }
 }
 
-/// Run every request of `case` on every driver. Returns the tally of the
-/// agreeing case, or the first request on which the drivers fail to agree.
-/// Requests after a parse error that every driver reports are skipped, and
-/// so are those after a difference in parse that a rule excuses.
-fn compare(
-    drivers: &[DriverCommand],
-    options: &Options,
-    scratch: &Path,
-    case: &GeneratedCase,
-) -> Result<Result<Tally, Request>, String> {
-    let mut tally = Tally {
-        cases: 1,
-        ..Tally::default()
-    };
-    let mut excused = BTreeSet::new();
-    for request in Request::all(&options.version) {
-        let replies = ask_all(drivers, options, scratch, case, request)?;
-        let (label, parsed) = match judge(&options.version, case, &replies) {
-            Verdict::Agree(kind) => (kind_label(kind), kind == OutcomeKind::Parse),
-            Verdict::Excused(rules) => {
-                excused.extend(rules.iter().map(|rule| rule.name));
-                ("excused", false)
-            }
-            Verdict::Differ => return Ok(Err(request)),
-        };
-        tally.comparisons += 1;
-        *tally.requests.entry(request.label()).or_default() += 1;
-        *tally.outcomes.entry(label).or_default() += 1;
-        if request == Request::Parse && !parsed {
-            break;
-        }
+/// The drivers under comparison, in the order of their replies: first those
+/// that answer one request per process.
+#[derive(Clone, Copy)]
+struct Panel<'a> {
+    version: &'a str,
+    drivers: &'a [DriverCommand],
+    servers: &'a [DriverCommand],
+}
+
+/// The drivers with the request files and server processes of one worker.
+struct Bench<'a> {
+    panel: Panel<'a>,
+    scratch: tempfile::TempDir,
+    servers: Vec<DriverServer<'a>>,
+}
+
+impl<'a> Bench<'a> {
+    fn new(panel: Panel<'a>) -> Result<Self, String> {
+        Ok(Self {
+            panel,
+            scratch: tempfile::tempdir().map_err(|error| error.to_string())?,
+            servers: panel.servers.iter().map(DriverServer::new).collect(),
+        })
     }
-    tally.excused = excused.into_iter().map(|name| (name, 1)).collect();
-    Ok(Ok(tally))
+
+    /// Run every request of `case` on every driver. Returns the tally of the
+    /// agreeing case, or the first request on which the drivers fail to agree.
+    /// Requests after a parse error that every driver reports are skipped, and
+    /// so are those after a parse that a driver stops or that a rule excuses.
+    fn compare(
+        &mut self,
+        case: &GeneratedCase,
+        timeout: Duration,
+    ) -> Result<Result<Tally, Request>, String> {
+        let mut tally = Tally {
+            cases: 1,
+            ..Tally::default()
+        };
+        let mut excused = BTreeSet::new();
+        for request in Request::all(self.panel.version) {
+            let replies = self.ask_all(case, request, timeout)?;
+            let (label, parsed) = match judge(self.panel.version, case, &replies) {
+                Verdict::Agree(kind) => (kind_label(kind), kind == OutcomeKind::Parse),
+                Verdict::Excused(rules) => {
+                    excused.extend(rules.iter().map(|rule| rule.name));
+                    ("excused", false)
+                }
+                Verdict::Stopped => {
+                    tally.stopped = 1;
+                    ("stop", false)
+                }
+                Verdict::Differ => return Ok(Err(request)),
+            };
+            if label != "stop" {
+                tally.comparisons += 1;
+            }
+            *tally.requests.entry(request.label()).or_default() += 1;
+            *tally.outcomes.entry(label).or_default() += 1;
+            if request == Request::Parse && !parsed {
+                break;
+            }
+        }
+        tally.excused = excused.into_iter().map(|name| (name, 1)).collect();
+        Ok(Ok(tally))
+    }
+
+    fn ask_all(
+        &mut self,
+        case: &GeneratedCase,
+        request: Request,
+        timeout: Duration,
+    ) -> Result<Vec<Reply>, String> {
+        let case =
+            write_request(self.scratch.path(), case, request).map_err(|error| error.to_string())?;
+        let version = self.panel.version;
+        let mut replies: Vec<Reply> = self
+            .panel
+            .drivers
+            .iter()
+            .map(|driver| {
+                let answer = driver.invoke(&case, version, timeout).map(|output| Answer {
+                    code: output.status.code(),
+                    status: output.status.to_string(),
+                    stdout: output.stdout,
+                    stderr: output.stderr,
+                });
+                reply(&case, version, answer)
+            })
+            .collect();
+        replies.extend(self.servers.iter_mut().map(|server| {
+            let answer = server.invoke(&case, version, timeout).map(|answer| Answer {
+                code: Some(answer.status),
+                status: format!("status {}", answer.status),
+                stdout: answer.stdout.into_bytes(),
+                stderr: answer.stderr.into_bytes(),
+            });
+            reply(&case, version, answer)
+        }));
+        Ok(replies)
+    }
+}
+
+/// What a driver process or a server says to one request.
+struct Answer {
+    code: Option<i32>,
+    status: String,
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
 }
 
 /// How the replies to one request compare.
@@ -550,6 +664,8 @@ enum Verdict {
     Agree(OutcomeKind),
     /// Replies differ, each two as one of these rules allows.
     Excused(Vec<&'static Rule>),
+    /// A driver stopped at a maximum of its own, and the others do not differ.
+    Stopped,
     Differ,
 }
 
@@ -560,10 +676,25 @@ fn judge(version: &str, case: &GeneratedCase, replies: &[Reply]) -> Verdict {
     if version != "1.0" {
         return Verdict::Differ;
     }
+    let stops = |reply: &Reply| rules::stop(reply).is_some();
+    // The readers share the maximum of nesting, so a stop there needs a stop
+    // of the other reader too.
+    let nested = |reply: &Reply| rules::stop(reply) == Some(rules::Stop::Nesting);
+    let mut stopped = false;
     let mut excuses = Vec::new();
     for (index, left) in replies.iter().enumerate() {
         for right in &replies[index + 1..] {
             if agree(left, right) {
+                continue;
+            }
+            let allowed = match (stops(left), stops(right)) {
+                (true, true) => true,
+                (true, false) => !nested(left) && right.outcome.is_ok(),
+                (false, true) => !nested(right) && left.outcome.is_ok(),
+                (false, false) => false,
+            };
+            if allowed {
+                stopped = true;
                 continue;
             }
             match rules::excuse(case, left, right) {
@@ -572,7 +703,11 @@ fn judge(version: &str, case: &GeneratedCase, replies: &[Reply]) -> Verdict {
             }
         }
     }
-    Verdict::Excused(excuses)
+    if stopped {
+        Verdict::Stopped
+    } else {
+        Verdict::Excused(excuses)
+    }
 }
 
 fn kind_label(kind: OutcomeKind) -> &'static str {
@@ -610,7 +745,8 @@ fn same_origins(left: &Reply, right: &Reply) -> bool {
 }
 
 /// The request file that each span in the JSON document `stdout` names, in
-/// document order: the file name of an origin inside `directory`.
+/// document order: the file name of an origin inside `directory`, or nothing
+/// for a span that is null, so that the spans of two documents pair up.
 fn origins(stdout: &[u8], directory: &Path) -> Vec<Option<String>> {
     fn collect(value: &serde_json::Value, directory: &Path, found: &mut Vec<Option<String>>) {
         match value {
@@ -622,7 +758,10 @@ fn origins(stdout: &[u8], directory: &Path) -> Vec<Option<String>> {
                         .map(|file| file.to_string_lossy().into_owned());
                     found.push(file);
                 }
-                for member in members.values() {
+                for (name, member) in members {
+                    if name.ends_with("_span") && member.is_null() {
+                        found.push(None);
+                    }
                     collect(member, directory, found);
                 }
             }
@@ -639,20 +778,6 @@ fn origins(stdout: &[u8], directory: &Path) -> Vec<Option<String>> {
         collect(&document, directory, &mut found);
     }
     found
-}
-
-fn ask_all(
-    drivers: &[DriverCommand],
-    options: &Options,
-    scratch: &Path,
-    case: &GeneratedCase,
-    request: Request,
-) -> Result<Vec<Reply>, String> {
-    let request_case = write_request(scratch, case, request).map_err(|error| error.to_string())?;
-    Ok(drivers
-        .iter()
-        .map(|driver| ask(driver, &request_case, options))
-        .collect())
 }
 
 /// Write the files of `case` to `directory` and describe them as the
@@ -695,32 +820,33 @@ fn library_name(index: usize) -> String {
     format!("library-{index}.iris-library")
 }
 
-fn ask(driver: &DriverCommand, case: &Case, options: &Options) -> Reply {
-    match driver.invoke(case, &options.version, options.timeout) {
-        Ok(output) => {
-            let outcome = match output.status.code() {
-                Some(0) => Outcome::decode(case.success_kind(), &output.stdout, &options.version),
-                Some(1) => Outcome::decode(OutcomeKind::Error, &output.stdout, &options.version),
+fn reply(case: &Case, version: &str, answer: Result<Answer, DriverFailure>) -> Reply {
+    match answer {
+        Ok(answer) => {
+            let outcome = match answer.code {
+                Some(0) => Outcome::decode(case.success_kind(), &answer.stdout, version),
+                Some(1) => Outcome::decode(OutcomeKind::Error, &answer.stdout, version),
                 Some(code) => Err(format!("exit {code}")),
                 None => Err("terminated by a signal".into()),
             };
-            let language_error =
-                options.version == "1.0" && matches!(&outcome, Ok(Outcome::DraftError(_)));
+            let language_error = version == "1.0" && matches!(&outcome, Ok(Outcome::DraftError(_)));
             let origins = if language_error {
-                origins(&output.stdout, &case.path)
+                origins(&answer.stdout, &case.path)
             } else {
                 Vec::new()
             };
             Reply {
-                status: output.status.to_string(),
-                stdout: output.stdout,
-                stderr: output.stderr,
+                status: answer.status,
+                stdout: answer.stdout,
+                stderr: answer.stderr,
                 outcome,
                 origins,
-                host_failure: output.status.code() == Some(3),
+                host_failure: answer.code == Some(3),
+                timed_out: false,
             }
         }
         Err(failure) => Reply {
+            timed_out: failure.message.starts_with("timeout "),
             status: failure.message.clone(),
             stdout: failure.stdout,
             stderr: failure.stderr,
@@ -733,30 +859,78 @@ fn ask(driver: &DriverCommand, case: &Case, options: &Options) -> Reply {
 
 /// Reduce the failing case, collect the drivers' replies to the reduced
 /// case, and write the reproducer when `--keep` asks for it.
-fn settle(
-    options: &Options,
-    drivers: &[DriverCommand],
-    failure: Failure,
-) -> Result<Disagreement, String> {
-    let scratch = tempfile::tempdir().map_err(|error| error.to_string())?;
-    let signatures = |replies: &[Reply]| replies.iter().map(Reply::signature).collect::<Vec<_>>();
+fn settle(options: &Options, panel: Panel<'_>, failure: Failure) -> Result<Disagreement, String> {
+    let mut bench = Bench::new(panel)?;
+    let Failure {
+        index,
+        request,
+        case: original,
+    } = failure;
+    let (reduced, replies) = reduced(&mut bench, &original, request, options.timeout)?;
+    let mut disagreement = Disagreement {
+        index,
+        request,
+        original,
+        reduced,
+        replies,
+        kept: None,
+    };
+    if let Some(keep) = &options.keep {
+        let original_replies = bench.ask_all(&disagreement.original, request, options.timeout)?;
+        let title = format!(
+            "Differential reproducer: seed={} index={index} request={}",
+            options.seed,
+            request.label()
+        );
+        for (directory, case, replies) in [
+            ("original", &disagreement.original, &original_replies),
+            ("reduced", &disagreement.reduced, &disagreement.replies),
+        ] {
+            let directory = keep.join(directory);
+            write_reproducer(&directory, case, request, &title, options, replies)
+                .map_err(|error| format!("{}: {error}", keep.display()))?;
+        }
+        disagreement.kept = Some(keep.clone());
+    }
+    Ok(disagreement)
+}
+
+/// The reduced case, with the drivers' replies to it. A case on which a driver
+/// hangs is reduced under a short time limit, and the result is kept only if
+/// it still fails under the full one.
+fn reduced(
+    bench: &mut Bench<'_>,
+    original: &GeneratedCase,
+    request: Request,
+    timeout: Duration,
+) -> Result<(GeneratedCase, Vec<Reply>), String> {
     // A candidate that fails in another way is another difference, which
     // could hide this one.
-    let sought = signatures(&ask_all(
-        drivers,
-        options,
-        scratch.path(),
-        &failure.case,
-        failure.request,
-    )?);
+    let signatures = |replies: &[Reply]| replies.iter().map(Reply::signature).collect::<Vec<_>>();
+    let first = bench.ask_all(original, request, timeout)?;
+    let full = signatures(&first);
+    let hangs = first.iter().any(|reply| reply.timed_out);
+    let limit = if hangs {
+        timeout.min(HANG_TIMEOUT)
+    } else {
+        timeout
+    };
+    let sought = if limit == timeout {
+        full.clone()
+    } else {
+        signatures(&bench.ask_all(original, request, limit)?)
+    };
+    let version = bench.panel.version;
+    let started = Instant::now();
     let mut io_error = None;
-    let reduced = reduce::reduce(&failure.case, REDUCTION_BUDGET, |candidate| {
-        match ask_all(drivers, options, scratch.path(), candidate, failure.request) {
+    let reduced = reduce::reduce(original, REDUCTION_BUDGET, |candidate| {
+        if started.elapsed() > REDUCTION_TIME {
+            return false;
+        }
+        match bench.ask_all(candidate, request, limit) {
             Ok(replies) => {
-                matches!(
-                    judge(&options.version, candidate, &replies),
-                    Verdict::Differ
-                ) && signatures(&replies) == sought
+                matches!(judge(version, candidate, &replies), Verdict::Differ)
+                    && signatures(&replies) == sought
             }
             Err(error) => {
                 io_error.get_or_insert(error);
@@ -767,51 +941,11 @@ fn settle(
     if let Some(error) = io_error {
         return Err(error);
     }
-    let replies = ask_all(drivers, options, scratch.path(), &reduced, failure.request)?;
-    let mut disagreement = Disagreement {
-        index: failure.index,
-        request: failure.request,
-        original: failure.case,
-        reduced,
-        replies,
-        kept: None,
-    };
-    if let Some(keep) = &options.keep {
-        let original_replies = ask_all(
-            drivers,
-            options,
-            scratch.path(),
-            &disagreement.original,
-            failure.request,
-        )?;
-        let title = format!(
-            "Differential reproducer: seed={} index={} request={}",
-            options.seed,
-            failure.index,
-            failure.request.label()
-        );
-        write_reproducer(
-            &keep.join("original"),
-            &disagreement.original,
-            failure.request,
-            &title,
-            options,
-            &original_replies,
-        )
-        .and_then(|()| {
-            write_reproducer(
-                &keep.join("reduced"),
-                &disagreement.reduced,
-                failure.request,
-                &title,
-                options,
-                &disagreement.replies,
-            )
-        })
-        .map_err(|error| format!("{}: {error}", keep.display()))?;
-        disagreement.kept = Some(keep.clone());
+    let replies = bench.ask_all(&reduced, request, timeout)?;
+    if hangs && signatures(&replies) != full {
+        return Ok((original.clone(), first));
     }
-    Ok(disagreement)
+    Ok((reduced, replies))
 }
 
 /// Write `case` to `directory` in the conformance case layout, without an
@@ -874,7 +1008,8 @@ fn write_reproducer(
     }
     fs::write(directory.join("case.toml"), metadata)?;
     let mut drivers = String::new();
-    for (number, (command, reply)) in options.drivers.iter().zip(replies).enumerate() {
+    let commands = options.drivers.iter().chain(&options.servers);
+    for (number, (command, reply)) in commands.zip(replies).enumerate() {
         let outcome = match &reply.outcome {
             Ok(outcome) => format!("{outcome:?}"),
             Err(error) => format!("hard failure: {error}"),
@@ -898,9 +1033,13 @@ fn toml_string(text: &str) -> String {
 /// timeout, version and roots.
 fn replay_command(options: &Options, index: u64) -> String {
     let mut words = vec!["iris-conformance".to_string(), "differential".to_string()];
-    for driver in &options.drivers {
-        words.push("--driver".into());
-        words.push(driver.clone());
+    for (option, commands) in [
+        ("--driver", &options.drivers),
+        ("--server", &options.servers),
+    ] {
+        for command in commands {
+            words.extend([option.into(), command.clone()]);
+        }
     }
     words.extend(
         [

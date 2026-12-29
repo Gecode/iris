@@ -729,6 +729,14 @@
   the drivers on parse, read, read_all, catalog and dzn. Named rules excuse
   only the differences that `docs/1.0-open-questions.md` leaves open, and the
   report counts the cases each one excused.
+- `iris-conformance differential --version 1.0` also generates reader specs
+  with inputs that match them, so a run no longer needs a case directory.
+  `--server COMMAND` compares a driver that answers many requests in one
+  process, one JSON line each, and a run may mix it with `--driver`. The report
+  counts the cases in which a maximum of a reader stopped a request.
+- A timeout of `iris-conformance` kills the driver with every process it
+  started, and on Unix no driver outlives a runner that is interrupted or
+  killed.
 
 ## 0.1.0 - 2026-11-06
 

@@ -105,9 +105,13 @@ enum Commands {
     /// difference in canonical outcome.
     #[command(group(ArgGroup::new("limit").required(true).args(["cases", "duration"])))]
     Differential {
-        /// A driver command; give two or more.
-        #[arg(long = "driver", required = true)]
+        /// A driver command; give two or more drivers in all.
+        #[arg(long = "driver")]
         drivers: Vec<String>,
+        /// The command of a driver that answers many requests in one process:
+        /// the arguments of each as a JSON array on one line of standard input.
+        #[arg(long = "server")]
+        servers: Vec<String>,
         /// The run's seed; by default one from the clock, which the summary prints.
         #[arg(long)]
         seed: Option<u64>,
@@ -331,6 +335,7 @@ fn main() -> ExitCode {
         }
         Commands::Differential {
             drivers,
+            servers,
             seed,
             start,
             cases,
@@ -348,6 +353,7 @@ fn main() -> ExitCode {
             };
             let options = differential::Options {
                 drivers,
+                servers,
                 seed: seed.unwrap_or_else(clock_seed),
                 start,
                 limit,
