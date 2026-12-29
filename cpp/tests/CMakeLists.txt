@@ -4,6 +4,13 @@ add_executable(iris-spec-test spec_test.cpp)
 target_link_libraries(iris-spec-test PRIVATE iris::iris Threads::Threads)
 set_target_properties(iris-spec-test PROPERTIES CXX_EXTENSIONS OFF)
 iris_set_warnings(iris-spec-test)
+# MSVC's unoptimized frames need more than the 1 MiB that Windows gives the
+# main thread to read the deepest reader specs, so give it the 8 MiB of Unix.
+# An optimized build keeps the default.
+if(MSVC)
+  target_link_options(iris-spec-test PRIVATE
+    "$<$<CONFIG:Debug>:LINKER:/STACK:8388608>")
+endif()
 add_test(NAME spec-api COMMAND iris-spec-test)
 
 add_test(NAME driver-version

@@ -3,7 +3,12 @@
 
 #include <iris/iris.hpp>
 
-#if __has_include(<pthread.h>)
+#ifdef _WIN32
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <process.h>
+#include <windows.h>
+#elif __has_include(<pthread.h>)
 #include <pthread.h>
 #endif
 
@@ -1748,7 +1753,30 @@ void read_deepest(Deepest &deepest) {
 #define IRIS_TEST_SANITIZED
 #endif
 
-#if defined(NDEBUG) && !defined(IRIS_TEST_SANITIZED) && __has_include(<pthread.h>)
+#if defined(NDEBUG) && !defined(IRIS_TEST_SANITIZED) &&                        \
+    (defined(_WIN32) || __has_include(<pthread.h>))
+#define IRIS_TEST_SMALL_STACK
+#endif
+
+#if defined(IRIS_TEST_SMALL_STACK) && defined(_WIN32)
+/// Whether `deepest` reads on a thread with the 1 MiB stack that Windows
+/// gives every thread, the main thread included
+bool reads_on_a_small_stack(Deepest &deepest) {
+  const std::uintptr_t thread = _beginthreadex(
+      nullptr, 1024 * 1024,
+      [](void *argument) -> unsigned {
+        read_deepest(*static_cast<Deepest *>(argument));
+        return 0;
+      },
+      &deepest, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
+  if (thread == 0)
+    return false;
+  const auto handle = reinterpret_cast<HANDLE>(thread);
+  const bool finished = WaitForSingleObject(handle, INFINITE) == WAIT_OBJECT_0;
+  CloseHandle(handle);
+  return finished;
+}
+#elif defined(IRIS_TEST_SMALL_STACK)
 /// Whether `deepest` reads on a thread with the 512 KiB stack of a
 /// secondary thread on macOS
 bool reads_on_a_small_stack(Deepest &deepest) {
@@ -1783,7 +1811,7 @@ void stops_deep_nesting() {
   }
   // The deepest specs are prepared and read; an optimized build without
   // sanitizers, whose frames are smaller, reads them on a small stack
-#if defined(NDEBUG) && !defined(IRIS_TEST_SANITIZED) && __has_include(<pthread.h>)
+#ifdef IRIS_TEST_SMALL_STACK
   check(reads_on_a_small_stack(deepest), "a thread with a small stack");
 #else
   read_deepest(deepest);

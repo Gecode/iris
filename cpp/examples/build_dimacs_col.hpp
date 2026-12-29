@@ -31,8 +31,9 @@ inline DimacsColHandles dimacs_col(iris::build::SpecBuilder &b) {
       "Node", [&](auto r) { return r.read(range({.from = 1, .to = nodes})); });
   auto lines = b.sections(eof()).arms([&](auto &a) {
     auto [edges, edge] = a.arm("edges", {"e"}).many().block([&](auto &s) {
-      return std::tuple{s.field("u").read(ty(node)),
-                        s.field("v").read(ty(node))};
+      auto u = s.field("u").read(ty(node));
+      auto v = s.field("v").read(ty(node));
+      return std::tuple{u, v};
     });
     auto weight = range({.from = 1});
     auto weights = a.arm("weights", {"n"}).keyed(1, nodes).read_or(weight, 1);

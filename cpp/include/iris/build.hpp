@@ -23,6 +23,12 @@
  * iris::Spec::parse() and maps any failure to the call site of the statement
  * that caused it: every statement records its std::source_location.
  *
+ * Statements are printed in the order in which they run, so give each its
+ * own C++ statement and return the handles afterwards. C++ leaves the order
+ * of function arguments open, and MSVC also runs the elements of a braced
+ * `std::tuple{s.field("x").read(int_()), s.field("y").read(int_())}` in
+ * another order than the one written.
+ *
  * The paths and names of a builder's handles are interned for the life of
  * the program, so handles outlive the builder and every spec it built; each
  * distinct path is kept once. Building the same reader spec again therefore

@@ -58,6 +58,15 @@ void heap_free(void *p, std::size_t alignment) noexcept {
   std::free(p);
 }
 
+/// Whether the standard library checks iterators, as in MSVC's debug builds.
+/// Every container, also an empty one, then allocates a proxy for its
+/// iterators, so such a build cannot tell which allocations are the library's
+#if defined(_ITERATOR_DEBUG_LEVEL) && _ITERATOR_DEBUG_LEVEL > 0
+constexpr bool checked_iterators = true;
+#else
+constexpr bool checked_iterators = false;
+#endif
+
 /// Whether the global operator new counts as a forbidden allocation on
 /// this thread
 thread_local bool global_heap_forbidden = false;
@@ -83,7 +92,7 @@ void global_free(void *p, std::size_t alignment) noexcept {
 
 /// Allocate from the global heap, counting the call if it is forbidden
 void *global_allocate(std::size_t bytes, std::size_t alignment) {
-  if (global_heap_forbidden)
+  if (global_heap_forbidden && !checked_iterators)
     forbidden_allocations++;
   void *p = heap_allocate(bytes, alignment);
   if (p == nullptr)
@@ -353,7 +362,8 @@ void reads_wcnf_with_resource() {
               current["formula"]["clauses"][1]["cost"]["weight"].bigint() ==
                   "7",
           "the current form");
-    check(memory.allocations() == before, "no allocation when accessing");
+    check(checked_iterators || (memory.allocations() == before),
+          "no allocation when accessing");
   }
   check(forbidden_allocations == 0, "no global allocation for WCNF");
   check(memory.outstanding() == 0, "all memory of WCNF returned");
@@ -481,7 +491,8 @@ void accesses_without_allocating() {
     check(data.project("jobs.m").ints().size() == 2, "a one-level projection");
   }
   check(forbidden_allocations == 0, "no global allocation when accessing");
-  check(memory.allocations() == before, "no allocation when accessing");
+  check(checked_iterators || (memory.allocations() == before),
+        "no allocation when accessing");
 }
 
 /// Reading through handles of every kind, and narrowing through them into

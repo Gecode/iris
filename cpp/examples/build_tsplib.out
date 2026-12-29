@@ -14,4 +14,4 @@ handmade-euc-2d-five: 5 cities
 E-STRUCTURE-MISSING: the section does not occur
 at formats/tsplib/cases/missing-weights/input.txt:5:1, token 'EOF'
 path weights
-call site: build_tsplib.hpp:87
+call site: build_tsplib.hpp:88

@@ -38,8 +38,9 @@ auto tsplib_points(const Arm &arm, const iris::Field<std::int64_t> &n,
   return std::get<1>(arm.after([&](auto r) {
     return r.keyed(n, "id", 1, [&](auto &point) {
       point.field("id").read(int_());
-      return std::tuple{point.field("x").read(coordinate),
-                        point.field("y").read(coordinate)};
+      auto x = point.field("x").read(coordinate);
+      auto y = point.field("y").read(coordinate);
+      return std::tuple{x, y};
     });
   }));
 }

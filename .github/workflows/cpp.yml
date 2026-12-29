@@ -220,6 +220,18 @@ jobs:
         run: cmake --build --preset dev -- -k 0
       - name: Test
         run: ctest --preset dev
+      # The debug build cannot check these: its containers allocate proxies
+      # for checked iterators, and its frames need more than the 1 MiB stack
+      # that Windows gives a thread.
+      - name: Test allocations and stack use in an optimized build
+        env:
+          CXX: cl
+        run: |
+          cmake --preset dev -B build/release -D CMAKE_BUILD_TYPE=Release -D IRIS_CONFORMANCE_TESTS=OFF
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          cmake --build build/release --target iris-spec-test iris-memory-test iris-build-memory-test
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          ctest --test-dir build/release --output-on-failure --no-tests=error -R "^(spec-api|memory|build-memory)$"
 
   # Builds the library as a shared library and runs ctest, the consumer
   # tests included, on each platform. The shared preset leaves out the

@@ -213,7 +213,10 @@ same handles. Expressions are typed and use the operators,
 `build()` prints the spec and parses it. A mistake throws
 `iris::build::BuildError` with the `std::source_location` of the statement
 that made it, and an error while reading with a built spec carries it as
-`iris::Error::call_site()`. `iris gen builder --lang cpp SPEC` prints a
+`iris::Error::call_site()`. Give each field statement its own C++ statement:
+the spec holds them in the order in which they run, and MSVC runs the
+elements of a braced `std::tuple{...}` in another order than the one written.
+`iris gen builder --lang cpp SPEC` prints a
 builder program for a spec. `<iris/iris.hpp>` includes the handles but not
 the builder. [`docs/builders.md`](../docs/builders.md#c) describes the
 design.
@@ -621,8 +624,8 @@ defaults, the narrowing of `required when` arms by a check, the work of
 comparing long strings and bigints, syntax errors before the other source
 errors, subnormal literals, captures before a padded colon, a vocabulary of
 2,000 words, and the resource stop of every form of deep nesting, with the
-deepest accepted reader specs read on a 512 KiB thread stack in an
-optimized build without sanitizers.
+deepest accepted reader specs read on a 512 KiB thread stack, 1 MiB on
+Windows, in an optimized build without sanitizers.
 `data-api`
 checks the values, schemas and projections of the opening job shop,
 including the empty job and rows `[[4, 3], []]`, strings and discarded

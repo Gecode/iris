@@ -123,8 +123,9 @@ inline PsplibHandles psplib(iris::build::SpecBuilder &b) {
   auto [request_jobs, j] = b.field("requests").each_as(jobs);
   auto [requests, request] = request_jobs.line().block([&](auto &job) {
     psplib_job_number(job, j);
-    return std::tuple{job.field("duration").read(ty(count)),
-                      job.field("demand").each(resources).read(ty(count))};
+    auto duration = job.field("duration").read(ty(count));
+    auto demand = job.field("demand").each(resources).read(ty(count));
+    return std::tuple{duration, demand};
   });
   auto [duration, demand] = request;
   b.check(get(at(requests, 0), duration) == 0 &&

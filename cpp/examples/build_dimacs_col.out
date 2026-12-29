@@ -8,4 +8,4 @@ node 4: weight 2
 E-STRUCTURE-KEY: the key occurs again
 at formats/dimacs-col/cases/repeated-node-line/input.txt:5:3, token '2'
 path weights
-call site: build_dimacs_col.hpp:38
+call site: build_dimacs_col.hpp:39

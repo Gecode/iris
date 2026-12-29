@@ -14,4 +14,4 @@ handmade-n6-k2: 6 nodes, capacity 10
 E-CHECK-FAILED: depot has demand
 at formats/cvrplib/cases/depot-demand/input.txt:12:3, token '2'
 path demands[0].amount
-call site: build_cvrplib.hpp:101
+call site: build_cvrplib.hpp:102
