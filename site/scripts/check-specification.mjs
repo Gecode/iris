@@ -81,7 +81,9 @@ for (const page of pages) {
       ok(registry, `${page.path}: missing draft registry table`);
       const rows = descendants(registry).filter(node => node.tagName === 'tr'
         && node.childNodes.some(child => child.tagName === 'td'));
-      strictEqual(rows.length, 45, `${page.path}: split or missing registry row`);
+      const registered = page.text.match(/^\| `E-[A-Z0-9-]+` \| [a-z]+ \| /gm) ?? [];
+      ok(registered.length > 0, `${page.path}: no registered error codes`);
+      strictEqual(rows.length, registered.length, `${page.path}: split or missing registry row`);
       for (const row of rows) strictEqual(row.childNodes.filter(node => node.tagName === 'td').length, 4,
         `${page.path}: malformed registry row ${nodeText(row)}`);
       for (const code of ['E-CALL-SELECTION', 'E-STRUCTURE-TERMINATOR', 'E-STRUCTURE-REPEATED']) {
