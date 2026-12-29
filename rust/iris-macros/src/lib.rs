@@ -18,7 +18,7 @@
 //! change in any release.
 use gecode_iris_gen::{RustView, ViewError, rust_view};
 use gecode_iris_syntax::{LanguageVersion, ParseError};
-use proc_macro2::{Span, TokenStream};
+use proc_macro2::{Group, Spacing, Span, TokenStream, TokenTree};
 use quote::quote;
 use std::ops::Range;
 use std::path::PathBuf;
@@ -148,8 +148,14 @@ fn load(source: &SpecSource) -> syn::Result<LoadedSpec<'_>> {
             let written = literal.value();
             let path = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_default())
                 .join(&written);
-            let bytes = std::fs::read(&path)
-                .map_err(|error| syn::Error::new(literal.span(), format!("{written}: {error}")))?;
+            let bytes = std::fs::read(&path).map_err(|error| {
+                // Systems word a missing file differently.
+                let reason = match error.kind() {
+                    std::io::ErrorKind::NotFound => "no such file".to_owned(),
+                    _ => error.to_string(),
+                };
+                syn::Error::new(literal.span(), format!("{written}: {reason}"))
+            })?;
             let path = path.to_str().ok_or_else(|| {
                 syn::Error::new(
                     literal.span(),
@@ -235,7 +241,7 @@ fn token_range(token: &str, range: Range<usize>) -> Option<Range<usize>> {
 
 /// The value of the macro: a struct declared in the expansion, with the spec
 /// in `spec`, one field per handle and `root(&data)` for the record views.
-/// The views name the crate `gecode_iris`, which the expansion binds to
+/// The views name the crate `gecode_iris`, for which the expansion puts
 /// `krate`, and the handle types name the imported items of `handle`.
 fn expand(krate: &TokenStream, spec: &LoadedSpec, view: &RustView) -> syn::Result<TokenStream> {
     let bytes = &spec.bytes_expr;
@@ -255,29 +261,54 @@ fn expand(krate: &TokenStream, spec: &LoadedSpec, view: &RustView) -> syn::Resul
     // The expansion allows no lint, which a crate's `forbid` would refuse;
     // lints pass over the items of a macro's expansion anyway.
     let records: TokenStream = view.records.replace("#[allow(dead_code)]\n", "").parse()?;
+    let records = with_crate(records, krate);
     let import = (!view.imports.is_empty()).then(|| quote!(use #krate::handle::{#(#imports),*};));
     Ok(quote! {
         {
-            use #krate as gecode_iris;
             #import
             #records
             struct TypedSpec {
-                pub spec: gecode_iris::Spec,
+                pub spec: #krate::Spec,
                 #(pub #fields: #types,)*
             }
             impl TypedSpec {
                 /// The root record of `data`, read with `spec`.
-                pub fn root<'a>(&self, data: &'a gecode_iris::Data) -> Root<'a> {
+                pub fn root<'a>(&self, data: &'a #krate::Data) -> Root<'a> {
                     root(data)
                 }
             }
             TypedSpec {
-                spec: gecode_iris::Spec::parse(#bytes, #origin)
+                spec: #krate::Spec::parse(#bytes, #origin)
                     .expect("iris! checked this reader spec at compile time"),
                 #(#fields: Field::declared(&[#(#paths),*]),)*
             }
         }
     })
+}
+
+/// `tokens` with `krate` for the `gecode_iris` that starts a path. The oldest
+/// supported compiler refuses `use $crate as gecode_iris`, which would spare
+/// this.
+fn with_crate(tokens: TokenStream, krate: &TokenStream) -> TokenStream {
+    let mut tokens = tokens.into_iter().peekable();
+    let mut result = TokenStream::new();
+    while let Some(token) = tokens.next() {
+        match token {
+            TokenTree::Ident(name)
+                if name == "gecode_iris"
+                    && matches!(tokens.peek(), Some(TokenTree::Punct(next)) if next.as_char() == ':' && next.spacing() == Spacing::Joint) =>
+            {
+                result.extend(krate.clone());
+            }
+            TokenTree::Group(group) => {
+                let mut inner = Group::new(group.delimiter(), with_crate(group.stream(), krate));
+                inner.set_span(group.span());
+                result.extend([TokenTree::Group(inner)]);
+            }
+            token => result.extend([token]),
+        }
+    }
+    result
 }
 
 /// An identifier that the view generator chose, raw as `r#fn` where it is a
