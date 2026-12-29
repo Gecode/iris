@@ -126,9 +126,8 @@ export class IrisError extends Error {
     document: string,
     diagnostic: string,
     statement: number | null = null,
-    origins: Origins = { spec: null, input: null },
   ): IrisError {
-    return new IrisError(parseDocument(document, origins), document, diagnostic, statement, null);
+    return new IrisError(parseDocument(document), document, diagnostic, statement, null);
   }
 
   /**
@@ -256,15 +255,6 @@ function abbreviated(value: bigint): string {
   return `${sign}${digits.slice(0, SHOWN_DIGITS)}…${digits.slice(-SHOWN_DIGITS)} (${digits.length} digits)`;
 }
 
-/**
- * The origins of the spec and the input, which the canonical document leaves
- * out of its spans.
- */
-export interface Origins {
-  readonly spec: string | null;
-  readonly input: string | null;
-}
-
 interface ErrorFields {
   readonly code: string;
   readonly errorClass: ErrorClass;
@@ -277,7 +267,7 @@ interface ErrorFields {
 }
 
 /** Reads the fields of a canonical error document, as spec/schema/1.0/error.schema.json defines it. */
-function parseDocument(document: string, origins: Origins): ErrorFields {
+function parseDocument(document: string): ErrorFields {
   const fields = requireObject(JSON.parse(document), "the document");
   const path = member(fields, "path");
   const instance = member(fields, "instance");
@@ -285,27 +275,23 @@ function parseDocument(document: string, origins: Origins): ErrorFields {
     code: requireString(member(fields, "code"), "code"),
     errorClass: requireClass(member(fields, "class")),
     message: requireString(member(fields, "message"), "message"),
-    inputSpan: parseSpan(member(fields, "input_span"), origins.input),
-    specSpan: parseSpan(member(fields, "spec_span"), origins.spec),
+    inputSpan: parseSpan(member(fields, "input_span")),
+    specSpan: parseSpan(member(fields, "spec_span")),
     path: path === null ? null : parsePath(path),
     instance: instance === null ? null : requireIndex(instance),
-    context: Object.freeze(
-      requireArray(member(fields, "context"), "context").map((witness) =>
-        parseWitness(witness, origins.input),
-      ),
-    ),
+    context: Object.freeze(requireArray(member(fields, "context"), "context").map(parseWitness)),
   };
 }
 
-/** A span of the document, with `fallback` as its origin when it has none. */
-function parseSpan(span: unknown, fallback: string | null): Span | null {
+/** A span of the document. */
+function parseSpan(span: unknown): Span | null {
   if (span === null) {
     return null;
   }
   const fields = requireObject(span, "a span");
   const origin = member(fields, "origin");
   return Object.freeze({
-    origin: origin === null ? fallback : requireString(origin, "origin"),
+    origin: origin === null ? null : requireString(origin, "origin"),
     start: requireIndex(member(fields, "start")),
     end: requireIndex(member(fields, "end")),
     line: requireIndex(member(fields, "line")),
@@ -313,11 +299,11 @@ function parseSpan(span: unknown, fallback: string | null): Span | null {
   });
 }
 
-function parseWitness(witness: unknown, inputOrigin: string | null): Witness {
+function parseWitness(witness: unknown): Witness {
   const fields = requireObject(witness, "a context witness");
   return Object.freeze({
     path: parsePath(member(fields, "path")),
-    inputSpan: parseSpan(member(fields, "input_span"), inputOrigin),
+    inputSpan: parseSpan(member(fields, "input_span")),
   });
 }
 

@@ -36,7 +36,7 @@ fn read_errors_match_the_library_document_and_keep_input_coordinates() {
     let actual: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
     let spec = gecode_iris_core::Spec::parse(source, spec_path.to_str().unwrap()).unwrap();
     let gecode_iris_core::Failure::Language(error) = spec
-        .read(input, "-", &gecode_iris_core::Params::new())
+        .read(input, "<stdin>", &gecode_iris_core::Params::new())
         .unwrap_err()
     else {
         panic!()
@@ -46,6 +46,8 @@ fn read_errors_match_the_library_document_and_keep_input_coordinates() {
     assert_eq!(actual["code"], "E-INPUT-MISSING");
     assert_eq!(actual["message"], "expected an integer");
     assert_eq!(actual["path"], serde_json::json!(["rows", 0, "y"]));
+    assert_eq!(actual["input_span"]["origin"], "<stdin>");
+    assert_eq!(actual["spec_span"]["origin"], spec_path.to_str().unwrap());
     gecode_iris_conformance::canonical::Outcome::decode(
         gecode_iris_conformance::canonical::OutcomeKind::Error,
         &output.stderr,

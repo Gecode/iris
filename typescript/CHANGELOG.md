@@ -169,6 +169,8 @@
   so a spec of 256 nested blocks reads instead of trapping.
 - The conformance driver's message for `catalog --format dzn` is the Rust
   driver's.
+- The spans of an error document name their origin, the name that the reader
+  spec, library or input was given; `origin` used to be null.
 
 ## 0.1.0 - 2026-11-08
 

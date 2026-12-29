@@ -48,16 +48,16 @@ standard error:
 
 ```error-json
 {"class": "input", "code": "E-INPUT-BOUNDS", "context": [],
- "input_span": {"column": 3, "end": 10, "line": 3, "origin": null, "start": 8},
+ "input_span": {"column": 3, "end": 10, "line": 3, "origin": "input.txt", "start": 8},
  "instance": null, "iris": "1.0", "message": "integer outside the declared range",
  "path": ["pairs", 1, "b"],
- "spec_span": {"column": 6, "end": 44, "line": 4, "origin": null, "start": 40}}
+ "spec_span": {"column": 6, "end": 44, "line": 4, "origin": "spec.iris", "start": 40}}
 ```
 
 | Member | Meaning |
 |---|---|
 | `code`, `class` | The registered code and its class: source, caller, input, structure, evaluation, check, export |
-| `input_span` | `line` and `column` (one-based), `start` and `end` (zero-based byte offsets, half-open), `origin`; null when no input applies |
+| `input_span` | `line` and `column` (one-based), `start` and `end` (zero-based byte offsets, half-open), and `origin`, the name of the file; null when no input applies |
 | `spec_span` | The same for the spec; null for trailing input and caller errors |
 | `path` | Field names and zero-based indices of the value, `[]` for the root, null when no value applies |
 | `instance` | The zero-based instance index inside `instances`, otherwise null |
@@ -187,10 +187,10 @@ check distinct(order) "a position repeats"
 
 ```error-json
 {"class": "check", "code": "E-CHECK-FAILED", "context": [],
- "input_span": {"column": 7, "end": 9, "line": 2, "origin": null, "start": 8},
+ "input_span": {"column": 7, "end": 9, "line": 2, "origin": "input.txt", "start": 8},
  "instance": null, "iris": "1.0", "message": "a position repeats",
  "path": ["order", 3],
- "spec_span": {"column": 1, "end": 39, "line": 3, "origin": null, "start": 34}}
+ "spec_span": {"column": 1, "end": 39, "line": 3, "origin": "spec.iris", "start": 34}}
 ```
 
 ```input

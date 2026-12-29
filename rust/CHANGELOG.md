@@ -188,6 +188,8 @@
 
 ### Library
 
+- The spans of an error document name their origin, the name that the reader
+  spec, library or input was given; `origin` used to be null.
 - The front end follows the Specification where it did not. Only space,
   tab, LF and CRLF separate tokens: NUL anywhere, comments included, a lone
   CR, a vertical tab or a form feed is `E-SOURCE-CHARACTER`, and a raw

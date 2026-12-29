@@ -72,6 +72,11 @@ fn envelope(failure: String) -> serde_json::Value {
     serde_json::from_str(&failure).unwrap()
 }
 
+/// The canonical error document of a language envelope.
+fn error_document(failure: &serde_json::Value) -> serde_json::Value {
+    serde_json::from_str(failure["document"].as_str().unwrap()).unwrap()
+}
+
 #[test]
 fn the_package_reads_iris_1_0() {
     assert_eq!(language_version(), "1.0");
@@ -297,8 +302,7 @@ fn a_failed_check_is_a_language_envelope_with_its_document() {
             .unwrap_err(),
     );
     assert_eq!(failure["kind"], "language");
-    let document: serde_json::Value =
-        serde_json::from_str(failure["document"].as_str().unwrap()).unwrap();
+    let document = error_document(&failure);
     assert_eq!(document["code"], "E-CHECK-FAILED");
     assert_eq!(
         document["path"],
@@ -307,8 +311,8 @@ fn a_failed_check_is_a_language_envelope_with_its_document() {
     assert_eq!(document["input_span"]["start"], 8);
     assert_eq!(document["input_span"]["end"], 9);
     assert!(failure["statement"].is_u64());
-    assert_eq!(failure["spec_origin"], "spec.iris");
-    assert_eq!(failure["input_origin"], "input");
+    assert_eq!(document["spec_span"]["origin"], "spec.iris");
+    assert_eq!(document["input_span"]["origin"], "input");
 }
 
 #[test]
@@ -319,8 +323,9 @@ fn preparation_errors_have_their_envelopes() {
             .unwrap(),
     );
     assert_eq!(failure["kind"], "language");
-    assert_eq!(failure["spec_origin"], "reader");
-    assert_eq!(failure["input_origin"], serde_json::Value::Null);
+    let document = error_document(&failure);
+    assert_eq!(document["spec_span"]["origin"], "reader");
+    assert!(document["input_span"].is_null());
 }
 
 const KEYED: &[u8] =
@@ -417,7 +422,10 @@ fn a_catalog_carries_its_document_keys_and_rejection_envelopes() {
     assert_eq!(entries[0]["rejection"], serde_json::Value::Null);
     assert_eq!(entries[1]["index"], 1);
     assert_eq!(entries[1]["rejection"]["kind"], "language");
-    assert_eq!(entries[1]["rejection"]["input_origin"], "input");
+    assert_eq!(
+        error_document(&entries[1]["rejection"])["input_span"]["origin"],
+        "input"
+    );
 }
 
 /// The library frame of `parse`: each origin and text with its length.
@@ -465,7 +473,10 @@ fn libraries_are_registered_in_frame_order_before_the_spec() {
             .unwrap()
             .contains("E-LIBRARY-SYNTAX")
     );
-    assert_eq!(failure["spec_origin"], "broken.iris-library");
+    assert_eq!(
+        error_document(&failure)["spec_span"]["origin"],
+        "broken.iris-library"
+    );
     let truncated = &library_frame(&[small])[..10];
     let failure = envelope(
         SpecHandle::parse(spec, "spec.iris", truncated)
@@ -712,7 +723,10 @@ fn invalid_tables_and_declarations_are_language_envelopes() {
             .unwrap()
             .contains("E-LIBRARY-SYNTAX")
     );
-    assert_eq!(failure["spec_origin"], "a.iris-library");
+    assert_eq!(
+        error_document(&failure)["spec_span"]["origin"],
+        "a.iris-library"
+    );
     for malformed in [
         "{}",
         r#"[["x", {"type": "int", "value": "9223372036854775808"}]]"#,

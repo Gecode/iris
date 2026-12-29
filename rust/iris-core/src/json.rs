@@ -47,7 +47,7 @@ impl Error {
         let spec_location = self.details.spec_location.as_ref();
         let spec_span = self.details.spec_span.map(|range| {
             serde_json::json!({
-                "origin": null,
+                "origin": spec_location.and_then(|l| l.origin.as_deref()),
                 "start": usize::from(range.start()),
                 "end": usize::from(range.end()),
                 "line": spec_location.and_then(|l| l.line),
@@ -89,7 +89,7 @@ impl Error {
 fn input_span(span: Option<&InputSpan>, location: Option<&Location>) -> Option<serde_json::Value> {
     span.map(|span| {
         serde_json::json!({
-            "origin": null,
+            "origin": location.and_then(|l| l.origin.as_deref()),
             "start": span.bytes.start,
             "end": span.bytes.end,
             "line": location.and_then(|l| l.line),

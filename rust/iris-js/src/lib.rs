@@ -28,15 +28,11 @@
 //! Every failure is a JSON envelope in the `Err` string, which JavaScript
 //! receives as a thrown string:
 //!
-//! - `{"kind":"language","document":D,"diagnostic":T,"statement":S,
-//!   "spec_origin":O,"input_origin":I}`, where `D` is the canonical error
-//!   document as text, `T` the error's display text, `S` the byte offset of
-//!   the statement that owns the error
+//! - `{"kind":"language","document":D,"diagnostic":T,"statement":S}`, where
+//!   `D` is the canonical error document as text, `T` the error's display
+//!   text, and `S` the byte offset of the statement that owns the error
 //!   ([`Error::owner`](gecode_iris_core::Error::owner), else the start of the
-//!   spec span) or `null`, which the spec builder maps to its call site, and
-//!   `O` and `I` the origins of the spec and the input, or `null` when the
-//!   error has no span there. The canonical document leaves its origins
-//!   `null`, so these give the spans their files;
+//!   spec span) or `null`, which the spec builder maps to its call site;
 //! - `{"kind":"stop","reason":R,"message":M}`, a resource stop, where `R` is
 //!   `work` for a spent work budget, `cancelled` for a cancellation, or
 //!   `size` for a source, input or result beyond what the reader or the
@@ -392,8 +388,6 @@ fn language_envelope(error: &Error) -> Result<serde_json::Value, String> {
             .owner()
             .or_else(|| error.spec_span().map(|span| span.start()))
             .map(u32::from),
-        "spec_origin": error.spec_location().and_then(|l| l.origin.as_deref()),
-        "input_origin": error.input_location().and_then(|l| l.origin.as_deref()),
     }))
 }
 

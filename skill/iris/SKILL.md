@@ -292,10 +292,10 @@ half-open byte offsets `start` and `end`:
 
 ```error-json
 {"class": "check", "code": "E-CHECK-FAILED", "context": [],
- "input_span": {"column": 11, "end": 54, "line": 4, "origin": null, "start": 53},
+ "input_span": {"column": 11, "end": 54, "line": 4, "origin": "input.txt", "start": 53},
  "instance": null, "iris": "1.0", "message": "a job uses a machine twice",
  "path": ["jobs", 1, "steps", 2, "machine"],
- "spec_span": {"column": 3, "end": 138, "line": 9, "origin": null, "start": 133}}
+ "spec_span": {"column": 3, "end": 138, "line": 9, "origin": "spec.iris", "start": 133}}
 ```
 
 `distinct` reports the first repeated element: the machine of job 1's

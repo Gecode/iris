@@ -32,7 +32,7 @@ test("a spec error has a spec span and no input span", () => {
   assert.deepEqual(error.context, []);
   assert.equal(error.callSite, null);
   assert.equal(error.diagnostic, "bad.iris:2:4: unknown reader");
-  assert.equal(JSON.parse(error.toCanonicalJSON()).spec_span.origin, null);
+  assert.equal(JSON.parse(error.toCanonicalJSON()).spec_span.origin, "bad.iris");
 });
 
 test("a read error has both spans, the value's path and the case's document", () => {
@@ -53,7 +53,11 @@ test("a read error has both spans, the value's path and the case's document", ()
   assert.ok(Object.isFrozen(error.inputSpan));
   const expected = JSON.parse(readFileSync(new URL("error.json", MACHINE), "utf8"));
   const actual = JSON.parse(error.toCanonicalJSON());
-  // The case leaves the message open, as the Specification does.
+  // The case leaves the message and the origins open, as the Specification does.
+  assert.equal(actual.input_span.origin, "input.bin");
+  assert.equal(actual.spec_span.origin, "spec.iris");
+  actual.input_span.origin = null;
+  actual.spec_span.origin = null;
   assert.deepEqual({ ...actual, message: "" }, expected);
   assert.equal(
     error.diagnostic,

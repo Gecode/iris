@@ -148,6 +148,8 @@
   can be compared.
 - A `Spec` holds the parsed spec and shares it between threads, where it
   used to parse its source again for each read.
+- The spans of an error document name their origin, the name that the reader
+  spec, library or input was given; `origin` used to be null.
 
 ## 0.1.0 - 2026-11-08
 

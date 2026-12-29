@@ -103,7 +103,8 @@ fn the_built_spec_prints_the_text_of_the_cases() {
 fn every_case_reads_like_the_text_spec() {
     let built = jobshop();
     let good = case_dir("spec-examples/formats--format-jobshop");
-    let text = Spec::parse(&fs::read(good.join("spec.iris")).unwrap(), "spec.iris").unwrap();
+    // Named as the builder names its spec, so that errors have equal origins.
+    let text = Spec::parse(&fs::read(good.join("spec.iris")).unwrap(), "builder").unwrap();
     let input = fs::read(good.join("input.bin")).unwrap();
     let expected = text.read(&input, "input.bin", &Params::new()).unwrap();
     let actual = built
@@ -195,7 +196,7 @@ fn the_generated_opening_builder_fails_where_its_text_fails() {
         ),
     ] {
         let dir = case_dir(case);
-        let text = Spec::parse(&fs::read(dir.join("spec.iris")).unwrap(), "spec.iris").unwrap();
+        let text = Spec::parse(&fs::read(dir.join("spec.iris")).unwrap(), "builder").unwrap();
         let input = fs::read(dir.join("input.bin")).unwrap();
         let expected = language_error(text.read(&input, "input.bin", &Params::new()));
         let actual = language_error(built.read(&input, "input.bin", &Params::new()));

@@ -268,17 +268,9 @@ function failureOf(parsed: unknown, envelope: string): Error {
     }
     return value;
   };
-  const origin = (name: string): string | null => {
-    const value: unknown =
-      typeof parsed === "object" && parsed !== null ? Reflect.get(parsed, name) : undefined;
-    return typeof value === "string" ? value : null;
-  };
   switch (field("kind")) {
     case "language":
-      return IrisError.fromDocument(field("document"), field("diagnostic"), statement(parsed), {
-        spec: origin("spec_origin"),
-        input: origin("input_origin"),
-      });
+      return IrisError.fromDocument(field("document"), field("diagnostic"), statement(parsed));
     case "host":
       return hostFailure(field("category"), field("message"));
     case "stop": {

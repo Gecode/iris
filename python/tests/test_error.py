@@ -133,6 +133,9 @@ def test_to_json_is_the_canonical_error_document() -> None:
     expected = json.loads(
         (CASES / "read/opening-jobshop-duplicate/error.json").read_text(encoding="utf-8")
     )
+    # The runner does not compare origins, so the case leaves them null.
+    expected["input_span"]["origin"] = "jobs.txt"
+    expected["spec_span"]["origin"] = "jobshop.iris"
     assert document == expected | {"message": "machine used twice"}
 
 

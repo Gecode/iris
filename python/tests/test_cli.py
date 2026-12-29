@@ -86,6 +86,9 @@ def test_read_error_format_json_prints_the_canonical_error() -> None:
     result = iris("read", SPEC, DUPLICATE, "--error-format", "json")
     assert (result.returncode, result.stdout) == (1, b"")
     expected = json.loads((ROOT / DUPLICATE).with_name("error.json").read_bytes())
+    # The runner does not compare origins, so the case leaves them null.
+    expected["input_span"]["origin"] = DUPLICATE
+    expected["spec_span"]["origin"] = SPEC
     assert json.loads(result.stderr) == expected | {"message": "machine used twice"}
 
 

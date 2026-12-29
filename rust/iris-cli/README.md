@@ -148,7 +148,7 @@ the option, as for `<stdin>`, in `namespace spec`. The option requires the
 operand `-`; without one it is a usage error that exits 2. A failure to read standard input exits 1 and names it like
 a file, and so does standard input longer than `--max-file-bytes`. The spans
 of a `--error-format json` document locate the error by line, column and
-byte; their `origin` is null.
+byte; their `origin` is that name.
 
 `iris lsp` speaks LSP on standard input, so it takes no file. `iris
 conformance` takes a driver command and directories of cases, which standard
