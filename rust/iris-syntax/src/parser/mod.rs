@@ -128,7 +128,7 @@ pub(crate) fn parse(
     };
     parser.start(K::Root);
     while !parser.eof() {
-        parser.statement(true, false);
+        parser.statement(true);
         parser.separator();
     }
     parser.rest();
@@ -404,7 +404,7 @@ impl Parser<'_> {
 
     /// Statement owns its node and recovery; production methods only recognize
     /// their contents. A failed statement cannot leave the builder unbalanced.
-    fn statement(&mut self, top: bool, first_in_repeat: bool) {
+    fn statement(&mut self, top: bool) {
         let before = self.position();
         let declaration = self.declaration_ahead();
         let kind = if declaration {
@@ -431,13 +431,13 @@ impl Parser<'_> {
         };
         self.trivia();
         self.start(kind);
-        let result = self.owning(|parser| parser.statement_contents(kind, first_in_repeat));
+        let result = self.owning(|parser| parser.statement_contents(kind));
         if result.is_err() {
             self.recover_statement(before, top);
         }
         self.finish();
     }
-    fn statement_contents(&mut self, kind: K, first_in_repeat: bool) -> PResult {
+    fn statement_contents(&mut self, kind: K) -> PResult {
         if kind == K::Declaration {
             return self.declaration();
         }
@@ -456,13 +456,6 @@ impl Parser<'_> {
         if kind == K::Format {
             return self.format();
         }
-        if kind == K::Each && !first_in_repeat {
-            self.bump();
-            return self.fail(
-                C::Placement,
-                "'each' must be the first statement of a repeat, and comes at most once",
-            );
-        }
         let keyword = self.text().to_owned();
         self.bump();
         match kind {
@@ -473,7 +466,6 @@ impl Parser<'_> {
                 _ => self.string("separator characters"),
             },
             K::Expect => self.string("a literal token"),
-            K::Each => self.described_name("a name for each record").map(|_| ()),
             K::Param => {
                 self.described_name("a parameter name")?;
                 self.require(":")?;
@@ -535,11 +527,11 @@ impl Parser<'_> {
                 if self.eat("as") {
                     self.described_name("a name for the records")?;
                 }
-                self.block(true)
+                self.block()
             }
             K::Instances => {
                 self.instances_header()?;
-                self.block(false)
+                self.block()
             }
             K::Sections => self.sections(),
             K::If => self.if_contents(),
@@ -563,7 +555,7 @@ impl Parser<'_> {
         if self.eat("of") {
             self.string("the repeated character")
         } else if self.at("{") {
-            self.block(false)
+            self.block()
         } else {
             self.pattern()
         }
@@ -648,7 +640,7 @@ impl Parser<'_> {
         self.bump();
         Ok(())
     }
-    fn block(&mut self, repeat: bool) -> PResult {
+    fn block(&mut self) -> PResult {
         self.start(K::Block);
         let result = (|| {
             self.require("{")?;
@@ -657,11 +649,9 @@ impl Parser<'_> {
             }
             self.block_depth += 1;
             let scope = self.type_names.len();
-            let mut first = repeat;
             while !self.eof() && !self.at("}") {
-                self.statement(false, first);
+                self.statement(false);
                 self.separator();
-                first = false;
             }
             let result = if self.eof() {
                 self.fail(C::Syntax, "missing '}'")
@@ -687,17 +677,17 @@ impl Parser<'_> {
     }
     fn if_contents(&mut self) -> PResult {
         self.expression()?;
-        self.block(false)?;
+        self.block()?;
         if self.eat("else") {
             if self.at("if") {
                 if self.block_depth == MAX_BLOCK_DEPTH {
                     return self.stop("blocks are nested too deeply");
                 }
                 self.block_depth += 1;
-                self.statement(false, false);
+                self.statement(false);
                 self.block_depth -= 1;
             } else {
-                self.block(false)?;
+                self.block()?;
             }
         }
         Ok(())

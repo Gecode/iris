@@ -36,7 +36,7 @@ impl Parser<'_> {
             return result;
         }
         if self.at("{") {
-            return self.block(false);
+            return self.block();
         }
         if self.at("matrix") {
             self.start(K::Matrix);
@@ -206,7 +206,7 @@ impl Parser<'_> {
         self.require("from")?;
         self.require_kind(K::Integer)?;
         self.require("line")?;
-        self.block(false)
+        self.block()
     }
     /// `decimal places INT`, optionally followed by a comparison or an `in`
     /// range that bounds the stored integer.
@@ -293,7 +293,7 @@ impl Parser<'_> {
         }
         self.require("=>")?;
         self.require_kind(K::Ident)?;
-        self.block(false)
+        self.block()
     }
     /// `STRING => full` or `STRING => lower|upper [diagonal] by rows|columns`.
     fn packing(&mut self) -> PResult {
