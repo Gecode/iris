@@ -617,6 +617,7 @@ public final class Parser {
     expect(Kind.COMMA);
     Expression columns = expression();
     expect(Kind.CLOSE_BRACKET);
+    Region prefix = from(start);
     if (at(Kind.OPEN_BRACKET) || at(Kind.OPEN_BRACE) || atWord("line") || atWord("matrix")) {
       throw unexpected();
     }
@@ -632,7 +633,7 @@ public final class Parser {
       boundary = atWord("strict") ? Ast.Rows.STRICT : Ast.Rows.WRAPPED;
       keyword = advance().region();
     }
-    return new Ast.Matrix(rows, columns, cell, boundary, keyword, from(start));
+    return new Ast.Matrix(rows, columns, cell, boundary, keyword, prefix, from(start));
   }
 
   private void choice() {

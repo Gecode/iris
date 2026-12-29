@@ -724,6 +724,7 @@ public final class Preparer {
   private static Region readerRegion(Ast.Reader reader, Scope scope) {
     return switch (reader) {
       case Ast.Repeat repeat -> repeat.prefix();
+      case Ast.Matrix matrix -> matrix.prefix();
       case Ast.Adjusted adjusted -> adjusted.scalar().region();
       case Ast.Line line -> line.keyword();
       case Ast.PatternLine line -> line.keyword();

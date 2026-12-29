@@ -407,6 +407,7 @@ public final class Ast {
    * @param cell the reader of each cell
    * @param boundary how rows relate to lines
    * @param keyword the keyword {@code strict} or {@code wrapped}, or null for free rows
+   * @param prefix the keyword {@code matrix} through the closing bracket
    * @param region the keyword {@code matrix} through the last part
    */
   public record Matrix(
@@ -415,6 +416,7 @@ public final class Ast {
       Reader cell,
       Rows boundary,
       @Nullable Region keyword,
+      Region prefix,
       Region region)
       implements Reader {}
 
