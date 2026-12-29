@@ -16,18 +16,8 @@
       "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
       "replacement": "record_views"
     },
-    "rust/iris-gen/tests/java_view.rs": {
-      "task": "v1-046",
-      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
-      "replacement": "record_views"
-    },
     "rust/iris-gen/tests/kotlin_backend.rs": {
       "task": "v1-049",
-      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
-      "replacement": "record_views"
-    },
-    "rust/iris-gen/tests/java_backend.rs": {
-      "task": "v1-046",
       "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
       "replacement": "record_views"
     },
@@ -69,6 +59,8 @@
     "iris-gen": [
       "tests/cpp_backend.rs",
       "tests/cpp_view.rs",
+      "tests/java_backend.rs",
+      "tests/java_view.rs",
       "tests/python_backend.rs",
       "tests/python_view.rs",
       "tests/record_views.rs",

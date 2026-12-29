@@ -1,39 +1,20 @@
-//! The Java text of each production, each identifier rule and each layout rule
-//! that the backend takes from google-java-format.
-use gecode_iris_gen::{Language, builder_code, view_code};
+//! The Java text of each production, the handles and imports of a builder
+//! program, and each identifier and layout rule that the backend takes from
+//! google-java-format and the types of `dev.gecode.iris.build`.
+//! `gecode-iris`'s `builder_round_trip_java` test runs google-java-format
+//! and javac on the programs of every 1.0 case and runs them.
+use gecode_iris_gen::{Language, ViewError, builder_code};
 use gecode_iris_sema::analyze;
 use gecode_iris_syntax::{LanguageVersion, parse};
 
-fn code(source: &str) -> String {
+fn program(source: &str) -> Result<String, ViewError> {
     let parsed = parse(source.as_bytes(), "test.iris", LanguageVersion::V1_0).unwrap();
     let analysis = analyze(&parsed);
-    builder_code(&parsed, &analysis, Language::Java).expect("the spec is accepted")
+    builder_code(&parsed, &analysis, Language::Java)
 }
 
-/// The builder of `source`, which must be finished within seconds: an
-/// identifier search that never ends would otherwise hang the test.
-fn code_in_time(source: &str) -> String {
-    let source = source.to_owned();
-    let (sender, receiver) = std::sync::mpsc::channel();
-    std::thread::spawn(move || sender.send(code(&source)));
-    receiver
-        .recv_timeout(std::time::Duration::from_secs(10))
-        .unwrap_or_else(|error| panic!("the builder is not finished: {error}"))
-}
-
-/// The prefixes of the numbered names that some backend makes, such as
-/// `e1`, `s1`, `c1`, `block1` and `block_1`.
-const NUMBERED_PREFIXES: &[&str] = &["e", "s", "a", "t", "c", "block", "body"];
-
-/// Specs where a bare prefix, such as `e`, names two things once a leading
-/// underscore is gone: values, a type and a value, and a comprehension
-/// variable and a value.
-fn prefix_collisions(prefix: &str) -> [String; 3] {
-    [
-        format!("_{prefix}: int\n{prefix}: int\n"),
-        format!("type _{prefix} = int\n{prefix}: _{prefix}\n"),
-        format!("x[2]: int\ncheck all({prefix} in x: {prefix} > 0)\nlet _{prefix} = 1\n"),
-    ]
+fn code(source: &str) -> String {
+    program(source).expect("the spec is accepted")
 }
 
 /// Whether the builder of each spec holds its expected lines, in order, with
@@ -45,568 +26,540 @@ fn assert_statements(cases: &[(&str, &[&str])]) {
         let lines: Vec<&str> = code.lines().collect();
         let found = lines.windows(statements.len()).any(|window| {
             let indent = window[0].len() - window[0].trim_start().len();
-            window.iter().zip(*statements).all(|(line, expected)| {
-                if line.is_empty() {
-                    expected.is_empty()
-                } else {
-                    line.get(indent..) == Some(*expected)
-                }
-            })
+            window
+                .iter()
+                .zip(*statements)
+                .all(|(line, expected)| line.get(indent..) == Some(*expected))
         });
         assert!(found, "{source:?} lacks {statements:?} in:\n{code}");
     }
 }
 
-/// The text of a spec with `source` repeated `count` times.
-fn repeated(source: &str, count: usize) -> String {
-    source.repeat(count)
-}
-
 #[test]
-fn the_program_defines_a_builder_and_prints_its_source() {
-    assert_eq!(
-        code("format dimacs\nskip line\n"),
-        "import static dev.gecode.iris.build.Iris.*;\n\n\
-         import dev.gecode.iris.build.Builder;\n\n\
-         final class SpecBuilder {\n  \
-         private SpecBuilder() {}\n\n  \
-         static Builder specBuilder() {\n    \
-         return builder(\"dimacs\", SpecBuilder::body);\n  \
-         }\n\n  \
-         private static void body() {\n    \
-         skipLine();\n  \
-         }\n\n  \
-         public static void main(String[] args) {\n    \
-         System.out.print(specBuilder().source());\n  \
-         }\n\
-         }\n"
-    );
-    assert_statements(&[
-        (
-            "",
-            &[
-                "static Builder specBuilder() {",
-                "  return builder(SpecBuilder::body);",
-                "}",
-                "",
-                "private static void body() {}",
-            ],
-        ),
-        (
-            "format \"two words\"\n",
-            &["return builder(\"two words\", SpecBuilder::body);"],
-        ),
-        (
-            "skip line\nformat late\n",
-            &["skipLine();", "format(\"late\");"],
-        ),
-    ]);
-}
+fn the_program_defines_its_handles_and_a_builder_and_prints_its_source() {
+    let source = "n: int\njobs: [n] line {\n  m: int\n  \
+                  steps: [m] { machine: 0..<m, duration: 0.. }\n}\n";
+    let expected = r#"import static dev.gecode.iris.build.Iris.*;
 
-#[test]
-fn handles_come_before_the_statements() {
-    assert_statements(&[
-        (
-            "let y = x\nx: int\n",
-            &[
-                "final class SpecBuilder {",
-                "  private static final DynField x = dynamic(\"x\");",
-                "  private static final DynField y = dynamic(\"y\");",
-                "",
-                "  private SpecBuilder() {}",
-            ],
-        ),
-        (
-            "let y = x\nx: int\n",
-            &[
-                "private static void body() {",
-                "  let(y, x);",
-                "  read(x, intType());",
-            ],
-        ),
-        (
-            "repeat 2 as jobs {\n  each job\n  m: int\n}\nlet t = size(jobs)\n",
-            &[
-                "private static final DynField m = dynamic(\"m\");",
-                "private static final DynField t = dynamic(\"t\");",
-                "private static final RecordName job = recordName(\"job\", \"jobs\");",
-            ],
-        ),
-        (
-            "repeat 2 as jobs {\n  each job\n  m: int\n}\nlet t = size(jobs)\n",
-            &[
-                "repeat(",
-                "    2,",
-                "    job,",
-                "    () -> {",
-                "      read(m, intType());",
-                "    });",
-                "let(t, size(job.list()));",
-            ],
-        ),
-        (
-            "let y = defined(zz)\n",
-            &[
-                "private static void body() {",
-                "  var zz = undefined(\"zz\");",
-                "  let(y, defined(zz));",
-            ],
-        ),
-        (
-            "repeat until \"end\" store _ {\n  x: int\n}\n",
-            &[
-                "var name = forward(\"_\", Dyn.class);",
-                "repeatUntil(",
-                "    until(\"end\").store(name),",
-            ],
-        ),
-    ]);
+import dev.gecode.iris.Value;
+import dev.gecode.iris.build.Builder;
+import dev.gecode.iris.build.IntField;
+import dev.gecode.iris.build.RecordField;
+import java.util.List;
+
+final class SpecBuilder {
+  static final IntField<Long> n = int0("n");
+  static final RecordField<List<Value.RecordValue>> jobs = record1("jobs");
+  static final IntField<long[]> jobsM = int1("jobs.m");
+  static final RecordField<List<List<Value.RecordValue>>> jobsSteps = record2("jobs.steps");
+  static final IntField<List<long[]>> jobsStepsMachine = int2("jobs.steps.machine");
+  static final IntField<List<long[]>> jobsStepsDuration = int2("jobs.steps.duration");
+
+  private SpecBuilder() {}
+
+  static Builder specBuilder() {
+    return builder(SpecBuilder::body);
+  }
+
+  private static void body() {
+    read(n, intType());
+    read(
+        jobs,
+        array(
+            n,
+            line(
+                block(() -> {
+                  read(jobsM, intType());
+                  read(
+                      jobsSteps,
+                      array(
+                          jobsM,
+                          block(() -> {
+                            read(jobsStepsMachine, atLeast(0).below(jobsM));
+                            read(jobsStepsDuration, atLeast(0));
+                          })));
+                }))));
+  }
+
+  public static void main(String[] args) {
+    System.out.print(specBuilder().source());
+  }
+}
+"#;
+    assert_eq!(code(source), expected);
 }
 
 #[test]
 fn settings() {
     assert_statements(&[
-        ("comment \"c\" \"#\"\n", &["comment(\"c\", \"#\");"]),
+        ("format \"demo\"\n", &["format(\"demo\");"]),
+        ("comment \"c\" \"%\"\n", &["comment(\"c\", \"%\");"]),
         ("stop \"EOF\"\n", &["stop(\"EOF\");"]),
-        ("tokens \"ab\"\n", &["tokens(\"ab\");"]),
+        ("ignore blank lines\n", &["ignoreBlankLines();"]),
         ("separators \",\"\n", &["separators(\",\");"]),
-        ("ignore trailing\n", &["ignoreTrailing();"]),
+        // A parameter is a private constant, which types its argument.
+        (
+            "param scale: int = 2\nx = scale\n",
+            &["private static final IntParam scale = intParam(\"scale\");"],
+        ),
+        (
+            "param scale: int = 2\nx = scale\n",
+            &["param(scale, intType().withDefault(2));"],
+        ),
+        ("param p: word\n", &["param(p, word());"]),
     ]);
 }
 
 #[test]
-fn declarations_and_types() {
+fn scalar_readers() {
     assert_statements(&[
+        ("n: 1..\n", &["read(n, atLeast(1));"]),
+        ("n: int\nx: 0..<n\n", &["read(x, atLeast(0).below(n));"]),
+        ("y: ..0\n", &["read(y, atMost(0));"]),
+        ("z: 1n..\n", &["read(z, bigintAtLeast(1));"]),
+        ("f: -1.5..1.5\n", &["read(f, floatRange(-1.5, 1.5));"]),
+        ("a: 0.. subtract 1\n", &["read(a, atLeast(0).subtract(1));"]),
+        ("d: decimal places 1 > 0\n", &["read(d, decimal(1).gt(0));"]),
+        ("w: line rest\n", &["read(w, line(rest()));"]),
         (
-            "a: int\nb: float\nc: num\nd: word\ne: rest\n",
+            "k: one of \"a\" | \"b\" as indices from 1\n",
+            &["read(k, oneOf(\"a\", \"b\").asIndicesFrom(1));"],
+        ),
+        (
+            "cs: line chars \"ab\" as indices from 0\n",
+            &["read(cs, line(chars(\"ab\").asIndicesFrom(0)));"],
+        ),
+        ("r: line raw\n", &["read(r, line(raw()));"]),
+        ("_: word\n", &["discard(word());"]),
+        (
+            "type Count = 1..\nn: Count\n",
             &[
-                "read(a, intType());",
-                "read(b, floatType());",
-                "read(c, numType());",
-                "read(d, word());",
-                "read(e, rest());",
+                "var count = defineType(\"Count\", atLeast(1));",
+                "read(n, count);",
             ],
         ),
-        ("x: 1..\n", &["read(x, atLeast(1));"]),
-        ("x: ..9\n", &["read(x, atMost(9));"]),
-        ("x: ..<9\n", &["read(x, below(9));"]),
-        ("x: 1..9\n", &["read(x, range(1).to(9));"]),
-        ("n: int\nx: 0..<n\n", &["read(x, range(0).below(n));"]),
+        // An int beyond an `int` takes the suffix of a `long`.
         (
-            "x: 0..1.5\n",
-            &["read(x, range(0).to(lit(1.5).dynamic()));"],
+            "b: line chars \"ab\" as indices from 9007199254740993\n",
+            &["read(b, line(chars(\"ab\").asIndicesFrom(9007199254740993L)));"],
         ),
         (
-            "n: int\nxs[n][2]: int\n",
-            &["read(xs, intType().dim(n).dim(2));"],
+            "i: [until -9223372036854775808] int\n",
+            &["read(i, arrayUntil(Long.MIN_VALUE, intType()));"],
+        ),
+    ]);
+}
+
+#[test]
+fn arrays_and_matrices() {
+    assert_statements(&[
+        ("n: int\nxs: [n] int\n", &["read(xs, array(n, intType()));"]),
+        (
+            "ys: [] line int\n",
+            &["read(ys, openArray(line(intType())));"],
         ),
         (
-            "n: int\nxs[n][n]: int layout n offset 1\n",
-            &["read(xs, intType().dim(n).dim(n).layout(n).offset(1));"],
+            "zs: [until 0] int\n",
+            &["read(zs, arrayUntil(0, intType()));"],
         ),
         (
-            "list ys: float until eol\n",
-            &["list(ys, floatType().untilEol());"],
-        ),
-        ("list ys: int until 0\n", &["list(ys, intType().until(0));"]),
-        (
-            "list ys: word until \";\"\n",
-            &["list(ys, word().until(\";\"));"],
+            "ws: [until \"end\"] word\n",
+            &["read(ws, arrayUntil(\"end\", word()));"],
         ),
         (
-            "list ys: int until 0 offset 1\n",
-            &["list(ys, intType().until(0).offset(1));"],
+            "bs: [until blank] line int\n",
+            &["read(bs, arrayUntilBlank(line(intType())));"],
         ),
         (
-            "q[1][2]: alphabet \"ab\" blank \".\" base 1\n",
-            &["read(q, alphabet(\"ab\").blank(\".\").base(1).dim(1).dim(2));"],
-        ),
-        (
-            "type small = 1..9\nxs[2]: small\n",
+            "n: int\nps: [n as i] { v: int, check v >= i \"order\" }\n",
             &[
-                "var small = defineType(\"small\", range(1).to(9));",
-                "read(xs, small.dim(2));",
+                "read(",
+                "    ps,",
+                "    array(",
+                "        n,",
+                "        i ->",
+                "            block(() -> {",
+                "              read(psV, intType());",
+                "              check(psV.ge(i), \"order\");",
+                "            })));",
             ],
         ),
         (
-            "type unused = int\n",
-            &["defineType(\"unused\", intType());"],
+            "n: int\nm: matrix[n, n] 0.. strict\n",
+            &["read(m, matrix(n, n, atLeast(0)).strict());"],
         ),
-        ("_: int\n", &["read(discard(), intType());"]),
-    ]);
-}
-
-#[test]
-fn values_and_checks() {
-    assert_statements(&[
-        ("param p = 3\n", &["param(p, lit(3));"]),
-        ("param p\n", &["param(p);"]),
-        ("let p = \"s\"\n", &["let(p, lit(\"s\"));"]),
-        ("x: int\ncheck x > 0\n", &["check(x.gt(0));"]),
         (
-            "x: int\ncheck x > 0 \"positive\"\n",
-            &["check(x.gt(0), \"positive\");"],
+            "n: int\ng: matrix[n, n] int wrapped\n",
+            &["read(g, matrix(n, n, intType()).wrapped());"],
         ),
-        ("check 1\n", &["check(lit(1));"]),
-        ("expect \"begin\"\n", &["expect(\"begin\");"]),
-        ("expect \"a\" \"b\"\n", &["expect(\"a\", \"b\");"]),
-        ("skip 2 lines\n", &["skipLines(2);"]),
-        ("x: int\nskip x lines\n", &["skipLines(x);"]),
-        ("index 1.5\n", &["index(lit(1.5));"]),
-        ("skip line\n", &["skipLine();"]),
-    ]);
-}
-
-#[test]
-fn lines_and_patterns() {
-    assert_statements(&[
-        ("line \"begin\"\n", &["line(\"begin\");"]),
-        ("find \"x\"\n", &["find(\"x\");"]),
+        // The type `Order` and the field `order` would have one name.
         (
-            "line \"size {n:int} of {name:word}\"\n",
-            &["line(\"size \", capture(n, intType()), \" of \", capture(name, word()));"],
-        ),
-        ("line \"{x}\"\n", &["line(x);"]),
-        ("n: int\nline \"{$n}\"\n", &["line(ref(n));"]),
-        (
-            "line \"{x:int}{_}{_:int}{}{:int}...\"\n",
+            "type Order = layouts { \"L\" => lower by rows }\norder: Order\n\
+             lm: matrix[2, 2] int layout order\n",
             &[
-                "line(",
-                "    capture(x, intType()),",
-                "    discard(),",
-                "    discard(intType()),",
-                "    blank(),",
-                "    validate(intType()),",
-                "    restOfLine());",
+                "var order2 = defineType(\"Order\", layouts(layout(\"L\", Layout.Packing.LOWER_BY_ROWS)));",
+                "read(order, order2);",
+                "read(lm, matrix(2, 2, intType()).layout(order));",
+            ],
+        ),
+        (
+            "ks: keyed 2 by id from 1 line { id: int, x: int }\n",
+            &[
+                "read(",
+                "    ks,",
+                "    keyed(",
+                "        2,",
+                "        ksId,",
+                "        1,",
+                "        () -> {",
+                "          read(ksId, intType());",
+                "          read(ksX, intType());",
+                "        }));",
             ],
         ),
     ]);
 }
 
 #[test]
-fn repeats() {
+fn line_statements_and_patterns() {
+    assert_statements(&[
+        ("expect \"go\"\n", &["expect(\"go\");"]),
+        ("skip blank lines\n", &["skipBlankLines();"]),
+        ("line of \"*\"\n", &["lineOf(\"*\");"]),
+        (
+            "line \"{a:int} and {_:word}\"\n",
+            &["readLine(\"{} and {}\", capture(a, intType()), ignored(word()));"],
+        ),
+        (
+            "line { u: int, v: int }\n",
+            &[
+                "readLine(() -> {",
+                "  read(u, intType());",
+                "  read(v, intType());",
+                "});",
+            ],
+        ),
+        // Literal braces stay doubled, as in the pattern.
+        (
+            "line \"size {{c}} \\\\ {n:int}\"\n",
+            &["readLine(\"size {{c}} \\\\ {}\", capture(n, intType()));"],
+        ),
+    ]);
+}
+
+#[test]
+fn sections() {
     assert_statements(&[
         (
-            "repeat 2 {\n  x: int\n}\n",
+            "n: int\nsections until eof skip other {\n  optional title: \"T\" word\n  \
+             many notes: \"N\" int\n  w: \"W\" int default 3\n  \
+             required when n > 1 k: \"K\" int\n  pts: after \"P\" [n] line int\n  \
+             _: \"Z\" word\n}\n",
             &[
-                "repeat(",
-                "    2,",
+                "sections(",
+                "    untilEof(),",
+                "    skipOther(),",
                 "    () -> {",
+                "      arm(title, \"T\", optional(), word());",
+                "      arm(notes, \"N\", many(), intType());",
+                "      arm(w, \"W\", intType().withDefault(3));",
+                "      arm(k, \"K\", requiredWhen(n.gt(1)), intType());",
+                "      arm(pts, \"P\", after(array(n, line(intType()))));",
+                "      discardArm(\"Z\", word());",
+                "    });",
+            ],
+        ),
+        (
+            "sections until \"END\" {\n  n: \"N\" int\n}\n",
+            &[
+                "sections(",
+                "    until(\"END\"),",
+                "    () -> {",
+                "      arm(n, \"N\", intType());",
+                "    });",
+            ],
+        ),
+    ]);
+}
+
+#[test]
+fn choices_and_conditionals() {
+    assert_statements(&[
+        (
+            "v: choice {\n  \"p\" => p { q: int }\n  otherwise => none {}\n}\n",
+            &[
+                "read(",
+                "    v,",
+                "    choice(() -> {",
+                "      when(",
+                "          \"p\",",
+                "          \"p\",",
+                "          () -> {",
+                "            read(vQ, intType());",
+                "          });",
+                "      otherwise(\"none\", () -> {});",
+                "    }));",
+            ],
+        ),
+        // Two arms with one field have one handle.
+        (
+            "u: choice {\n  line \"a\" => a { x: int }\n  line \"b\" => b { x: int }\n}\n\
+             check u is a \"first\"\n",
+            &[
+                "read(",
+                "    u,",
+                "    choice(() -> {",
+                "      whenLine(",
+                "          \"a\",",
+                "          \"a\",",
+                "          () -> {",
+                "            read(uX, intType());",
+                "          });",
+                "      whenLine(",
+                "          \"b\",",
+                "          \"b\",",
+                "          () -> {",
+                "            read(uX, intType());",
+                "          });",
+                "    }));",
+                "check(u.is(\"a\"), \"first\");",
+            ],
+        ),
+        (
+            "n: int\nc: if n > 1 then int else 0..\n",
+            &["read(c, ifThenElse(n.gt(1), intType(), atLeast(0)));"],
+        ),
+    ]);
+}
+
+#[test]
+fn instances() {
+    assert_statements(&[
+        (
+            "instances key name {\n  name: word\n  x: int\n}\n",
+            &[
+                "instances(",
+                "    key(name),",
+                "    () -> {",
+                "      read(name, word());",
                 "      read(x, intType());",
                 "    });",
             ],
         ),
         (
-            "repeat until eof {\n  x: int\n}\n",
-            &["repeatUntilEof(() -> {", "  read(x, intType());", "});"],
+            "instances 3 {\n  x: int\n}\n",
+            &["instances(", "    lit(3),", "    () -> {"],
         ),
-        (
-            "repeat until \"end\" \"stop\" store last {\n  w: word\n}\n",
-            &[
-                "repeatUntil(",
-                "    until(\"end\", \"stop\").store(last),",
-                "    () -> {",
-            ],
-        ),
-        (
-            "repeat 2 as rows {\n  each row\n  x: int\n}\n",
-            &[
-                "repeat(",
-                "    2,",
-                "    recordName(\"row\", \"rows\"),",
-                "    () -> {",
-            ],
-        ),
-        ("repeat 2 {\n}\n", &["repeat(2, () -> {});"]),
     ]);
 }
 
 #[test]
-fn sections_take_their_clauses_one_by_one_up_to_three() {
-    assert_statements(&[
+fn expressions_are_methods_and_functions() {
+    let declarations = "x: int\nxs: [2] int\nv: choice { \"p\" => p {} }\nps: [2] { a: int }\n";
+    let cases: &[(&str, &[&str])] = &[
         (
-            "sections {\n  \"a\" {\n    y: int\n  }\n}\n",
+            "total = sum(xs) * 2",
+            &["compute(total, sum(xs).times(2));"],
+        ),
+        // A local that nothing uses gets no variable.
+        ("let half = x / 2", &["let(\"half\", x.div(2));"]),
+        (
+            "let half = x / 2\ny = half + 1",
             &[
-                "sections(() -> {",
-                "  arm(",
-                "      \"a\",",
-                "      () -> {",
-                "        read(y, intType());",
-                "      });",
-                "});",
+                "var half = let(\"half\", x.div(2));",
+                "compute(y, half.plus(1));",
             ],
         ),
         (
-            "x: int\nsections until \"x\" store x skip other {\n  \"b\"\n}\n",
-            &[
-                "sections(",
-                "    until(\"x\").store(x),",
-                "    skipOther(),",
-                "    () -> {",
-                "      arm(\"b\");",
-                "    });",
-            ],
+            "check x >= 0 && !(x < 0) \"sign\"",
+            &["check(x.ge(0).and(x.lt(0).not()), \"sign\");"],
         ),
         (
-            "sections skip other {\n  \"b\" optional\n  \"c\" last\n  \"{x:int}\" optional last\n}\n",
-            &[
-                "arm(\"b\", optional());",
-                "arm(\"c\", last());",
-                "arm(pattern(capture(x, intType())), optional(), last());",
-            ],
+            "check v is p || x == 1 \"tag\"",
+            &["check(v.is(\"p\").or(x.eq(1)), \"tag\");"],
         ),
         (
-            "sections until \"X\" skip other until \"Y\" until \"Z\" {\n  \"A\" optional\n}\n",
-            &[
-                "sections(",
-                "    List.of(until(\"X\"), skipOther(), until(\"Y\"), until(\"Z\")),",
-                "    () -> {",
-            ],
+            "s = sum(e in xs where e > 0: e % 3)",
+            &["compute(s, over(xs).filter(e -> e.gt(0)).sum(e -> e.rem(3)));"],
         ),
-        ("sections {\n}\n", &["sections(() -> {});"]),
-    ]);
+        (
+            "a = any(e in xs: e == 0)",
+            &["compute(a, over(xs).any(e -> e.eq(0)));"],
+        ),
+        (
+            "k = sum(p in ps: p.a) + ps[1].a",
+            &["compute(k, over(ps).sum(p -> p.get(psA)).plus(ps.at(1).get(psA)));"],
+        ),
+        (
+            "m = max(xs) + min(xs) + size(xs)",
+            &["compute(m, max(xs).plus(min(xs)).plus(size(xs)));"],
+        ),
+        ("d = distinct(xs)", &["compute(d, distinct(xs));"]),
+        (
+            "check all(e in xs: e > 0) at xs \"positive\"",
+            &["checkAt(over(xs).all(e -> e.gt(0)), xs, \"positive\");"],
+        ),
+        // A literal receiver takes `lit`, an argument does not.
+        (
+            "y = x - (1 - x)",
+            &["compute(y, x.minus(lit(1).minus(x)));"],
+        ),
+        (
+            "y = x * 0 + 9007199254740993",
+            &["compute(y, x.times(0).plus(9007199254740993L));"],
+        ),
+        ("y = 3.0 + 1.5", &["compute(y, lit(3.0).plus(1.5));"]),
+        // As Double.toString prints it, which Error Prone asks for.
+        ("y = -5e-324", &["compute(y, lit(-4.9e-324));"]),
+        ("y = \"a\" == \"b\"", &["compute(y, lit(\"a\").eq(\"b\"));"]),
+        (
+            "y = -x + 1 > 0 || x != 2",
+            &["compute(y, x.neg().plus(1).gt(0).or(x.ne(2)));"],
+        ),
+        // The builder does not know the type of a library constant.
+        (
+            "y = iris.max_int + 1",
+            &["compute(y, library(\"iris\", \"max_int\").plus(1).asInt());"],
+        ),
+    ];
+    for (statement, expected) in cases {
+        assert_statements(&[(&format!("{declarations}{statement}\n"), expected)]);
+    }
+}
+
+/// A handle outside the result is private and stands for the fields of a
+/// named type or a discarded block.
+#[test]
+fn handles_follow_the_success_schema_and_leave_out_locals() {
+    let checked = code(
+        "stations: [2] {\n  sections until \"END\" { optional elevation: \"E\" int }\n  \
+         check present(elevation) \"missing\"\n}\nlet twice = 2\n",
+    );
     assert!(
-        code("sections until \"X\" skip other until \"Y\" until \"Z\" {\n  \"A\"\n}\n")
-            .contains("\nimport java.util.List;\n")
+        checked.contains(
+            "  static final IntField<long[]> stationsElevation = int1(\"stations.elevation\");\n"
+        ),
+        "{checked}"
+    );
+    assert!(!checked.contains("twice ="), "{checked}");
+    let named = code("type S = { a: int }\nxs: [2] S\n_: { q: int }\n");
+    for handle in [
+        "  static final IntField<long[]> xsA = int1(\"xs.a\");\n",
+        "  private static final IntField<Long> a = int0(\"a\");\n",
+        "  private static final IntField<Long> q = int0(\"q\");\n",
+        "      read(a, intType());\n",
+    ] {
+        assert!(named.contains(handle), "{handle}\n{named}");
+    }
+}
+
+/// A check that settles the arm of a choice gives the result that arm's
+/// type; the other arms read handles of their own at the same path.
+#[test]
+fn an_arm_that_a_check_rules_out_reads_its_own_handle() {
+    let source = concat!(
+        "v: choice {\n",
+        "  \"a\" => a { w: int }\n",
+        "  \"b\" => b { w: word, check w != \"x\" \"not x\" }\n",
+        "  \"c\" => c { w: [2] int }\n",
+        "}\n",
+        "check v is a \"not a\"\n",
+        "check v.w > 10 \"big\"\n",
+    );
+    assert_statements(&[
+        (source, &["static final IntField<Long> vW = int0(\"v.w\");"]),
+        (
+            source,
+            &["private static final StringField<@Nullable String> vW2 = optionalString0(\"v.w\");"],
+        ),
+        (source, &["read(vW, intType());"]),
+        (
+            source,
+            &["read(vW2, word());", "check(vW2.ne(\"x\"), \"not x\");"],
+        ),
+        (source, &["read(vW3, array(2, intType()));"]),
+        (source, &["check(vW.gt(10), \"big\");"]),
+        // A computed field is a record or a choice as its value is.
+        (
+            "v: choice { \"a\" => a {}, \"b\" => b {} }\nx = v\n",
+            &["compute(x, v);"],
+        ),
+        (
+            concat!(
+                "u: choice { \"a\" => a {}, \"b\" => b {} }\n",
+                "v: choice { \"a\" => a { w: int }, \"b\" => b { w = u } }\n",
+                "check v is a \"not a\"\n",
+            ),
+            &["compute(vW2, u.dynamic());"],
+        ),
+    ]);
+}
+
+#[test]
+fn strings_are_ascii() {
+    assert_statements(&[
+        ("expect \"it's\"\n", &["expect(\"it's\");"]),
+        (
+            "expect \"say \\\"hi\\\"\"\n",
+            &["expect(\"say \\\"hi\\\"\");"],
+        ),
+        (
+            "expect \"\u{e9}\\t\u{1f600}\"\n",
+            &["expect(\"\\u00e9\\t\\ud83d\\ude00\");"],
+        ),
+    ]);
+}
+
+/// A handle is its path in camel case, with a suffix where Java reserves the
+/// name. A variable gives way to the names in its scope.
+#[test]
+fn identifiers_are_camel_case_and_avoid_the_names_of_java() {
+    let code = code(
+        "in: int\nnew: int\nover: int\ncamelCase: int\nn_jobs: int\njava: int\n\
+         xs: [2] { catch: int }\nlet new_ = in + 1\ny = new_\nlet y_ = y\nz = y_\n\
+         k = sum(in_ in xs: in_.catch)\n",
+    );
+    for statement in [
+        "read(in, intType());",
+        "read(newField, intType());",
+        "read(over, intType());",
+        "read(camelCase, intType());",
+        "read(nJobs, intType());",
+        "read(javaField, intType());",
+        "read(xsCatch, intType());",
+        "var y2 = let(\"y_\", y);",
+    ] {
+        assert!(code.contains(statement), "{statement}\n{code}");
+    }
+}
+
+#[test]
+fn handle_names_that_clash_are_errors() {
+    let both = program("a_b: int\na: { b: int }\n").unwrap_err();
+    assert!(
+        matches!(&both, ViewError::HandleName { identifier, path, other: Some(other) }
+            if identifier == "aB" && path == "a.b" && other == "a_b"),
+        "{both:?}"
     );
 }
 
+/// Blocks nested four deep go to a method of their own, which takes the
+/// variables it uses, so that no line runs far to the right.
 #[test]
-fn instances() {
-    assert_statements(&[(
-        "instances {\n  x: int\n}\n",
-        &["instances(() -> {", "  read(x, intType());", "});"],
-    )]);
-}
-
-#[test]
-fn if_chains_are_statements_one_after_another() {
+fn deep_blocks_are_methods() {
+    let open: String = (0..5).map(|level| format!("b{level}: {{\n")).collect();
+    let deep = format!("p: int\nlet l = p + 1\n{open}v: 0..<l\n{}", "}\n".repeat(5));
     assert_statements(&[
+        (&deep, &["read(b0B1B2B3, block(() -> b3Body(l)));"]),
         (
-            "x: int\nif x > 1 {\n  a: int\n} else if x < 0 {\n  b: word\n} else {\n  c: num\n}\n",
+            &deep,
             &[
-                "ifThen(",
-                "    x.gt(1),",
-                "    () -> {",
-                "      read(a, intType());",
-                "    });",
-                "elseIf(",
-                "    x.lt(0),",
-                "    () -> {",
-                "      read(b, word());",
-                "    });",
-                "otherwise(() -> {",
-                "  read(c, numType());",
-                "});",
-            ],
-        ),
-        (
-            "x: int\nif x > 1 {\n  a: int\n} else if: word\n",
-            &[
-                "ifThen(",
-                "    x.gt(1),",
-                "    () -> {",
-                "      read(a, intType());",
-                "    });",
-                "elseReadIf(if2, word());",
-            ],
-        ),
-        (
-            "x: int\nif x > 0 {\n} else {\n  y: int\n}\n",
-            &["ifThen(x.gt(0), () -> {});", "otherwise(() -> {"],
-        ),
-    ]);
-}
-
-#[test]
-fn deep_blocks_become_methods_with_their_locals() {
-    let source = format!(
-        "type t = 1..3\nx: int\n{}y: t\nlet z = defined(zz)\n{}",
-        repeated("repeat 1 {\n", 7),
-        repeated("}\n", 7)
-    );
-    assert_statements(&[(
-        source.as_str(),
-        &[
-            "private static void block1(IntType t, DynField zz) {",
-            "  repeat(",
-            "      1,",
-            "      () -> {",
-            "        read(y, t);",
-            "        let(z, defined(zz));",
-            "      });",
-            "}",
-        ],
-    )]);
-    assert_statements(&[(
-        source.as_str(),
-        &[
-            "var zz = undefined(\"zz\");",
-            "var t = defineType(\"t\", range(1).to(3));",
-            "read(x, intType());",
-        ],
-    )]);
-    assert_statements(&[(source.as_str(), &["repeat(1, () -> block1(t, zz));"])]);
-    let plain = format!(
-        "{}y: int\n{}",
-        repeated("repeat 1 {\n", 7),
-        repeated("}\n", 7)
-    );
-    assert_statements(&[(plain.as_str(), &["repeat(1, SpecBuilder::block1);"])]);
-}
-
-#[test]
-fn operators_are_methods_of_the_left_operand() {
-    assert_statements(&[
-        (
-            "x: int\nlet y = -x + 2 * x - (x - 1)\n",
-            &["let(y, x.neg().plus(lit(2).times(x)).minus(x.minus(1)));"],
-        ),
-        ("x: int\nlet y = 1.5 < x\n", &["let(y, lit(1.5).lt(x));"]),
-        ("x: int\nlet y = x < 1.5\n", &["let(y, x.lt(1.5));"]),
-        ("x: int\nlet y = 2 ^ x\n", &["let(y, lit(2).pow(x));"]),
-        (
-            "x: int\nlet y = gecode.int_max - x\n",
-            &["let(y, Gecode.intMax.minus(x));"],
-        ),
-        (
-            "x: int\nlet y = !(x > 1) || x == 2 && x != 3\n",
-            &["let(y, x.gt(1).not().or(x.eq(2).and(x.ne(3))));"],
-        ),
-        ("x: int\nlet y = -(-x)\n", &["let(y, x.neg().neg());"]),
-        (
-            "let y = \"a\" == \"b\"\n",
-            &["let(y, lit(\"a\").eq(\"b\"));"],
-        ),
-        (
-            "let y = 1 == \"b\"\n",
-            &["let(y, lit(1).dynamic().eq(\"b\"));"],
-        ),
-        (
-            "let x = 1.5\nlet y = x - 1 == \"a\"\n",
-            &["let(y, x.minus(1).dynamic().eq(\"a\"));"],
-        ),
-        (
-            "let y = 1.5 + 1\n",
-            &["let(y, lit(1.5).dynamic().plus(1));"],
-        ),
-        (
-            "let y = 1 + 1.5\n",
-            &["let(y, lit(1).plus(lit(1.5).dynamic()));"],
-        ),
-        (
-            "let y = \"a\" < 1\n",
-            &["let(y, lit(\"a\").dynamic().lt(1));"],
-        ),
-        (
-            "let y = 3000000000 + 1\n",
-            &["let(y, lit(3000000000L).plus(1));"],
-        ),
-    ]);
-}
-
-#[test]
-fn host_constants_are_int_expressions() {
-    assert_statements(&[
-        (
-            "let y = size(gecode.int_max)\n",
-            &["let(y, size(Gecode.intMax));"],
-        ),
-        (
-            "let y = gecode.int_max[0]\n",
-            &["let(y, Gecode.intMax.at(0));"],
-        ),
-        (
-            "let y = gecode.int_max == \"s\"\n",
-            &["let(y, Gecode.intMax.dynamic().eq(\"s\"));"],
-        ),
-        (
-            "let y = sum(v in gecode.int_max: v)\n",
-            &["let(y, sum(over(Gecode.intMax).named(\"v\"), v -> v));"],
-        ),
-    ]);
-    assert!(code("let y = gecode.int_min\n").contains("\nimport dev.gecode.iris.build.Gecode;\n"));
-}
-
-#[test]
-fn functions_records_and_comprehensions() {
-    assert_statements(&[
-        (
-            "xs[2]: int\nlet a = min(xs[0], xs[1])\n",
-            &["let(a, min(xs.at(0), xs.at(1)));"],
-        ),
-        (
-            "xs[2]: int\nlet a = sum(1, xs[0])\n",
-            &["let(a, sum(lit(1), xs.at(0)));"],
-        ),
-        ("xs[2]: int\nlet a = size(xs)\n", &["let(a, size(xs));"]),
-        (
-            "xs[2]: int\nlet a = defined(xs)\n",
-            &["let(a, defined(xs));"],
-        ),
-        (
-            "xs[2]: int\nlet c = all(v in xs: v > 0)\n",
-            &["let(c, all(over(xs).named(\"v\"), v -> v.gt(0)));"],
-        ),
-        (
-            "xs[2]: int\nlet c = count(v in xs: 1)\n",
-            &["let(c, count(over(xs).named(\"v\"), _ -> lit(1)));"],
-        ),
-        (
-            "repeat 2 as jobs {\n  each job\n  repeat 2 as steps {\n    each step\n    \
-             m: int\n  }\n}\nlet y = jobs[0].steps[1].m\n",
-            &["let(y, job.list().at(0).records(step).at(1).get(m));"],
-        ),
-        (
-            "repeat 2 as jobs {\n  each job\n  repeat 2 as steps {\n    each step\n    \
-             m: int\n  }\n}\nlet x = sum(j in jobs: sum(s in j.steps: s.m))\n",
-            &[
-                "var e1 =",
-                "    sum(over(job.list()).named(\"j\"), j -> sum(over(j.records(step)).named(\"s\"), \
-                 s -> s.get(m)));",
-                "let(x, e1);",
-            ],
-        ),
-    ]);
-}
-
-#[test]
-fn wide_comprehension_bodies_become_methods() {
-    let long = "n".repeat(20);
-    let source =
-        format!("xs[2]: int\n{long}: int\nlet y = sum(v in xs: v + {long} + {long} + {long})\n");
-    assert_statements(&[
-        (
-            source.as_str(),
-            &["let(y, sum(over(xs).named(\"v\"), SpecBuilder::body1));"],
-        ),
-        (
-            source.as_str(),
-            &[
-                "private static Expr body1(DynExpr v) {",
-                &format!("  return v.plus({long}).plus({long}).plus({long});"),
-                "}",
-            ],
-        ),
-    ]);
-    // A body that uses an outer variable takes it, and a wide return value
-    // goes into a temporary.
-    let captured = format!(
-        "xs[2]: int\n{long}: int\nlet y = sum(v in xs: sum(w in xs: v + w + {long} + {long} + {long}))\n"
-    );
-    assert_statements(&[
-        (
-            captured.as_str(),
-            &[
-                "let(y, sum(over(xs).named(\"v\"), v -> sum(over(xs).named(\"w\"), w -> body1(w, v))));",
-            ],
-        ),
-        (
-            captured.as_str(),
-            &[
-                "private static Expr body1(DynExpr w, DynExpr v) {",
-                &format!("  var e1 = v.plus(w).plus({long}).plus({long});"),
-                &format!("  return e1.plus({long});"),
+                "private static void b3Body(IntExpr l) {",
+                "  read(",
+                "      b0B1B2B3B4,",
+                "      block(() -> {",
+                "        read(b0B1B2B3B4V, atLeast(0).below(l));",
+                "      }));",
                 "}",
             ],
         ),
@@ -615,129 +568,60 @@ fn wide_comprehension_bodies_become_methods() {
 
 #[test]
 fn layouts_are_those_of_google_java_format() {
-    let long = "n".repeat(24);
-    let m55 = "m".repeat(55);
-    let m70 = "m".repeat(70);
-    let fill = "\"abcdefg\" ".repeat(12);
-    let pattern = format!(
-        "sections {{\n  \"{{{long}:int}} {{{long}:int}} {{{long}:int}}\" optional {{\n    x: int\n  }}\n}}\n"
-    );
+    let long = "n".repeat(60);
+    let text = "t".repeat(90);
+    let wide = "n".repeat(96);
     assert_statements(&[
-        // The arguments on one line after a break.
+        // Names wider than a line: a receiver, a parameter and a variable.
         (
-            &format!("{long}: int\nx: int\ncheck x > {long} \"{m55}\"\n"),
-            &["check(", &format!("    x.gt({long}), \"{m55}\");")],
-        ),
-        // One argument on each line.
-        (
-            &format!("{long}: int\nx: int\ncheck x > {long} \"{m70}\"\n"),
+            &format!("{wide}: int\ncheck {wide} > 0 \"m\"\n"),
             &[
                 "check(",
-                &format!("    x.gt({long}),"),
-                &format!("    \"{m70}\");"),
+                &format!("    {wide}"),
+                "        .gt(0),",
+                "    \"m\");",
             ],
         ),
-        // Lines filled with short arguments.
         (
-            &format!("expect {fill}\n"),
+            &format!("a: [3] int\nb = sum({wide} in a: {wide})\n"),
             &[
-                "expect(",
-                "    \"abcdefg\", \"abcdefg\", \"abcdefg\", \"abcdefg\", \"abcdefg\", \"abcdefg\", \
-                 \"abcdefg\", \"abcdefg\",",
-                "    \"abcdefg\", \"abcdefg\", \"abcdefg\", \"abcdefg\");",
+                ".sum(",
+                &format!("    {wide} ->"),
+                &format!("        {wide}));"),
             ],
         ),
-        // A break after `=`, then one argument on each line, and a block
-        // lambda after other arguments.
         (
-            &pattern,
+            &format!("let {wide} = 1\na: [{wide}] int\n"),
+            &["var", &format!("    {wide} =")],
+        ),
+        (
+            &format!("comment \"{text}\"\n"),
+            &["comment(", &format!("    \"{text}\");")],
+        ),
+        (
+            &format!("{long}: int\n"),
             &[
-                "var e1 =",
-                "    pattern(",
-                &format!("        capture({long}, intType()),"),
-                "        \" \",",
-                &format!("        capture({long}, intType()),"),
-                "        \" \",",
-                &format!("        capture({long}, intType()));"),
-                "arm(",
-                "    e1,",
-                "    optional(),",
-                "    () -> {",
-                "      read(x, intType());",
-                "    });",
+                &format!("static final IntField<Long> {long} ="),
+                &format!("    int0(\"{long}\");"),
+            ],
+        ),
+        (
+            &format!("type T{long} = 1..9\nx: T{long}\n"),
+            &[
+                &format!("var t{long} ="),
+                &format!("    defineType(\"T{long}\", range(1, 9));"),
+            ],
+        ),
+        // A chain that does not fit breaks before every call after the first.
+        (
+            &format!("{long}: int\ncheck {long} + {long} > {long} \"m\"\n"),
+            &[
+                "check(",
+                &format!("    {long}"),
+                &format!("        .plus({long})"),
+                &format!("        .gt({long}),"),
+                "    \"m\");",
             ],
         ),
     ]);
-}
-
-#[test]
-fn identifiers_are_lower_camel_case_and_never_reserved() {
-    assert_statements(&[
-        (
-            "if: int\nvar: int\ne1: int\ncount: int\nn_jobs: int\nHTTPServer: int\nargs: int\n\
-             N_MAX: int\n",
-            &[
-                "read(if2, intType());",
-                "read(var2, intType());",
-                "read(e1v, intType());",
-                "read(count, intType());",
-                "read(nJobs, intType());",
-                "read(httpServer, intType());",
-                "read(args2, intType());",
-                "read(nMax, intType());",
-            ],
-        ),
-        (
-            "nJobs: int\nn_jobs: int\n",
-            &["read(nJobs, intType());", "read(nJobs2, intType());"],
-        ),
-        (
-            "type record = 1..2\ny: record\n",
-            &[
-                "var record2 = defineType(\"record\", range(1).to(2));",
-                "read(y, record2);",
-            ],
-        ),
-    ]);
-}
-
-#[test]
-fn the_temporary_prefix_takes_a_letter_before_a_number() {
-    for prefix in NUMBERED_PREFIXES {
-        for source in prefix_collisions(prefix) {
-            code_in_time(&source);
-        }
-    }
-    assert_statements(&[(
-        "_e: int\ne: int\n",
-        &["read(e, intType());", "read(ev, intType());"],
-    )]);
-}
-
-#[test]
-fn strings_are_ascii_and_long_ones_are_constants() {
-    let code = code(
-        "x: word\ncheck x == \"a\\tb\\\"c\\\\\u{e9}\"\nlet y = \"a very long string that \
-         does not fit on one line of a hundred columns at all, not even close, no, not at all\"\n",
-    );
-    for expected in [
-        "  private static final String T1 =\n      \
-         \"a very long string that does not fit on one line of a hundred columns at all, not even \
-         close\"\n          + \", no, not at all\";\n",
-        "    check(x.eq(\"a\\tb\\\"c\\\\\\u00e9\"));\n",
-        "    let(y, lit(T1));\n",
-    ] {
-        assert!(code.contains(expected), "{expected:?} is not in:\n{code}");
-    }
-    assert!(code.is_ascii(), "{code}");
-}
-
-#[test]
-fn java_has_builders_and_a_view_printer() {
-    assert!(Language::Java.has_view());
-    assert_eq!(Language::Java.name(), "java");
-    assert_eq!("java".parse::<Language>(), Ok(Language::Java));
-    let parsed = parse(b"x: int\n", "test.iris", LanguageVersion::V1_0).unwrap();
-    let analysis = analyze(&parsed);
-    assert!(view_code(&parsed, &analysis, Language::Java).is_ok());
 }

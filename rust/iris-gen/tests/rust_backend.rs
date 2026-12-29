@@ -477,7 +477,11 @@ fn other_languages_name_the_task_of_their_builder() {
     for language in Language::ALL {
         if !matches!(
             language,
-            Language::Rust | Language::Python | Language::TypeScript | Language::Cpp
+            Language::Rust
+                | Language::Python
+                | Language::TypeScript
+                | Language::Cpp
+                | Language::Java
         ) {
             let error = builder_code(&parsed, &analysis, *language).unwrap_err();
             assert!(error.to_string().contains("v1-0"), "{error}");

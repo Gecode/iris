@@ -1,59 +1,44 @@
 import static dev.gecode.iris.build.Iris.*;
 
+import dev.gecode.iris.Value;
 import dev.gecode.iris.build.Builder;
-import dev.gecode.iris.build.DynField;
-import dev.gecode.iris.build.Gecode;
-import dev.gecode.iris.build.RecordName;
+import dev.gecode.iris.build.IntField;
+import dev.gecode.iris.build.RecordField;
+import java.util.List;
 
 final class SpecBuilder {
-  private static final DynField name = dynamic("name");
-  private static final DynField nJobs = dynamic("n_jobs");
-  private static final DynField nMachines = dynamic("n_machines");
-  private static final DynField machine = dynamic("machine");
-  private static final DynField duration = dynamic("duration");
-  private static final RecordName job = recordName("job", "jobs");
+  static final IntField<Long> n = int0("n");
+  static final RecordField<List<Value.RecordValue>> jobs = record1("jobs");
+  static final IntField<long[]> jobsM = int1("jobs.m");
+  static final RecordField<List<List<Value.RecordValue>>> jobsSteps = record2("jobs.steps");
+  static final IntField<List<long[]>> jobsStepsMachine = int2("jobs.steps.machine");
+  static final IntField<List<long[]>> jobsStepsDuration = int2("jobs.steps.duration");
 
   private SpecBuilder() {}
 
   static Builder specBuilder() {
-    return builder("jobshop", SpecBuilder::body);
+    return builder(SpecBuilder::body);
   }
 
   private static void body() {
-    comment("#", "+++");
-    instances(() -> {
-      sections(
-          skipOther(),
-          () -> {
-            arm(pattern("instance ", capture(name, word())), optional());
-            arm(
-                pattern(capture(nJobs, atLeast(1)), " ", capture(nMachines, atLeast(1))),
-                last(),
-                () -> {
-                  check(
-                      nJobs.le(Gecode.intMax.minus(2).div(2).div(nMachines)),
-                      "there are too many jobs and machines");
-                  repeat(
-                      nJobs,
-                      job,
-                      () -> {
-                        repeat(
-                            nMachines,
-                            recordName("step", "steps"),
-                            () -> {
-                              read(machine, range(0).below(nMachines));
-                              read(duration, atLeast(0));
-                            });
-                      });
-                });
-          });
-      check(
-          distinct(job.get(machine)),
-          "a job uses a machine twice; each job must use every machine once");
-      check(
-          sum(over(job.list()).named("j"), j -> sum(j.get(duration))).le(Gecode.intMax),
-          "the total duration is too large");
-    });
+    read(n, atLeast(1));
+    read(
+        jobs,
+        array(
+            n,
+            line(
+                block(() -> {
+                  read(jobsM, atLeast(0));
+                  read(
+                      jobsSteps,
+                      array(
+                          jobsM,
+                          block(() -> {
+                            read(jobsStepsMachine, atLeast(0).below(jobsM));
+                            read(jobsStepsDuration, atLeast(0));
+                          })));
+                  check(distinct(jobsStepsMachine), "machine used twice");
+                }))));
   }
 
   public static void main(String[] args) {

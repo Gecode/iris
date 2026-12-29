@@ -43,6 +43,19 @@ pub struct HandleSpec {
     pub depth: Option<usize>,
     /// Whether a position can be absent after a successful read.
     pub maybe: bool,
+    /// What the values of a [`Value::Record`] handle are.
+    pub records: Option<Records>,
+}
+
+/// What the values of a record handle are, for a language that gives the
+/// two different types.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Records {
+    Record,
+    /// What a choice reads.
+    Variant,
+    /// A record in one arm of a choice above and a variant in another.
+    Either,
 }
 
 /// The fields of one name in the records that one path reaches.
@@ -123,6 +136,18 @@ fn shape<'a>(schemas: &[&'a Schema]) -> Option<Shape<'a>> {
     shape
 }
 
+/// What the record values with the schemas `leaves` are.
+fn records_of(leaves: &[&Schema]) -> Records {
+    let variants = leaves
+        .iter()
+        .filter(|leaf| matches!(leaf, Schema::Variant(_)));
+    match variants.count() {
+        0 => Records::Record,
+        count if count == leaves.len() => Records::Variant,
+        _ => Records::Either,
+    }
+}
+
 /// The value type below arrays and optional wrappers, the arrays crossed
 /// and whether a wrapper is optional.
 fn leaf(mut schema: &Schema) -> (&Schema, Value, usize, bool) {
@@ -181,6 +206,7 @@ pub fn handles(schema: &Schema) -> Vec<HandleSpec> {
                     value: Value::Dyn,
                     depth: None,
                     maybe: true,
+                    records: None,
                 });
                 continue;
             };
@@ -193,6 +219,7 @@ pub fn handles(schema: &Schema) -> Vec<HandleSpec> {
                 value: if fixed { shape.value } else { Value::Dyn },
                 depth: fixed.then_some(depth),
                 maybe,
+                records: (fixed && shape.value == Value::Record).then(|| records_of(&shape.leaves)),
             });
             if shape.value == Value::Record {
                 children.push((shape.leaves, path, depth, maybe));

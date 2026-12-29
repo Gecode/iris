@@ -4,9 +4,9 @@ Generates spec builder programs and typed views from Iris 1.0 reader specs, as
 described in [docs/builders.md](../../docs/builders.md). It belongs to the
 builder work of [PLAN.md §8.15](../../PLAN.md#815-spec-builders). It depends
 only on `gecode-iris-syntax` and `gecode-iris-sema`, and `iris gen builder` and
-`iris gen` are its commands. Rust, Python, TypeScript and C++ have a builder
-backend and a view printer; the other languages answer `ViewError::NoBuilder` or
-`NoPrinter`, naming the task that ports them.
+`iris gen` are its commands. Rust, Python, TypeScript, C++ and Java have a
+builder backend and a view printer; Kotlin answers `ViewError::NoBuilder` or
+`NoPrinter`, naming the task that ports it.
 
 `builder_code` lowers a spec that `iris check` accepts into a `Program`, a flat
 list of events with expressions in postfix form, and renders it. Nothing in a
@@ -433,72 +433,91 @@ them with that build's compiler and its compile and link flags, those of its
 configuration included, so that the `asan` preset builds the programs under
 ASan and UBSan.
 
-## Archived 0.1 API
-
-The sections below describe the backends and printers of the other languages
-at revision `e32d9f308c9593116505843ef1f3cb432250cd56`, which their 1.0 tasks
-port. See [development checks](../../conformance/gaps/README.md).
-
 ## The Java backend
 
 The program is a complete file without a package declaration, which the caller
-adds. It holds `final class SpecBuilder`, whose `static Builder specBuilder()`
-returns the builder and whose `main` prints the spec. It uses the static
-methods of `dev.gecode.iris.build.Iris`, compiles under the flags of `java/`
-(`-Xlint:all -Werror`, Error Prone and NullAway) and passes google-java-format
-unchanged, as Spotless runs it in `java/`. It writes google-java-format's
-layout itself: a call goes on one line if it fits, and otherwise breaks after
-its opening parenthesis and puts its arguments on one line, fills lines with
-them when each is at most 9 columns, or puts each on a line of its own. An
-assignment breaks after `=` first, and a block lambda that is the only argument
-stays on the call's line.
+adds. `final class SpecBuilder` has a constant for each handle of a result,
+which its `static Builder specBuilder()` uses, and a `main` that prints the
+spec. The constants are the view's, with the same names, types and paths. A
+statement that reads a field passes its handle and a reader made of nested
+calls, as in `read(jobs, array(n, line(block(() -> { ... }))))`. A `let`, a
+type and an index are local variables, which the lambdas capture. The events
+are walked with a loop and a stack of open blocks, so nothing recurses with the
+spec.
 
-- Every handle is a field, such as
-  `private static final DynField x = dynamic("x");` or
-  `private static final RecordName job = recordName("job", "jobs");`, so that a
-  statement may name a handle defined later in the spec. A name that the spec
-  never defines is a local `var x = undefined("x");`, and `_` as a name is
-  `forward("_", Dyn.class)`.
-- Blocks are `Runnable` lambdas. A block whose statements would start beyond
-  column 36 becomes a method, such as `private static void block1(IntType t)`,
-  that takes each type and undefined name from an enclosing method that it
-  uses.
-- A type that a statement uses is a local `var t = defineType("t", ...);`.
-- An `if` chain is a sequence of statements: `ifThen`, then `elseIf`,
-  `otherwise` or `elseReadIf`.
-- A comprehension is `sum(over(xs).named("v"), v -> body)`, with `_ ->` when the
-  body does not use its variable. A body that does not fit on its line becomes
-  a method `private static Expr body1(DynExpr v)` that takes the
-  comprehension variable and any outer variables it uses.
+The program compiles under the flags of `java/` (`-Xlint:all -Werror`, Error
+Prone and NullAway) and passes google-java-format unchanged, as Spotless runs
+it there. `src/java/layout.rs` implements google-java-format's levels and
+breaks for the Java that the backend writes.
+
+- A block whose lambdas would nest more than 4 deep becomes a method, which
+  takes the local variables of the blocks around it that it uses: javac
+  attributes a lambda again for each generic call around it, and statements far
+  to the right are hard to read.
 - A Java number or string on the left of an operator goes through `lit`, and an
   operand that the types of `dev.gecode.iris.build` refuse goes through
-  `.dynamic()`, such as both sides of `1 == "b"`. `gecode.int_max` is
-  `Gecode.intMax`. More than three `sections` clauses go in a `List.of`.
-- A value too wide for its place goes into `var e1 = ...;`, and a long string
-  into a constant `private static final String T1`, split into pieces that each
-  fit a line.
+  `.dynamic()`.
+- A handle that no result path has, such as one inside a discarded field, is a
+  private constant. So is the handle of a field in an arm that a check rules out,
+  as `check v is a` does for the other arms of `v`, where its type is not that of
+  the result.
+- Binders of comprehensions print as the builder's fresh names; the comparison
+  renames binders, so this changes nothing a spec can observe.
 
 Identifiers are lower camel case, as the Google Java style asks: `n_jobs` binds
-`nJobs`. A name that is a Java keyword, literal, contextual keyword or `_`, the
-program's `args`, or the identifier of another name gets a numeric suffix: `if`
-binds `if2`. A name like a temporary gets a `v` first, so `e1` binds `e1v`.
-Fields and locals share the suffixes, so `type record` binds `record2`. A name
-stops at 24 columns and a comprehension variable at 12; the spelling in the
-spec stays whole in the string that the builder prints. String literals are
-ASCII, with everything else as `\uNNNN` escapes of UTF-16 units.
+`nJobs`, and the path `jobs.steps.machine` is `jobsStepsMachine`. A local
+variable that is a Java keyword or the identifier of another name gets a numeric
+suffix. A handle never does: a keyword, `java`, `reader` or `spec` ends in
+`Field` (`class` is `classField`), and two paths of one identifier, such as
+`a_b` and `a.b`, are a `ViewError::HandleName` that names both, from
+`builder_code` and the view alike. String literals are ASCII, with every other
+character as `\uNNNN` escapes.
 
-The Java round trip needs Java 27, on `PATH` or in `JAVA_HOME`. It writes every
-builder in a package of its own under `target/tmp/java-round-trip` and passes
-them to the `iris-round-trip` module of `java/`, whose Gradle build checks them
-with Spotless, compiles them in one javac run with the runner, and runs the
-runner, which writes what each program prints. From `rust/`:
+## Java views
+
+`view_code` with `Language::Java` prints a class named after the file name of
+the spec's origin in upper camel case, so `dimacs-cnf.iris` gives `DimacsCnf`,
+without a package line, which the user adds after the first comment. It has one
+`public static final` handle per field, such as
+`public static final IntField<List<long[]>> jobsStepsMachine = int2("jobs.steps.machine");`,
+with the factories of `dev.gecode.iris.build.Iris`. Those of an optional field
+have a prefix, `optionalInt2`, and JSpecify's `@Nullable` at each level that may
+be null. Factories fix depths 0 to 3; from 4 to 8, `intN("v", 4)` and its kin
+read `Values`, and deeper fields have a `DynField`. The types of `java.lang` are
+qualified, as in `IntField<java.lang.Long>`, so that a class of the same simple
+name in the user's package cannot take their place; google-java-format would
+remove an import of them.
+
+`java/iris-processor` writes the same handles while javac compiles, with a
+port of `view::handles` and this naming to Java.
+
+The Java round trip needs Java 27, on `PATH` or in `JAVA_HOME`. It generates a
+builder and a view for every spec of the Rust round trip, in a package of its
+own, and adds a type annotated with `@IrisSpec` for iris-processor. The
+`iris-round-trip` module of `java/` checks the programs, the views and the
+processor's classes with google-java-format through Spotless, compiles them
+with the build's flags, Error Prone and NullAway in one javac run, and runs
+them. The handles of the program, the view and the processor must be equal. The
+built spec reads every case, whose document the test judges, each handle must
+give what untyped access gives, with the type and presence that it declares, and
+so must the processor's record. The test also compares each printed spec with
+the original as a syntax tree. From `rust/`, with uv:
 
 ```sh
 cargo test --locked -p gecode-iris --test builder_round_trip_java -- --ignored --nocapture
+cargo test --locked -p gecode-iris-gen --test java_backend --test java_view
 ```
 
 Gradle's output goes to `target/tmp/java-round-trip/gradle.log`, which a
-failure prints.
+failure prints. From `java/`, `./gradlew :iris-views:test` compiles and reads
+through the views of every format and of specs for spellings, depth, kinds and
+widths, in packages that have classes named like the types that views use.
+
+## Archived 0.1 API
+
+The sections below describe the Kotlin backend and printer at revision
+`e32d9f308c9593116505843ef1f3cb432250cd56`, which task v1-049 ports, with what
+they share with the Java ones of that revision. See [development checks](../../conformance/gaps/README.md).
 
 ## The Kotlin backend
 
@@ -581,42 +600,19 @@ promise that `get` cannot fail on data that a read produces, so an entry is
 `Dynamic` unless its facts leave one value type and one depth. `Num` needs each
 definition to leave both int and float open, so `x:int x:float` is `Dynamic`.
 
-The Java printer writes a class named after the file name of the spec's origin
-in upper camel case, so `dimacs-cnf.iris` gives `DimacsCnf`, without a package
-line, which the user adds after the first comment. It declares one
-`public static final` handle per entry with the factories of
-`dev.gecode.iris.build.Iris`, such as
-`public static final IntField<List<long[]>> machine = int2("machine");`, with
-`.optional()` and JSpecify's `@Nullable` for an entry that may be absent. The
-factories type depths 0 to 3; above, `intN("v", 9)` and its kin read a `Value`.
-Identifiers follow the builder program's rules, including the 24-column cut,
-without its temporary names, and avoid the keywords, the members every class
-has, `spec` and `reader`, which iris-processor adds to its handles class, and
-`java`, which would hide the package of the qualified names in that class. A
-declaration takes the layout google-java-format gives it. The types of
-`java.lang` are qualified, as in `IntField<java.lang.Long>`, so that a class
-of the same simple name in the user's package cannot take their place;
-google-java-format would remove an import of them. The Kotlin printer writes an
-`object` of the same handles, such as
+The Kotlin printer writes an `object` of the handles, named after the file name
+of the spec's origin in upper camel case, such as
 `public val machine: IntField<List<LongArray>> = int2("machine")`, with the
 factories of `dev.gecode.iris.kotlin.build`, Kotlin's names for its keywords and
-those factories, and the layouts ktfmt gives in kotlinlang style. It imports
-the standard library's types that it names, such as `kotlin.Long`, since a
-class of the same name in the user's package would take the place of a default
-import but not of an explicit one.
+those factories, and the layouts ktfmt gives in kotlinlang style. It has no
+package line, which the user adds after the first comment. It imports the
+standard library's types that it names, such as `kotlin.Long`, since a class of
+the same name in the user's package would take the place of a default import but
+not of an explicit one.
 
-
-`tests/java_view.rs` and `tests/kotlin_view.rs` check the Java and Kotlin
-text of each handle type, the class or object name, the identifiers and the
-layouts. From `java/`, `./gradlew :iris-views:test` prints the views of every
-format and of specs that exercise redefinitions, parameters, absence, reserved
-names, a depth of 9 and line widths with the CLI, compiles them with the build's
-flags, Error Prone, NullAway, detekt, google-java-format and ktfmt, and compiles
-the classes iris-processor writes for the same specs. It pins every handle's type
-against the Java library's entries, checks that the processor's handles have
-the CLI's identifiers and types, and reads each format case and a case of each
-spec through the Java view, the Kotlin view, the processor's handles and its
-record, comparing every entry with untyped access. `./gradlew build` runs it.
+`tests/kotlin_view.rs` checks the text of each handle type, the object name, the
+identifiers and the layouts. At that revision `iris-views` in `java/` also
+compiled the Kotlin views and read each format case through them.
 
 The round trips print `compared C, skipped S, extra E, differences D`. They
 fail on any difference, when compared and skipped specs do not add up to the

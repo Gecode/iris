@@ -2,17 +2,18 @@
 
 import static dev.gecode.iris.build.Iris.*;
 
+import dev.gecode.iris.Value;
 import dev.gecode.iris.build.IntField;
-import dev.gecode.iris.build.StringField;
+import dev.gecode.iris.build.RecordField;
 import java.util.List;
-import org.jspecify.annotations.Nullable;
 
 public final class Jobshop {
-  public static final StringField<java.lang.@Nullable String> name = string0("name").optional();
-  public static final IntField<java.lang.Long> nJobs = int0("n_jobs");
-  public static final IntField<java.lang.Long> nMachines = int0("n_machines");
-  public static final IntField<List<long[]>> machine = int2("machine");
-  public static final IntField<List<long[]>> duration = int2("duration");
+  public static final IntField<java.lang.Long> n = int0("n");
+  public static final RecordField<List<Value.RecordValue>> jobs = record1("jobs");
+  public static final IntField<long[]> jobsM = int1("jobs.m");
+  public static final RecordField<List<List<Value.RecordValue>>> jobsSteps = record2("jobs.steps");
+  public static final IntField<List<long[]>> jobsStepsMachine = int2("jobs.steps.machine");
+  public static final IntField<List<long[]>> jobsStepsDuration = int2("jobs.steps.duration");
 
   private Jobshop() {}
 }

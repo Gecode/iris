@@ -59,3 +59,11 @@ path = "tests/cpp_backend.rs"
 [[test]]
 name = "cpp_view"
 path = "tests/cpp_view.rs"
+
+[[test]]
+name = "java_backend"
+path = "tests/java_backend.rs"
+
+[[test]]
+name = "java_view"
+path = "tests/java_view.rs"

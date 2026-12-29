@@ -34,7 +34,7 @@ pub(super) struct Arguments {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Generate a builder program that prints the reader spec (Rust, Python, TypeScript and C++ for Iris 1.0).
+    /// Generate a builder program that prints the reader spec (Rust, Python, TypeScript, C++ and Java for Iris 1.0).
     Builder {
         /// The language of the program.
         #[arg(long, value_parser = language_parser())]
