@@ -113,44 +113,7 @@
   },
   "allOf": [
     {
-      "if": {
-        "required": [
-          "operation"
-        ],
-        "properties": {
-          "operation": {
-            "enum": [
-              "parse",
-              "read"
-            ]
-          }
-        }
-      },
-      "then": {
-        "properties": {
-          "output": {
-            "const": "json"
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "not": {
-          "required": [
-            "operation"
-          ]
-        }
-      },
-      "then": {
-        "properties": {
-          "output": {
-            "const": "json"
-          }
-        }
-      }
-    },
-    {
+      "description": "Only the operation dzn has a dzn form; every other operation writes JSON.",
       "if": {
         "required": [
           "operation"
@@ -167,10 +130,17 @@
             "const": "dzn"
           }
         }
+      },
+      "else": {
+        "properties": {
+          "output": {
+            "const": "json"
+          }
+        }
       }
     },
     {
-      "description": "An alternate outcome is an error or the success of the operation and output: parse-success for parse, dzn for dzn output, and data otherwise.",
+      "description": "An alternate outcome is an error or the success of the operation: parse-success for parse, dzn for dzn, and data otherwise.",
       "if": {
         "required": [
           "operation"
@@ -201,28 +171,14 @@
     },
     {
       "if": {
-        "anyOf": [
-          {
-            "required": [
-              "operation"
-            ],
-            "properties": {
-              "operation": {
-                "const": "dzn"
-              }
-            }
-          },
-          {
-            "required": [
-              "output"
-            ],
-            "properties": {
-              "output": {
-                "const": "dzn"
-              }
-            }
+        "required": [
+          "operation"
+        ],
+        "properties": {
+          "operation": {
+            "const": "dzn"
           }
-        ]
+        }
       },
       "then": {
         "properties": {
@@ -244,31 +200,17 @@
     },
     {
       "if": {
-        "anyOf": [
-          {
-            "required": [
-              "operation"
-            ],
-            "properties": {
-              "operation": {
-                "enum": [
-                  "parse",
-                  "dzn"
-                ]
-              }
-            }
-          },
-          {
-            "required": [
-              "output"
-            ],
-            "properties": {
-              "output": {
-                "const": "dzn"
-              }
-            }
+        "required": [
+          "operation"
+        ],
+        "properties": {
+          "operation": {
+            "enum": [
+              "parse",
+              "dzn"
+            ]
           }
-        ]
+        }
       },
       "else": {
         "properties": {
@@ -284,25 +226,6 @@
                 }
               }
             }
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "operation": {
-            "const": "read_all"
-          }
-        },
-        "required": [
-          "operation"
-        ]
-      },
-      "then": {
-        "properties": {
-          "output": {
-            "const": "json"
           }
         }
       }
