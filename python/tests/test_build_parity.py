@@ -15,10 +15,18 @@ RENAMED = {
     ),
 }
 
+# The Rust test files without Python counterparts, and why.
+RUST_ONLY = {
+    "memory.rs": "it measures the heap that iris-build retains for its names; Python keeps "
+    "names as objects of the builder",
+}
+
 
 def rust_tests() -> list[str]:
     names: list[str] = []
     for path in sorted(RUST_TESTS.glob("*.rs")):
+        if path.name in RUST_ONLY:
+            continue
         text = path.read_text(encoding="utf-8")
         names += re.findall(r"#\[test\]\s*(?:#\[[^\]]*\]\s*)*fn (\w+)", text)
     return names
