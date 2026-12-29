@@ -13,7 +13,7 @@ use gecode_iris::handle::view;
 use gecode_iris::{Data, Failure, Library, ReadOptions, Spec};
 use gecode_iris_cli::protocol::{parse_params, parse_selector, parse_success};
 use gecode_iris_conformance::canonical::{Outcome, OutcomeKind};
-use gecode_iris_conformance::case::{self, Case, Operation};
+use gecode_iris_conformance::case::{self, Case, Operation, OutputFormat};
 use gecode_iris_conformance::report::differences;
 use gecode_iris_gen::program::{Cell, Value};
 use gecode_iris_gen::view::HandleSpec;
@@ -58,6 +58,70 @@ pub const BLANK_ESCAPES: &str = "line \"a\\tb\\u{20}c {n:int}\"\n\
 /// `!` on boolean literals, which a builder program must not fold.
 pub const NEGATED_LITERALS: &str =
     "n: int\ncheck n != 0 && !(!false) \"z\"\ncheck !true || n > 0 \"t\"\n";
+
+/// Choice arms that give one field another value type, another depth and a
+/// record, and nested choices whose inner arms do, so that the field has a
+/// dynamic handle and each arm a typed one. No corpus spec has them.
+pub const ARM_TYPES: &str = r#"t: choice {
+  "a" => a {
+    y: int
+    check y > 0 "positive"
+  }
+  "b" => b {
+    y: float
+    check y > 0.0 "positive"
+  }
+}
+d: [2] choice {
+  "a" => a { z: int }
+  "b" => b { z: [2] int }
+}
+r: choice {
+  "a" => a { v: int }
+  "b" => b { v: { w: int } }
+}
+n: choice {
+  "a" => a { c: choice {
+    "x" => x { q: int }
+    "y" => y { q: word }
+  } }
+  "b" => b { c: choice { "x" => x { q: float } } }
+}
+"#;
+
+/// Inputs that read every arm of [`ARM_TYPES`] between them.
+pub const ARM_TYPES_INPUTS: &[&str] = &[
+    "a 3 a 1 b 2 3 a 4 a y w\n",
+    "b 2.5 b 2 3 a 1 b 4 b x 1.5\n",
+    "a 1 a 1 a 2 a 4 a x 7\n",
+];
+
+/// A case that reads each of `inputs` with the spec at `spec`.
+pub fn input_cases(spec: &Path, inputs: &[&str]) -> Vec<Case> {
+    let name = spec.file_stem().unwrap().to_string_lossy();
+    inputs
+        .iter()
+        .enumerate()
+        .map(|(number, text)| {
+            let input = spec.with_extension(format!("{number}.txt"));
+            fs::write(&input, text).unwrap();
+            Case {
+                path: spec.to_owned(),
+                display_path: format!("{name}/{number}"),
+                operation: Operation::Read,
+                output: OutputFormat::Json,
+                spec: spec.to_owned(),
+                input: Some(input),
+                params: None,
+                selector: None,
+                libraries: Vec::new(),
+                requested_version: None,
+                expected: Outcome::Parse,
+                known_failures: Vec::new(),
+            }
+        })
+        .collect()
+}
 
 /// Every distinct spec under [`CORPUS_ROOTS`], without the cases that
 /// request another language version: the same bytes with the same library

@@ -24,7 +24,7 @@ use gecode_iris_conformance::case::{Operation, Selector};
 use gecode_iris_gen::program::{Cell, Value};
 use gecode_iris_gen::view::{HandleSpec, handles, view};
 use gecode_iris_gen::{Language, view_code};
-use round_trip::{corpus, outcome};
+use round_trip::{ARM_TYPES, ARM_TYPES_INPUTS, corpus, outcome};
 use std::{fmt::Write as _, fs, path::Path};
 use typescript_project::TypeScriptProject;
 
@@ -185,11 +185,17 @@ fn typescript_views_type_check_and_read_the_same_data_as_untyped_access() {
         "too few accepted specs: {corpus_modules}"
     );
     assert!(expected_reads >= 100, "too few reads: {expected_reads}");
-    for (name, (spec, input)) in [
-        ("spellings", spellings()),
-        ("deep", deep()),
-        ("widths", widths()),
-    ] {
+    let mut extras = vec![
+        ("spellings".to_owned(), spellings()),
+        ("deep".to_owned(), deep()),
+        ("widths".to_owned(), widths()),
+    ];
+    for (number, input) in ARM_TYPES_INPUTS.iter().enumerate() {
+        let name = format!("arm_types_{number}");
+        extras.push((name, (ARM_TYPES.to_owned(), (*input).to_owned())));
+    }
+    for (name, (spec, input)) in extras {
+        let name = name.as_str();
         let checked = check_spec_with_libraries(spec.as_bytes(), name, &[])
             .unwrap_or_else(|error| panic!("extra spec {name}: {error}\n{spec}"));
         let spec_path = project.root.join("extra").join(format!("{name}.iris"));

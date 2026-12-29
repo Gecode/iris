@@ -24,13 +24,12 @@ mod round_trip;
 use client_cargo::cargo;
 use gecode_iris::Spec;
 use gecode_iris_cli::{CheckedSpec, check_spec_with_libraries};
-use gecode_iris_conformance::canonical::Outcome;
-use gecode_iris_conformance::case::{Case, Operation, OutputFormat};
+use gecode_iris_conformance::case::Case;
 use gecode_iris_conformance::compare::compare_manifest_1_0;
 use gecode_iris_gen::view::{HandleSpec, handles, view};
 use gecode_iris_gen::{Language, builder_code, view_code};
 use round_trip::reads::{DESCRIBE, describe_impls, handle_description, reads_constant};
-use round_trip::{CorpusSpec, corpus, judge, outcome, repository};
+use round_trip::{CorpusSpec, corpus, input_cases, judge, outcome, repository};
 use std::{
     fmt::Write as _,
     fs,
@@ -114,11 +113,12 @@ fn round_trip_every_spec() {
         fs::write(&path, &text).unwrap();
         let checked = check_spec_with_libraries(text.as_bytes(), &module, &[])
             .unwrap_or_else(|error| panic!("extra spec {module}: {error}\n{text}"));
-        let cases = if module == "deep_arm" {
-            deep_reads(&path)
-        } else {
-            Vec::new()
+        let inputs = match module.as_str() {
+            "deep_arm" => DEEP_ARM_INPUTS,
+            "arm_types" => round_trip::ARM_TYPES_INPUTS,
+            _ => &[],
         };
+        let cases = input_cases(&path, inputs);
         let source = Source {
             path: &path,
             libraries: &[],
@@ -177,7 +177,7 @@ const LAYOUT_LENGTHS: &[usize] = &[1, 16, 33, 56, 72, 96];
 /// Specs beyond the corpus: every layout form at a few widths, the operands
 /// of `clippy::eq_op`, names that a program uses itself, escapes in the
 /// blanks of patterns, `!` on boolean literals and fields with dynamic
-/// handles.
+/// handles, one of them for arms that give a field different types.
 fn extra_specs() -> Vec<(String, String)> {
     let mut specs = Vec::new();
     for (title, form) in layout_forms::FORMS {
@@ -208,6 +208,7 @@ fn extra_specs() -> Vec<(String, String)> {
         round_trip::NEGATED_LITERALS.into(),
     ));
     specs.push(("deep_arm".into(), DEEP_ARM.into()));
+    specs.push(("arm_types".into(), round_trip::ARM_TYPES.into()));
     specs
 }
 
@@ -216,31 +217,8 @@ fn extra_specs() -> Vec<(String, String)> {
 const DEEP_ARM: &str = "m: choice {\n  \"a\" => a { z: [2] [1] [1] [1] [1] [1] [1] [1] [1] int }\n  \
                         \"b\" => b { w: int }\n}\n";
 
-/// Reads of an input for each arm of [`DEEP_ARM`], whose spec is at `spec`.
-fn deep_reads(spec: &Path) -> Vec<Case> {
-    ["a 1 2\n", "b 3\n"]
-        .iter()
-        .enumerate()
-        .map(|(number, text)| {
-            let input = spec.with_extension(format!("{number}.txt"));
-            fs::write(&input, text).unwrap();
-            Case {
-                path: spec.to_owned(),
-                display_path: format!("deep_arm/{number}"),
-                operation: Operation::Read,
-                output: OutputFormat::Json,
-                spec: spec.to_owned(),
-                input: Some(input),
-                params: None,
-                selector: None,
-                libraries: Vec::new(),
-                requested_version: None,
-                expected: Outcome::Parse,
-                known_failures: Vec::new(),
-            }
-        })
-        .collect()
-}
+/// Inputs that read each arm of [`DEEP_ARM`].
+const DEEP_ARM_INPUTS: &[&str] = &["a 1 2\n", "b 3\n"];
 
 /// Fields, locals and binders named like Rust keywords, the builder API and
 /// the program's own variables, which the program must rename, and fields

@@ -22,7 +22,7 @@ use gecode_iris_gen::program::{Cell, Value};
 use gecode_iris_gen::view::{HandleSpec, handles, view};
 use gecode_iris_gen::{Language, view_code};
 use python_reads::{HELPERS, expect_success, reads, report};
-use round_trip::corpus;
+use round_trip::{ARM_TYPES, ARM_TYPES_INPUTS, corpus};
 use std::{
     ffi::OsString,
     fmt::Write as _,
@@ -45,8 +45,6 @@ struct Module {
 /// disagree, more arrays than a typed handle has, sections that may leave a
 /// field absent, names that Python has, and long names.
 fn extra_specs() -> Vec<(&'static str, String, Vec<String>)> {
-    let arms = "m: choice {\n  \"a\" => a { y: int }\n  \"b\" => b { y: float }\n}\n\
-                k: choice {\n  \"a\" => a { z: [1] int }\n  \"b\" => b { z: int }\n}\n";
     let deep = format!("a: {}int\nb: {}int\n", "[1] ".repeat(9), "[1] ".repeat(8));
     let sections = "kind: word\nsections until eof {\n  optional s: \"S\" [2] int\n  \
                     required when kind == \"t\" t: \"T\" { v: float }\n}\n\
@@ -61,8 +59,8 @@ fn extra_specs() -> Vec<(&'static str, String, Vec<String>)> {
     vec![
         (
             "arms",
-            arms.to_owned(),
-            vec!["a 1 a 2\n".into(), "b 2.5 b 3\n".into()],
+            ARM_TYPES.to_owned(),
+            ARM_TYPES_INPUTS.iter().map(|&input| input.into()).collect(),
         ),
         ("deep", deep, vec!["1 2\n".into()]),
         (

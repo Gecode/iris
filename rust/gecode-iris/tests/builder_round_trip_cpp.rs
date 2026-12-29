@@ -206,7 +206,8 @@ fn round_trip_every_spec() {
 
 /// Specs beyond the corpus: every layout form at a few widths, the operands
 /// of the Rust backend's lint, names that a C++ program uses itself, escapes
-/// in the blanks of patterns and `!` on boolean literals.
+/// in the blanks of patterns, `!` on boolean literals and arms that give a
+/// field different types.
 fn extra_specs() -> Vec<(String, String)> {
     let mut specs = Vec::new();
     for (title, form) in layout_forms::FORMS {
@@ -236,6 +237,7 @@ fn extra_specs() -> Vec<(String, String)> {
         "negated_literals".into(),
         round_trip::NEGATED_LITERALS.into(),
     ));
+    specs.push(("arm_types".into(), round_trip::ARM_TYPES.into()));
     specs.extend(helper_specs());
     specs
 }

@@ -33,7 +33,7 @@ use gecode_iris_gen::{
     view::{HandleSpec, handles, view},
     view_code_from,
 };
-use round_trip::{corpus, outcome};
+use round_trip::{ARM_TYPES, ARM_TYPES_INPUTS, corpus, outcome};
 use std::{
     collections::BTreeMap,
     ffi::OsString,
@@ -158,11 +158,17 @@ fn cpp_views_compile_and_read_the_same_data_as_untyped_access() {
         .collect();
     let spelling_input = (1..=SPELLINGS.len()).map(|n| format!("{n} ")).collect();
     let widths_input = format!("{}\nS7 w\n", "1 1.5 ".repeat(LONGEST_NAME));
-    for (name, spec, input) in [
-        ("view_spellings", spellings, spelling_input),
-        ("view_deep", deep_spec(), "7".to_owned()),
-        ("view_widths", widths_spec(), widths_input),
-    ] {
+    let mut extras = vec![
+        ("view_spellings".to_owned(), spellings, spelling_input),
+        ("view_deep".to_owned(), deep_spec(), "7".to_owned()),
+        ("view_widths".to_owned(), widths_spec(), widths_input),
+    ];
+    for (number, input) in ARM_TYPES_INPUTS.iter().enumerate() {
+        let name = format!("view_arm_types_{number}");
+        extras.push((name, ARM_TYPES.to_owned(), (*input).to_owned()));
+    }
+    for (name, spec, input) in extras {
+        let name = name.as_str();
         let path = project.root().join("extra").join(format!("{name}.iris"));
         fs::write(&path, &spec).unwrap();
         let checked = check_spec_with_libraries(spec.as_bytes(), name, &[])

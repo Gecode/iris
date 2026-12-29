@@ -218,8 +218,8 @@ const LAYOUT_LENGTHS: &[usize] = &[1, 16, 33, 56, 72, 96];
 /// Specs beyond the corpus: every layout form at a few widths, operands that
 /// a linter could take for mistakes, names that TypeScript or the program
 /// keeps, text that a string or template escapes, and floats that a linter
-/// takes for constants of `Math`, escapes in the blanks of patterns and `!`
-/// on boolean literals.
+/// takes for constants of `Math`, escapes in the blanks of patterns, `!`
+/// on boolean literals and arms that give a field different types.
 fn extra_specs() -> Vec<(String, String)> {
     let mut specs = Vec::new();
     for (title, form) in layout_forms::FORMS {
@@ -249,6 +249,7 @@ fn extra_specs() -> Vec<(String, String)> {
         "negated_literals".into(),
         round_trip::NEGATED_LITERALS.into(),
     ));
+    specs.push(("arm_types".into(), round_trip::ARM_TYPES.into()));
     specs.push(("text".into(), text()));
     // oxlint's `oxc/approx-constant` refuses the first two.
     let floats = "x = 3.141592653589793\ny = -2.7183\nz = 3.14\n";

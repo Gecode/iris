@@ -27,7 +27,7 @@ use gecode_iris_cli::{CheckedSpec, check_spec_with_libraries};
 use gecode_iris_conformance::compare::compare_manifest_1_0;
 use gecode_iris_gen::{Language, builder_code, view_code};
 use python_reads::{HELPERS, expect_success, reads, report};
-use round_trip::{CorpusSpec, corpus, judge, outcome, repository};
+use round_trip::{CorpusSpec, corpus, input_cases, judge, outcome, repository};
 use std::{
     ffi::OsString,
     fmt::Write as _,
@@ -164,12 +164,17 @@ fn round_trip_every_spec() {
         let checked = check_spec_with_libraries(text.as_bytes(), &module, &[])
             .unwrap_or_else(|error| panic!("extra spec {module}: {error}\n{text}"));
         project.generate(&checked, &module, !at_limit);
+        let reads = if module == "arm_types" {
+            reads(&input_cases(&path, round_trip::ARM_TYPES_INPUTS))
+        } else {
+            Vec::new()
+        };
         generated.push(Generated {
             path,
             module,
             libraries: Vec::new(),
             view: !at_limit,
-            reads: Vec::new(),
+            reads,
         });
     }
     let extra = generated.len() - compared;
@@ -217,7 +222,8 @@ const LAYOUT_LENGTHS: &[usize] = &[1, 16, 33, 56, 72, 96];
 
 /// Specs beyond the corpus: every layout form at a few widths, operands that
 /// print alike, names that Python or the program itself uses, escapes in the
-/// blanks of patterns and `!` on boolean literals.
+/// blanks of patterns, `!` on boolean literals and arms that give a field
+/// different types.
 fn extra_specs() -> Vec<(String, String)> {
     let mut specs = Vec::new();
     for (title, form) in layout_forms::FORMS {
@@ -247,6 +253,7 @@ fn extra_specs() -> Vec<(String, String)> {
         "negated_literals".into(),
         round_trip::NEGATED_LITERALS.into(),
     ));
+    specs.push(("arm_types".into(), round_trip::ARM_TYPES.into()));
     specs
 }
 
