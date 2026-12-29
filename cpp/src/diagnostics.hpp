@@ -22,9 +22,18 @@ struct Text {
   std::string_view bytes;
 };
 
+/// An offset in a text, with the number of line feeds before it
+struct CountedLines {
+  std::size_t offset = 0;
+  std::size_t line_feeds = 0;
+};
+
 /// Return the span of `range` in `text`, with the line and byte column of
 /// its start
 Span span_in(const Text &text, Bytes range);
+/// Return the same span, counting the line over the bytes between its start
+/// and `last`, an earlier offset in `text`, which becomes its start
+Span span_in(const Text &text, Bytes range, CountedLines &last);
 
 /// Return `site` as `file:line:column`
 std::string call_site_text(const std::source_location &site);

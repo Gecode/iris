@@ -204,6 +204,10 @@ private:
 
   /// Return the path being read
   [[nodiscard]] Path current_path() const;
+  /// Return the span of `bytes` in the input
+  [[nodiscard]] Span input_span(Bytes bytes) const {
+    return span_in(input_, bytes, counted_);
+  }
   /// Return the error `code` of the reader spec at `range` on the input
   /// `bytes`
   [[nodiscard]] Error input_error(ErrorCode code, std::string_view message,
@@ -685,6 +689,9 @@ private:
   /// after which it skips its checks
   std::optional<std::size_t> instance_{};
   std::optional<Error> rejection_{};
+  /// The last input offset whose line an error names, from which the next
+  /// one is counted: the errors of rejected instances come in input order
+  mutable CountedLines counted_{};
 };
 
 } // namespace iris::detail

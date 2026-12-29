@@ -13,6 +13,7 @@
 #include <ctime>
 #include <exception>
 #include <iostream>
+#include <optional>
 #include <source_location>
 #include <string>
 #include <string_view>
@@ -152,6 +153,43 @@ void prepares_in_linear_time() {
   }
 }
 
+/// The rejections of a catalog are located in one pass over its input
+void locates_rejections_in_linear_time() {
+  const iris::Spec spec = iris::Spec::parse(
+      "instances { a: int, b: int, check a < b \"order\" }", "order.iris");
+  const auto catalog_time = [&](const std::string &input, int count) {
+    const auto start = std::chrono::steady_clock::now();
+    for (int run = 0; run < count; run++)
+      static_cast<void>(spec.catalog_text(input, "input"));
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::steady_clock::now() - start);
+  };
+  // Long padding makes counting lines the larger part of a pass
+  const std::string line = std::string(400, ' ') + "2\n1\n";
+  const std::string small = repeat(250, line, "");
+  const std::string large = repeat(4000, line, "");
+  const iris::Catalog catalog = spec.catalog_text(large, "input");
+  for (std::size_t i = 0; i < catalog.size(); i++)
+    if (const std::optional<iris::Error> &error = catalog[i].rejection();
+        !error || !error->input_span() ||
+        (error->input_span()->line != (2 * i) + 1)) {
+      check(false, "the line of each rejection");
+      break;
+    }
+  // A count from the start for each rejection takes 16 times as long
+  bool linear = false;
+  auto small_time = std::chrono::nanoseconds::max();
+  auto large_time = std::chrono::nanoseconds::max();
+  for (int attempt = 0; !linear && (attempt < 15); attempt++) {
+    small_time = std::min(small_time, catalog_time(small, 16));
+    large_time = std::min(large_time, catalog_time(large, 1));
+    linear = large_time <= small_time * 2;
+  }
+  std::cout << "rejections: 16 of N=250 " << small_time.count() / 1000
+            << " us; N=4000 " << large_time.count() / 1000 << " us\n";
+  check(linear, "locating rejections");
+}
+
 /// The least caller's maximum of work with which `spec` reads `input`
 std::uint64_t least_work(const iris::Spec &spec, std::string_view input) {
   const auto reads = [&](std::uint64_t limit) {
@@ -175,6 +213,7 @@ std::uint64_t least_work(const iris::Spec &spec, std::string_view input) {
   }
   return high;
 }
+
 
 /// The forms whose headers or branches a read once tested one by one
 constexpr std::array read_forms{
@@ -555,6 +594,7 @@ m: matrix[n, n] int layout a.w
 int main() {
   try {
     prepares_in_linear_time();
+    locates_rejections_in_linear_time();
     finds_headers_and_branches_in_linear_work();
     charges_the_bytes_that_a_choice_compares();
     reports_the_first_overlapping_label();

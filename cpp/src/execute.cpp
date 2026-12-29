@@ -150,10 +150,9 @@ std::optional<InstanceKey> Executor::instance(const PlanInstances &instances,
 void Executor::exhaust() {
   instance_.reset();
   if (const std::optional<Bytes> extra = cursor_.next_token())
-    throw make_error(ErrorCode::TrailingInput,
-                     "input remains after the reader spec ends",
-                     {.input_span = span_in(input_, *extra), .path = Path{}},
-                     spec_, &input_);
+    throw make_error(
+        ErrorCode::TrailingInput, "input remains after the reader spec ends",
+        {.input_span = input_span(*extra), .path = Path{}}, spec_, &input_);
   cursor_.validate_rest();
 }
 
@@ -177,7 +176,7 @@ Error Executor::input_error(ErrorCode code, std::string_view message,
                             Bytes range, Bytes bytes) const {
   return make_error(code, message,
                     {.spec_span = span_in(spec_, range),
-                     .input_span = span_in(input_, bytes),
+                     .input_span = input_span(bytes),
                      .path = current_path()},
                     spec_, &input_);
 }

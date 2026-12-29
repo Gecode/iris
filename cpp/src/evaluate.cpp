@@ -1047,7 +1047,7 @@ Witness Executor::witness_of(Cell cell) const {
   Witness witness{.path = value_path(cell), .input_span = std::nullopt};
   if (cell.matrix_row() != nullptr) {
     if (const std::optional<std::size_t> at = start(cell))
-      witness.input_span = span_in(input_, {.start = *at, .end = *at});
+      witness.input_span = input_span({.start = *at, .end = *at});
     return witness;
   }
   // A missing member has a path and no input
@@ -1060,7 +1060,7 @@ Witness Executor::witness_of(Cell cell) const {
       continue;
     }
     if (origin.kind != OriginKind::None)
-      witness.input_span = span_in(input_, origin.bytes);
+      witness.input_span = input_span(origin.bytes);
     break;
   }
   return witness;
@@ -1087,7 +1087,7 @@ Error Executor::check_failed(const PlanStmt &statement,
       details.context.push_back(witness_of(cell));
   } else {
     const std::size_t start = records_.back().start();
-    details.input_span = span_in(input_, {start, start});
+    details.input_span = input_span({start, start});
     details.path = current_path();
   }
   return make_error(ErrorCode::CheckFailed, statement.message,

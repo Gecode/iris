@@ -8,9 +8,20 @@
 namespace iris::detail {
 
 Span span_in(const Text &text, Bytes range) {
+  CountedLines none;
+  return span_in(text, range, none);
+}
+
+Span span_in(const Text &text, Bytes range, CountedLines &last) {
   const std::string_view before = text.bytes.substr(0, range.start);
   const std::size_t line_start = before.rfind('\n');
-  const auto lines = static_cast<std::size_t>(std::ranges::count(before, '\n'));
+  const auto [first, end] = std::minmax({last.offset, range.start});
+  const auto between = static_cast<std::size_t>(
+      std::ranges::count(text.bytes.substr(first, end - first), '\n'));
+  const std::size_t lines = (range.start < last.offset)
+                                ? last.line_feeds - between
+                                : last.line_feeds + between;
+  last = {.offset = range.start, .line_feeds = lines};
   return {.origin = std::string(text.origin),
           .start = range.start,
           .end = range.end,
