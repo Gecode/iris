@@ -269,23 +269,24 @@ fn every_builder_prints_its_format() {
     assert!(differences.is_empty(), "{}", differences.join("\n"));
 }
 
-/// Builds the examples in a target directory of their own, since this test's
-/// Cargo holds the workspace's, and runs each from the repository root, as the
-/// guide says to.
+/// Builds the examples in the workspace's target directory, where Cargo has
+/// already built them for a run of the whole workspace, and runs each from the
+/// repository root, as the guide says to.
 #[test]
 fn every_example_prints_its_recording() {
-    let target = Path::new(env!("CARGO_TARGET_TMPDIR")).join("format-builders");
+    let target = Path::new(env!("CARGO_TARGET_TMPDIR")).parent().unwrap();
     let status = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
         .args([
             "build",
             "--locked",
             "--offline",
             "--quiet",
-            "-p",
-            "gecode-iris",
+            // With `-p` Cargo would build the dependencies again, because it
+            // unites features over the packages that a command names.
+            "--workspace",
+            "--examples",
         ])
-        .arg("--examples")
-        .env("CARGO_TARGET_DIR", &target)
+        .env("CARGO_TARGET_DIR", target)
         .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join(".."))
         .status()
         .unwrap();

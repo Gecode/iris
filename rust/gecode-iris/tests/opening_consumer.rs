@@ -1,4 +1,7 @@
 //! An independently written caller built against freshly generated accessors.
+mod client_cargo;
+
+use client_cargo::cargo;
 use gecode_iris_gen::{Language, view_code};
 use std::{fs, path::PathBuf, process::Command};
 
@@ -107,10 +110,8 @@ fn generated_views_compile_and_the_opening_client_retains_borrowed_data() {
     let dependency = serde_json::to_string(&manifest.to_string_lossy()).unwrap();
     fs::write(work.join("Cargo.toml"), format!("[workspace]\n[package]\nname = \"iris-opening-client\"\nversion = \"0.0.0\"\nedition = \"2024\"\n[dependencies]\ngecode-iris = {{ path = {dependency} }}\nserde_json = \"1.0\"\n")).unwrap();
     fs::copy(manifest.join("../Cargo.lock"), work.join("Cargo.lock")).unwrap();
-    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-    let run = Command::new(&cargo)
+    let run = cargo()
         .current_dir(&work)
-        .env("CARGO_TARGET_DIR", work.join("target"))
         .args(["run", "--offline", "--quiet"])
         .output()
         .unwrap();
@@ -119,9 +120,8 @@ fn generated_views_compile_and_the_opening_client_retains_borrowed_data() {
         "{}",
         String::from_utf8_lossy(&run.stderr)
     );
-    let lint = Command::new(cargo)
+    let lint = cargo()
         .current_dir(&work)
-        .env("CARGO_TARGET_DIR", work.join("target"))
         .args(["clippy", "--offline", "--locked", "--", "-D", "warnings"])
         .output()
         .unwrap();

@@ -5,6 +5,9 @@
 //! The client spells out the public names, types, nesting and presence it
 //! expects, so it is separate from the generator's own tests and from the
 //! round trips. Update it with each intentional change until publication.
+mod client_cargo;
+
+use client_cargo::cargo;
 use gecode_iris::Library;
 use gecode_iris_gen::{Language, view_code};
 use std::{fs, path::PathBuf, process::Command};
@@ -80,10 +83,8 @@ fn the_release_client_compiles_and_runs_against_fresh_views() {
     )
     .unwrap();
     fs::copy(manifest.join("../Cargo.lock"), work.join("Cargo.lock")).unwrap();
-    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-    let run = Command::new(&cargo)
+    let run = cargo()
         .current_dir(&work)
-        .env("CARGO_TARGET_DIR", work.join("target"))
         .args(["run", "--offline", "--quiet"])
         .output()
         .unwrap();
@@ -92,9 +93,8 @@ fn the_release_client_compiles_and_runs_against_fresh_views() {
         "{}",
         String::from_utf8_lossy(&run.stderr)
     );
-    let lint = Command::new(cargo)
+    let lint = cargo()
         .current_dir(&work)
-        .env("CARGO_TARGET_DIR", work.join("target"))
         .args(["clippy", "--offline", "--locked", "--", "-D", "warnings"])
         .output()
         .unwrap();

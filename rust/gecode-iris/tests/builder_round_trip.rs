@@ -14,12 +14,14 @@
 //! compiled and run: rustfmt takes minutes over them, and their record views
 //! nest types beyond what rustc accepts. A second binary includes a view in
 //! each way a crate can, with warnings as errors.
+mod client_cargo;
 #[path = "../../iris-gen/tests/equal_operands/mod.rs"]
 mod equal_operands;
 #[path = "../../iris-gen/tests/layout_forms/mod.rs"]
 mod layout_forms;
 mod round_trip;
 
+use client_cargo::cargo;
 use gecode_iris::Spec;
 use gecode_iris_cli::{CheckedSpec, check_spec_with_libraries};
 use gecode_iris_conformance::case::Case;
@@ -290,7 +292,7 @@ impl Project {
     fn new() -> Self {
         let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
         let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("builder-round-trip");
-        // Generated files of an earlier run must not survive; the target stays.
+        // Generated files of an earlier run must not survive.
         for directory in ["src", "out", "extra"] {
             let path = root.join(directory);
             if path.exists() {
@@ -502,10 +504,6 @@ impl Project {
 /// The `const` of a spec's reads.
 fn reads_name(module: &str) -> String {
     format!("READS_{}", module.to_uppercase())
-}
-
-fn cargo() -> Command {
-    Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
 }
 
 /// The function of one spec in the program: build it, compare its handles,

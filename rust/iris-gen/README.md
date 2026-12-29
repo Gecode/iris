@@ -63,7 +63,10 @@ The layout follows rustfmt's widths for lines, calls and chains, and a part
 too wide for its place goes into a `let` first. String literals are ASCII, with
 everything else as `\u{...}`, because rustfmt measures display columns, and
 only in ASCII is a length a width. `tests/rust_layout.rs` sweeps every layout
-form across rustfmt's widths at the depths 0, 4 and 7. Two forms are known to
+form across rustfmt's widths at the depths 0, 4 and 7. rustfmt lays out the
+body of a closure several times for each closure around it, so the sweep takes
+the blocks of a deep program apart, each at its own indentation, and checks
+depth 7 that way and depth 4 both ways. Two forms are known to
 differ from rustfmt at depth 7, a choice and a comprehension with a long binary
 body, and the sweep stops at 36 columns there; the specs at the nesting limits
 are not formatted.

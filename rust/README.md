@@ -356,6 +356,23 @@ tests check linear work at 4× input size, I/O failures, and 65,536 dimensions
 without recursion. See the [core README](iris-core/README.md) for the
 complexity regressions and separate read/evaluator doubling measurements.
 
+### The slowest tests
+
+These tests of `cargo test --workspace --locked` take the most CPU time, in
+seconds on an Apple M1 Max in December 2026. The first run builds the
+crates that a test compiles, and later runs reuse them.
+
+| Test | First run | Later runs | What takes the time |
+|---|---:|---:|---|
+| `gecode-iris-gen`, `rust_layout` | 142 | 142 | rustfmt over 12,470 programs |
+| `gecode-iris`, `build_types` | 113 | 4 | trybuild builds the dependencies |
+| `gecode-iris`, `builder_round_trip` | 53 | 21 | Clippy and rustc on one large crate |
+| `gecode-iris`, `macro_errors` | 42 | 1 | trybuild checks the dependencies |
+
+`builder_round_trip`, `opening_consumer` and `release_client` write crates
+outside the workspace. `gecode-iris/tests/client_cargo` gives those crates one
+target directory, so only the first builds the dependencies.
+
 ## Release binaries
 
 The [release workflow](../.github/workflows/rust-v-release.yml) builds `iris`
