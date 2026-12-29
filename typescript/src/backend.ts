@@ -224,13 +224,6 @@ function statement(envelope: unknown): number | null {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
-/** A failure that is neither the language's nor a stop: an unsupported operation, or a bug. */
-function hostFailure(category: string, message: string): Error {
-  return category === "unsupported"
-    ? new DOMException(message, "NotSupportedError")
-    : new Error(message);
-}
-
 const STOP_REASONS: ReadonlySet<string> = new Set<StopReason>([
   "work",
   "cancelled",
@@ -272,7 +265,8 @@ function failureOf(parsed: unknown, envelope: string): Error {
     case "language":
       return IrisError.fromDocument(field("document"), field("diagnostic"), statement(parsed));
     case "host":
-      return hostFailure(field("category"), field("message"));
+      // Neither the language's nor a stop: a bug in this package.
+      return new Error(field("message"));
     case "stop": {
       const reason = field("reason");
       if (!isStopReason(reason)) {

@@ -34,7 +34,9 @@ pub use tree::{
     PreorderWithTokens, SyntaxElement, SyntaxNode, SyntaxText, SyntaxToken, SyntaxTree,
 };
 
+/// A version of the Iris language. Later releases can add versions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum LanguageVersion {
     V1_0,
 }

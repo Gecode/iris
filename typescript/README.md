@@ -413,9 +413,7 @@ schema; a name step on an array, an index on a record or scalar, or a step
 that is neither a name nor an integer throws `TypeError`. Each message names
 the path so far, such as `jobs[2]: index out of bounds`. A string with a lone
 surrogate, or a parameter that is not a string, throws `TypeError` instead of
-being changed to U+FFFD. Using a disposed spec throws `TypeError`. A host
-failure throws a `DOMException` named `NotSupportedError` for an operation
-that the reader does not support, and `Error` otherwise.
+being changed to U+FFFD. Using a disposed spec throws `TypeError`.
 
 A trap in the WebAssembly module, which only a bug in the package can cause,
 throws `IrisInternalError`. It is a subclass of `Error`, not of `IrisError`, and

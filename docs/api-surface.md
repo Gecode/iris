@@ -983,8 +983,6 @@ dependency, but it can hide the module.
   needs a generated view.
 - The variant enums of an `iris!` expansion are declared inside a block. A
   caller can match a variant only through `tag()`, not through its arms.
-- `LanguageVersion` is exhaustive, so a second version would be a breaking
-  addition.
 - `Debug` of `Data` and `RecordData` still shows storage.
 - Section 3.1's statement that `Spec` is neither `Send` nor `Sync` describes
   the 0.1 inventory. The 1.0 `Spec`, `Data`, `Instances`, `Catalog`,
@@ -1174,6 +1172,7 @@ caller and can come in a 1.x release.
 | C++ ABI | Promise none between minor versions. The soname stays `libiris.so.MAJOR.MINOR` | An ABI promise would fix every exported class layout and inline function for the whole of 1.x |
 | Rust `ReadOptions` | Mark it `#[non_exhaustive]`, with a setter for each option | The byte, deadline and other limits of [ADR 0021](adr/0021-resource-limits.md) can then follow in a minor version |
 | Rust `record::Schema` | Mark it `#[non_exhaustive]` | A later language version may add a type |
+| Rust `LanguageVersion` | Mark it `#[non_exhaustive]` | A later release may read a second version |
 | Rust `Selector`, `InstanceKey` | Keep them exhaustive | An index or a key, and an int or a string, are the whole of the Specification's selection |
 | Rust error spans | Return `std::ops::Range<usize>` instead of `rowan`'s `TextRange` | The public API should not depend on the version of a parser library |
 | Rust `Library::parse` and `Library::new` | Re-export their error as `gecode_iris::LibraryError` | A caller must be able to name it |

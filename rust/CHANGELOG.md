@@ -37,7 +37,8 @@
   - `ReadOptions` is `#[non_exhaustive]`, with the chaining setters `max_work`
     and `cancellation`. To migrate, replace `ReadOptions { max_work: Some(n),
     ..ReadOptions::default() }` with `ReadOptions::default().max_work(n)`.
-  - `record::Schema` is `#[non_exhaustive]`. To migrate, add a wildcard arm.
+  - `record::Schema` and `LanguageVersion` are `#[non_exhaustive]`. To
+    migrate, add a wildcard arm.
   - `Error::spec_span` and `Error::spec_focus` return
     `Option<std::ops::Range<usize>>` and `Error::owner` returns
     `Option<usize>`, in place of rowan's `TextRange` and `TextSize`.
