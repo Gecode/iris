@@ -90,6 +90,9 @@
   values that select its witness, here `i` and `j`, as context. A computed
   subscript adds each input value that it uses, so `check xs[n - 1] > 5`
   names `n`.
+- A failed check whose `at` path names a field of another arm than the value
+  has, as in `check y is a at y.w`, reports that absent field of the current
+  record. It could name a field of another record, or subscript its array.
 - The driver reads 1.0 `parse`, `read`, `read_all`, `catalog` and `dzn`
   requests, with `--params`, `--library` and `--selector`, and answers
   `E-CALL-VERSION` for any other language version. `catalog --format dzn` is

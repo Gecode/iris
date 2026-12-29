@@ -1,0 +1,5 @@
+# Derivation: The second record has the arm b, which has no w. A subscript needs its array, so
+#   evaluating the at path fails there, which is fatal.
+operation = "read"
+section = "spec/1.0/operations.md#failures-and-locations"
+source = "spec:spec/1.0/operations.md#failures-and-locations"

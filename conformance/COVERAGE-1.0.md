@@ -6,7 +6,7 @@ exercise it. Each section below matches one heading of
 [Values](../spec/1.0/values.md), [Reading](../spec/1.0/reading.md),
 [Operations](../spec/1.0/operations.md), [Data](../spec/1.0/data.md) and
 [Errors](../spec/1.0/errors.md). A row names one rule and some of the cases
-that test it, not every one. It has 252 rule rows in 34 sections.
+that test it, not every one. It has 255 rule rows in 34 sections.
 
 The kind of a case says where it comes from:
 
@@ -314,6 +314,8 @@ language decides.
 | Within a scalar read: bounds, locate, convert, sentinel, range, then adjust | [robustness-12](cases/1.0/carried/input/robustness-12), [cases--sentinel-bound](cases/1.0/spec-examples/cases--sentinel-bound), [cases--adjusted-sentinel](cases/1.0/spec-examples/cases--adjusted-sentinel), [robustness-4](cases/1.0/carried/types/robustness-4) | Example, Carried |
 | A missing item is a zero-width gap at the line end or logical end | [errors-2](cases/1.0/carried/input/errors-2), [errors-3](cases/1.0/carried/input/errors-3), [robustness-16](cases/1.0/carried/types/robustness-16) | Carried |
 | An explicit `at` path is resolved only on failure | [records-14](cases/1.0/carried/expressions/records-14), [operations--instance-read](cases/1.0/spec-examples/operations--instance-read) | Example, Carried |
+| An `at` path into a field of another arm than the value has names that absent field, in the same record | [check-at-refuted-arm](cases/1.0/rules/operations/check-at-refuted-arm) | New |
+| A subscript of an absent array in an `at` path is a fatal evaluation failure | [check-at-refuted-array](cases/1.0/rules/operations/check-at-refuted-array) | New |
 | A failing `all` descends into its first failing element | [check-comprehension](cases/1.0/carried/smoke/check-comprehension), [records-9](cases/1.0/carried/expressions/records-9), [record-lists-9](cases/1.0/carried/expressions/record-lists-9) | Carried |
 | No descent through `!` or `==` into a compound operand | [failure-locations-8](cases/1.0/carried/expressions/failure-locations-8), [failure-locations-10](cases/1.0/carried/expressions/failure-locations-10) | Carried |
 | A failing `any` selects the collection; `distinct` its first repeat | [failure-locations-7](cases/1.0/carried/expressions/failure-locations-7), [jobshop/duplicate-machine](../formats/jobshop/cases/duplicate-machine) | Format, Carried |
@@ -349,6 +351,7 @@ language decides.
 | An alias of a computed value has its path and the start of its record | [alias-computed](cases/1.0/rules/operations/alias-computed) | New |
 | A row of a matrix keeps its path under an alias and starts at its first cell | [alias-matrix-row](cases/1.0/rules/operations/alias-matrix-row) | New |
 | A defaulted value has a path and no span, and `at` can name it | [check-at-default](cases/1.0/rules/operations/check-at-default) | New |
+| `at` can name a field that every arm of a choice has | [check-at-choice-field](cases/1.0/rules/operations/check-at-choice-field) | New |
 | A computed value with several inputs uses its defining record | [failure-locations-11](cases/1.0/carried/expressions/failure-locations-11) | Carried |
 | Context lists enclosing binder elements, then dynamic subscript inputs | [check-comprehension](cases/1.0/carried/smoke/check-comprehension), [records-9](cases/1.0/carried/expressions/records-9), [taillard/job-shop-catalog](../formats/taillard/cases/job-shop-catalog), [cvrplib/depot-demand](../formats/cvrplib/cases/depot-demand) | Format, Carried |
 | A computed subscript contributes each input value of its calculation, in evaluation order | [context-arithmetic](cases/1.0/rules/operations/context-arithmetic), [context-nested-subscript](cases/1.0/rules/operations/context-nested-subscript) | New |

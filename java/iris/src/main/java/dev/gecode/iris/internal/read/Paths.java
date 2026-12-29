@@ -62,7 +62,8 @@ final class Paths {
 
   /** Finds {@code place} in the result of {@code root}. */
   static Found find(Executor executor, Plan.Block root, Place place) {
-    if (place.shape() instanceof Shape.MissingShape(Shape.RecordShape record, String name)) {
+    if (place.shape()
+        instanceof Shape.MissingShape(Shape.RecordShape record, String name, boolean excluded)) {
       Found arm = find(executor, root, new Place(record, place.row()));
       arm.path().add(new PathElement.Name(name));
       return arm;

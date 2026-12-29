@@ -1,0 +1,5 @@
+# Derivation: The second record has the arm b, which has no w, so y.w is absent there: a value
+#   with a path and no input span. The 7 belongs to the first record.
+operation = "read"
+section = "spec/1.0/operations.md#failures-and-locations"
+source = "spec:spec/1.0/operations.md#failures-and-locations"

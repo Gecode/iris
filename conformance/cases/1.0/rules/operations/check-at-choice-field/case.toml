@@ -1,0 +1,5 @@
+# Derivation: The arms of kind both have a field v, so kind.v is a path of a value, and the check
+#   fails at its token, [6,7).
+operation = "read"
+section = "spec/1.0/operations.md#effective-input-sources-and-context"
+source = "spec:spec/1.0/operations.md#effective-input-sources-and-context"

@@ -303,8 +303,11 @@ public sealed interface Shape extends Type {
 
     @Override
     public @Nullable List<CellLayout> layouts() {
-      List<CellLayout> first = arms.getFirst().layouts();
-      return first != null && arms.stream().allMatch(arm -> sameTable(first, arm.layouts()))
+      List<CellLayout> first = present().layouts();
+      return first != null
+              && !optional()
+              && arms.stream()
+                  .allMatch(arm -> arm instanceof MissingShape || sameTable(first, arm.layouts()))
           ? first
           : null;
     }
@@ -358,16 +361,21 @@ public sealed interface Shape extends Type {
       return -1;
     }
 
-    /** Returns the shape of the field in whichever arm the value has, which can lack it. */
+    /**
+     * Returns the shape of the field in whichever arm the value has, which can lack it. If a test
+     * leaves one arm, the value has no field where it has another: only the location of a failed
+     * check, whose condition the test is, can select it there.
+     */
     @Override
     public @Nullable Shape select(String name) {
       List<Shape> selected = new ArrayList<>(arms.size());
       boolean found = false;
       for (int k = 0; k < arms.size(); k++) {
-        RecordShape record = arms.get(only < 0 ? k : only).record();
-        Shape field = record.select(name);
+        RecordShape record = arms.get(k).record();
+        boolean excluded = only >= 0 && k != only;
+        Shape field = excluded ? null : record.select(name);
         found |= field != null;
-        selected.add(field == null ? new MissingShape(record, name) : field);
+        selected.add(field == null ? new MissingShape(record, name, excluded) : field);
       }
       return found ? new ChosenShape(index, selected) : null;
     }
@@ -386,8 +394,9 @@ public sealed interface Shape extends Type {
    *
    * @param record the record of the arm
    * @param name the field name
+   * @param excluded whether a test excludes the arm, so that no value has it where the test holds
    */
-  record MissingShape(RecordShape record, String name) implements Shape {
+  record MissingShape(RecordShape record, String name, boolean excluded) implements Shape {
     @Override
     public Schema schema() {
       throw new IllegalStateException("never typed: " + this);
@@ -405,7 +414,7 @@ public sealed interface Shape extends Type {
 
     @Override
     public boolean optional() {
-      return true;
+      return !excluded;
     }
   }
 

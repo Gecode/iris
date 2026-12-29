@@ -1,0 +1,7 @@
+xs: [2] {
+  y: choice {
+    "a" => a { w: int }
+    "b" => b {}
+  }
+  check y is a at y.w "need a"
+}

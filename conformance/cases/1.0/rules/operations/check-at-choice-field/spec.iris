@@ -1,0 +1,6 @@
+limit: int
+kind: choice {
+  line "a {v:int}" => a {}
+  line "b {v:int}" => b {}
+}
+check kind.v <= limit at kind.v "too large"
