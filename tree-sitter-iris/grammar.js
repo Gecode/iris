@@ -1,3 +1,4 @@
+const modifiers = ["optional", "many", "required"];
 const keywords =
   "after as at bigint blank by chars check choice columns comment decimal default diagonal else eof expect false float format from full if ignore in indices instances int is key keyed layout layouts let line lines lower many matrix of one optional or other otherwise param places raw required rest rows sections separators skip stop strict subtract then true type until upper when where word wrapped".split(
     " ",
@@ -18,7 +19,7 @@ const binary = ($, operand, operators, precedence) =>
   );
 module.exports = grammar({
   name: "iris",
-  inline: ($) => [$._name],
+  inline: ($) => [$._name, $._arm_name],
   // src/scanner.c reads breaks and counts the open brackets, inside which a
   // break is a blank.
   externals: ($) => ["(", ")", "[", "]", $._bracket_break, $._newline, $._in_string],
@@ -26,6 +27,8 @@ module.exports = grammar({
   word: ($) => $.identifier,
   reserved: {
     global: ($) => [],
+    // The words of the other readers name none where only a scalar fits.
+    reader: ($) => ["if", "line", "raw", "chars", "keyed", "matrix", "choice"],
     range_end: ($) => ["subtract", "layout", "strict", "wrapped", "default", "then", "else"],
   },
   conflicts: ($) => [[$.section_arm, $.arm_modifier]],
@@ -96,14 +99,13 @@ module.exports = grammar({
     section_arm: ($) =>
       choice(
         seq(
-          optional($.arm_modifier),
-          field("name", $._name),
+          choice(field("name", $._arm_name), seq($.arm_modifier, field("name", $._name))),
           ":",
           $.labels,
           choice(seq($._scalar, optional(seq("default", $._atom))), $.block),
         ),
         seq(
-          field("name", $._name),
+          field("name", $._arm_name),
           ":",
           $.labels,
           "keyed",
@@ -114,8 +116,13 @@ module.exports = grammar({
           choice(seq($._scalar, optional(seq("default", $._atom))), $.block),
         ),
         seq(
-          optional(choice("optional", seq("required", "when", $._expression))),
-          field("name", $._name),
+          choice(
+            field("name", $._arm_name),
+            seq(
+              choice("optional", seq("required", "when", $._expression)),
+              field("name", $._name),
+            ),
+          ),
           ":",
           "after",
           $.labels,
@@ -201,7 +208,7 @@ module.exports = grammar({
         $.decimal_reader,
         $.vocabulary_reader,
         $.layouts_reader,
-        $.identifier,
+        reserved("reader", $.identifier),
       ),
     integer_reader: ($) =>
       seq(choice("int", $.numeric_range), optional(seq("subtract", field("adjustment", $._atom)))),
@@ -285,6 +292,14 @@ module.exports = grammar({
       ),
     // Names remain syntactic even when resolution will reject a reserved word.
     _name: ($) => choice($.identifier, ...keywords.map((word) => alias(word, $.identifier))),
+    // A modifier word before an arm is always the modifier.
+    _arm_name: ($) =>
+      choice(
+        $.identifier,
+        ...keywords
+          .filter((word) => !modifiers.includes(word))
+          .map((word) => alias(word, $.identifier)),
+      ),
     identifier: (_) => /[a-zA-Z_][a-zA-Z0-9_]*/,
     integer: (_) => /[0-9]+/,
     big_integer: (_) => token(prec(1, /[0-9]+n/)),
