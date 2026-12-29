@@ -1163,7 +1163,7 @@ Seq<std::size_t> Preparer::columns_at(std::size_t node,
         below.push_back(children[step.field]);
         break;
       case PathStepKind::Member:
-        for (const auto [arm, field] : *step.arms)
+        for (const auto &[arm, field] : *step.arms)
           below.push_back(this->node(children[arm]).children[field]);
         break;
       }
