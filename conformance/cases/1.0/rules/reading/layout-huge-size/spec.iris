@@ -1,0 +1,4 @@
+type Packing = layouts { "LOWER_ROW" => lower by rows }
+n: 0..
+packing: Packing
+d: matrix[n, n] int layout packing

@@ -265,6 +265,9 @@
 
 ### Library
 
+- A packed matrix takes time for the cells that its layout keeps, whatever size
+  its header declares. The empty first row of a strict lower triangle of 2^53
+  columns kept a read busy without end.
 - Preparation takes time near linear in the arms, branches, labels, names,
   named tests and comment prefixes of a reader spec: 4,000 arms with a
   `required when` condition took over six seconds and take 60 ms. A chain of

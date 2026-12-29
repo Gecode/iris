@@ -1,0 +1,6 @@
+# Derivation: The matrix has 4000000000 rows, and the strict lower triangle by rows starts with
+#   the cell (1, 0), so the word x on the second line, where an integer is expected, is the
+#   error. The size alone costs nothing, whatever cells the triangle leaves out.
+operation = "read"
+section = "spec/1.0/reading.md#keyed-rows-and-matrices"
+source = "spec:spec/1.0/reading.md#keyed-rows-and-matrices"

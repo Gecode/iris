@@ -95,19 +95,21 @@ impl<'a> Execution<'a> {
         element: &'a Reader,
         cells: usize,
     ) -> Result<(), Failure> {
-        let kept = move |(i, j): (usize, usize)| match triangle {
-            _ if i == j => diagonal,
-            Triangle::Lower => i > j,
-            Triangle::Upper => i < j,
-        };
+        // Only the kept cells are enumerated, so a matrix of any size costs no
+        // more than the cells that the input holds.
+        let before = (triangle == Triangle::Lower) == (traversal == Traversal::Rows);
         let pairs = move || {
-            (0..n)
-                .flat_map(move |outer| (0..n).map(move |inner| (outer, inner)))
-                .map(move |(outer, inner)| match traversal {
+            (0..n).flat_map(move |outer| {
+                let kept = if before {
+                    0..outer + usize::from(diagonal)
+                } else {
+                    outer + usize::from(!diagonal)..n
+                };
+                kept.map(move |inner| match traversal {
                     Traversal::Rows => (outer, inner),
                     Traversal::Columns => (inner, outer),
                 })
-                .filter(move |pair| kept(*pair))
+            })
         };
         let start = self.columns[cells].len();
         for (i, j) in pairs() {
