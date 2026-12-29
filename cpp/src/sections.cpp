@@ -44,6 +44,8 @@ struct Executor::Reading {
   /// The index in the bindings of the value of each arm with a field
   Seq<std::size_t> bindings;
   Seq<Progress> progress;
+  /// The terminator line, once it is found
+  std::optional<Bytes> terminator;
 };
 
 /// A header line matched to an arm
@@ -56,47 +58,58 @@ struct Executor::Header {
 
 void Executor::sections(const PlanStmt &statement) {
   const PlanSections &sections = *statement.sections;
-  Reading reading{.sections = sections, .bindings = {}, .progress = {}};
-  for (const PlanArm &arm : sections.arms) {
+  Reading reading{.sections = sections,
+                  .bindings = {},
+                  .progress = {},
+                  .terminator = std::nullopt};
+  bind_arms(reading);
+  const std::size_t entry = cursor_.offset();
+  while (const std::optional<Header> header = next_header(reading))
+    arm(reading, *header);
+  const std::size_t at = cursor_.offset();
+  close(reading, reading.terminator.value_or(Bytes{.start = at, .end = at}),
+        entry);
+  if (sections.terminator)
+    pattern(*sections.terminator);
+}
+
+void Executor::bind_arms(Reading &reading) {
+  for (const PlanArm &arm : reading.sections.arms) {
     reading.progress.emplace_back();
     reading.bindings.push_back(bindings_.size());
     // A value is bound before any arm that uses it is read
     if (!arm.name.empty())
       bindings_.emplace_back();
   }
-  const std::size_t entry = cursor_.offset();
-  std::optional<Bytes> terminator;
+}
+
+std::optional<Executor::Header> Executor::next_header(Reading &reading) {
+  const PlanSections &sections = reading.sections;
   while (true) {
     work_.charge();
     finish_line(sections.keyword);
     cursor_.settle();
     if (cursor_.at_end()) {
       if (!sections.terminator)
-        break;
+        return std::nullopt;
       throw cursor_error(ErrorCode::StructureTerminator,
                          "the input ends before the sections' terminator",
                          sections.until);
     }
     const Bytes line = cursor_.trimmed_line();
     if (sections.terminator && commits(sections, line)) {
-      terminator = line;
-      break;
+      reading.terminator = line;
+      return std::nullopt;
     }
-    if (const std::optional<Header> found = header(sections, line)) {
-      arm(reading, *found);
-    } else if (sections.skip_other) {
-      cursor_.skip_line();
-    } else {
+    if (const std::optional<Header> found = header(sections, line))
+      return found;
+    if (!sections.skip_other)
       throw input_error(ErrorCode::StructureUnknown,
                         "the line matches no section label", sections.keyword,
                         {.start = line.start,
                          .end = cursor_.token_end(line.start, line.end)});
-    }
+    cursor_.skip_line();
   }
-  const std::size_t at = cursor_.offset();
-  close(reading, terminator.value_or(Bytes{.start = at, .end = at}), entry);
-  if (sections.terminator)
-    pattern(*sections.terminator);
 }
 
 bool Executor::commits(const PlanSections &sections, Bytes line) const {
@@ -182,10 +195,22 @@ void Executor::admit(Reading &reading, const Header &header) {
 
 /// Read the header line `header` and the payload of its arm
 void Executor::arm(Reading &reading, const Header &header) {
+  enter_arm(reading, header);
+  read_payload(reading, header.arm);
+  const PlanArm &arm = reading.sections.arms[header.arm];
+  if (!arm.after)
+    end_line(header.label->range);
+  if (!arm.name.empty())
+    path_.pop_back();
+  Progress &done = reading.progress[header.arm];
+  done.count++;
+  done.settled = true;
+}
+
+void Executor::enter_arm(Reading &reading, const Header &header) {
   admit(reading, header);
   const PlanArm &arm = reading.sections.arms[header.arm];
-  const bool named = !arm.name.empty();
-  if (named)
+  if (!arm.name.empty())
     path_.emplace_back(std::string_view(arm.name));
   if (arm.after) {
     cursor_.skip_line();
@@ -193,13 +218,16 @@ void Executor::arm(Reading &reading, const Header &header) {
     static_cast<void>(cursor_.enter_line());
     cursor_.consume(header.bytes.end);
   }
-  const std::size_t count = reading.progress[header.arm].count;
+}
+
+void Executor::read_payload(Reading &reading, std::size_t index) {
+  const PlanArm &arm = reading.sections.arms[index];
   if (arm.occurrence == Occurrence::Keyed) {
-    keyed(reading, header.arm);
-  } else if (!named) {
+    keyed(reading, index);
+  } else if (arm.name.empty()) {
     static_cast<void>(reader(*arm.reader));
   } else if (arm.occurrence == Occurrence::Many) {
-    path_.emplace_back(count);
+    path_.emplace_back(reading.progress[index].count);
     static_cast<void>(reader(*arm.reader));
     path_.pop_back();
   } else {
@@ -207,16 +235,13 @@ void Executor::arm(Reading &reading, const Header &header) {
     // An optional arm binds its value when the sections close
     if ((arm.occurrence == Occurrence::Required) ||
         (arm.occurrence == Occurrence::Default))
-      bindings_[reading.bindings[header.arm]] =
-          resolve({.column = arm.column, .row = row});
+      bind_arm(reading, index, row);
   }
-  if (!arm.after)
-    end_line(header.label->range);
-  if (named)
-    path_.pop_back();
-  Progress &done = reading.progress[header.arm];
-  done.count++;
-  done.settled = true;
+}
+
+void Executor::bind_arm(Reading &reading, std::size_t index, std::size_t row) {
+  bindings_[reading.bindings[index]] =
+      resolve({.column = reading.sections.arms[index].column, .row = row});
 }
 
 Error Executor::arm_error(const PlanArm &arm, ErrorCode code,
@@ -240,8 +265,7 @@ void Executor::settle(Reading &reading, std::size_t index) {
     path_.emplace_back(std::string_view(arm.name));
     push_default(arm.column, *arm.reader, fallback);
     path_.pop_back();
-    bindings_[reading.bindings[index]] =
-        resolve({.column = arm.column, .row = columns_.size(arm.column) - 1});
+    bind_arm(reading, index, columns_.size(arm.column) - 1);
   } else if (fallback.integer) {
     static_cast<void>(default_integer(*arm.reader, fallback));
   } else if (fallback.floating) {
@@ -430,8 +454,8 @@ void Executor::finish_arm(Reading &reading, std::size_t index,
     for (std::size_t slot = 0; slot < keys.size; slot++) {
       work_.charge();
       if (const auto row = keys.rows.find(slot); row != keys.rows.end()) {
-        copy(resolve({.column = arm.reader->column, .row = row->second}),
-             element, CopyMode::Move, arm.keyed);
+        copy_cell({.column = arm.reader->column, .row = row->second}, element,
+                  CopyMode::Move, arm.keyed);
       } else if (fallback) {
         Column &values = columns_.columns[element];
         if (fallback->integer)
@@ -451,8 +475,7 @@ void Executor::finish_arm(Reading &reading, std::size_t index,
     break;
   }
   }
-  bindings_[reading.bindings[index]] =
-      resolve({.column = field, .row = columns_.size(field) - 1});
+  bind_arm(reading, index, columns_.size(field) - 1);
 }
 
 } // namespace iris::detail

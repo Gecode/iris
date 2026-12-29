@@ -144,12 +144,11 @@ std::string nested(std::size_t depth) {
 }
 
 void limits_nesting() {
-  // Each repetition nests its element and its count
-  const std::string shallow = nested(iris::detail::max_nesting / 4);
+  const std::string shallow = nested(iris::detail::max_nesting);
   const iris::detail::Text deep_enough{.origin = "spec.iris", .bytes = shallow};
   check(iris::detail::parse_spec(deep_enough).body.size() == 1,
-        "nesting below the limit");
-  const std::string deep = nested(iris::detail::max_nesting);
+        "nesting at the limit");
+  const std::string deep = nested(iris::detail::max_nesting + 1);
   const iris::detail::Text too_deep{.origin = "spec.iris", .bytes = deep};
   bool stopped = false;
   try {

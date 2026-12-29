@@ -3,15 +3,6 @@
 
 #include <iris/iris.hpp>
 
-#ifdef _WIN32
-#define NOMINMAX
-#define WIN32_LEAN_AND_MEAN
-#include <process.h>
-#include <windows.h>
-#elif __has_include(<pthread.h>)
-#include <pthread.h>
-#endif
-
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -1657,71 +1648,6 @@ std::string repeated(std::string_view text, std::size_t count) {
   return out;
 }
 
-/// A form of nesting: the spec of a depth, an input it reads, and the depth
-/// that preparation accepts at least
-struct Nesting {
-  std::string_view name;
-  std::string (*spec)(std::size_t depth);
-  std::string_view input;
-  std::size_t accepted;
-};
-
-/// The forms of nesting, each of which recurses in the parser, preparation
-/// and reading
-constexpr std::array<Nesting, 11> nestings{{
-    {"parentheses",
-     [](std::size_t d) {
-       return "x = " + repeated("(", d) + "1" + repeated(")", d) + '\n';
-     },
-     "", 127},
-    {"negations",
-     [](std::size_t d) { return "x = " + repeated("!", d) + "true\n"; }, "",
-     250},
-    {"minus signs",
-     [](std::size_t d) { return "x = " + repeated("- ", d) + "1\n"; }, "", 250},
-    {"a chain of sums",
-     [](std::size_t d) { return "x = 1" + repeated(" + 1", d) + '\n'; }, "",
-     250},
-    {"a chain of disjunctions",
-     [](std::size_t d) { return "x = true" + repeated(" || true", d) + '\n'; },
-     "", 250},
-    {"right-nested sums",
-     [](std::size_t d) {
-       return "x = " + repeated("1 + (", d) + "1" + repeated(")", d) + '\n';
-     },
-     "", 127},
-    {"repetitions",
-     [](std::size_t d) { return "x: " + repeated("[1] ", d) + "int\n"; }, "5",
-     250},
-    {"conditionals",
-     [](std::size_t d) {
-       return "x: " + repeated("if true then ", d) + "int" +
-              repeated(" else int", d) + '\n';
-     },
-     "5", 250},
-    {"blocks",
-     [](std::size_t d) {
-       return "x: " + repeated("{ y: ", d) + "int" + repeated(" }", d) + '\n';
-     },
-     "5", 255},
-    {"named readers",
-     [](std::size_t d) {
-       std::string spec = "type T0 = int\n";
-       for (std::size_t k = 1; k <= d; k++)
-         spec += "type T" + std::to_string(k) + " = [1] T" +
-                 std::to_string(k - 1) + '\n';
-       return spec + "x: T" + std::to_string(d) + '\n';
-     },
-     "5", 127},
-    {"blocks around a check",
-     [](std::size_t d) {
-       return "x: " + repeated("{ y: ", d / 2) + "{ v: int\ncheck " +
-              repeated("(", d / 2) + "v > 0" + repeated(")", d / 2) +
-              " \"p\" }" + repeated(" }", d / 2) + '\n';
-     },
-     "5", 165},
-}};
-
 /// Whether preparing `spec` stops for its nesting rather than succeeding
 bool stops(const std::string &spec) {
   try {
@@ -1732,128 +1658,19 @@ bool stops(const std::string &spec) {
   return false;
 }
 
-/// The greatest depth of `nesting` that preparation accepts
-std::size_t deepest_depth(const Nesting &nesting) {
-  std::size_t low = 1;
-  std::size_t high = 2000;
-  while (low + 1 < high) {
-    const std::size_t middle = low + ((high - low) / 2);
-    (stops(nesting.spec(middle)) ? high : low) = middle;
-  }
-  return low;
-}
-
-/// The deepest reader specs that preparation accepts, with their inputs
-struct Deepest {
-  std::vector<std::string> specs;
-  std::vector<std::string_view> inputs;
-  std::vector<std::string_view> names;
-  /// The names of the forms that failed on the thread
-  std::vector<std::string_view> failed;
-};
-
-/// Prepare and read each of `deepest`, and destroy the results
-void read_deepest(Deepest &deepest) {
-  for (std::size_t k = 0; k < deepest.specs.size(); k++) {
-    try {
-      const iris::Spec spec = iris::Spec::parse(deepest.specs[k]);
-      if (spec.read_text(deepest.inputs[k]).canonical_json().empty())
-        deepest.failed.push_back(deepest.names[k]);
-    } catch (...) {
-      deepest.failed.push_back(deepest.names[k]);
-    }
-  }
-}
-
-#if defined(__has_feature)
-#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
-#define IRIS_TEST_SANITIZED
-#endif
-#endif
-#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
-#define IRIS_TEST_SANITIZED
-#endif
-
-#if defined(NDEBUG) && !defined(IRIS_TEST_SANITIZED) &&                        \
-    (defined(_WIN32) || __has_include(<pthread.h>))
-#define IRIS_TEST_SMALL_STACK
-#endif
-
-#if defined(IRIS_TEST_SMALL_STACK) && defined(_WIN32)
-/// Whether `deepest` reads on a thread with the 1 MiB stack that Windows
-/// gives every thread, the main thread included
-bool reads_on_a_small_stack(Deepest &deepest) {
-  const std::uintptr_t thread = _beginthreadex(
-      nullptr, 1024 * 1024,
-      [](void *argument) -> unsigned {
-        read_deepest(*static_cast<Deepest *>(argument));
-        return 0;
-      },
-      &deepest, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
-  if (thread == 0)
-    return false;
-  const auto handle = reinterpret_cast<HANDLE>(thread);
-  const bool finished = WaitForSingleObject(handle, INFINITE) == WAIT_OBJECT_0;
-  CloseHandle(handle);
-  return finished;
-}
-#elif defined(IRIS_TEST_SMALL_STACK)
-/// Whether `deepest` reads on a thread with the 512 KiB stack of a
-/// secondary thread on macOS
-bool reads_on_a_small_stack(Deepest &deepest) {
-  pthread_attr_t attributes;
-  pthread_attr_init(&attributes);
-  pthread_attr_setstacksize(&attributes, std::size_t{512} * 1024);
-  pthread_t thread;
-  const bool started = pthread_create(
-                           &thread, &attributes,
-                           [](void *argument) -> void * {
-                             read_deepest(*static_cast<Deepest *>(argument));
-                             return nullptr;
-                           },
-                           &deepest) == 0;
-  pthread_attr_destroy(&attributes);
-  return started && (pthread_join(thread, nullptr) == 0);
-}
-#endif
-
+// nesting_test.cpp has every form of nesting at the maximum
 void stops_deep_nesting() {
-  Deepest deepest;
-  for (const Nesting &nesting : nestings) {
-    // Far beyond the limit, the reader spec stops, and does not crash
-    check(stops(nesting.spec(20000)), nesting.name);
-    // Blocks and expressions nest about 256 deep, a level for each block,
-    // operator or prefix and two for a pair of parentheses or a named reader
-    const std::size_t depth = deepest_depth(nesting);
-    check(depth >= nesting.accepted, nesting.name);
-    deepest.specs.push_back(nesting.spec(depth));
-    deepest.inputs.push_back(nesting.input);
-    deepest.names.push_back(nesting.name);
-  }
-  // Named tests that each use the one before nest no expression, however many
-  std::string chain = "k: int\nlet b0 = k == 1\n";
-  for (std::size_t i = 1; i <= 20000; i++)
-    chain += "let b" + std::to_string(i) + " = b" + std::to_string(i - 1) +
-             " && b0\n";
-  deepest.specs.push_back(chain + "sections until eof {\n"
-                                  "  required when b20000 a: \"a\" int\n}\n");
-  deepest.inputs.emplace_back("2\n");
-  deepest.names.emplace_back("a chain of named tests");
-  // The deepest specs are prepared and read; an optimized build without
-  // sanitizers, whose frames are smaller, reads them on a small stack
-#ifdef IRIS_TEST_SMALL_STACK
-  check(reads_on_a_small_stack(deepest), "a thread with a small stack");
-#else
-  read_deepest(deepest);
-#endif
-  for (const std::string_view name : deepest.failed)
-    check(false, name);
+  check(!stops("x = 1" + repeated(" + 1", 256) + '\n'), "a sum at the maximum");
   check(stops("x = 1" + repeated(" + 1", 200000) + '\n'),
         "a flat sum of 200,000 terms");
-  check(stops("x: " + repeated("{ y: ", 200) + "{ line \"{v:0.." +
-              repeated("(", 100) + "9" + repeated(")", 100) + "}\" }" +
-              repeated(" }", 200) + '\n'),
-        "a capture inside nested blocks");
+  // The levels around a pattern count in its captures
+  const auto captured = [](std::size_t blocks) {
+    return "x: " + repeated("{ y: ", blocks) + "{ line \"{v:0.." +
+           repeated("(", 100) + "9" + repeated(")", 100) + "}\" }" +
+           repeated(" }", blocks) + '\n';
+  };
+  check(!stops(captured(150)), "a capture inside nested blocks");
+  check(stops(captured(200)), "a capture inside more nested blocks");
 }
 
 /// Whether `call` throws std::system_error

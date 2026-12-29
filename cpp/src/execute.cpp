@@ -215,55 +215,18 @@ void Executor::statement(const PlanStmt &statement) {
   // No witness is pending between statements
   subscripts_.clear();
   switch (statement.kind) {
-  case PlanStmtKind::Read: {
-    if (statement.name.empty()) {
-      static_cast<void>(reader(*statement.reader));
-      break;
-    }
-    path_.emplace_back(std::string_view(statement.name));
-    const std::size_t row = reader(*statement.reader);
-    path_.pop_back();
-    bindings_.push_back(
-        resolve({.column = statement.reader->column, .row = row}));
+  case PlanStmtKind::Read:
+    read(statement);
     break;
-  }
-  case PlanStmtKind::Compute: {
-    path_.emplace_back(std::string_view(statement.name));
-    const Evaluated value = evaluate(*statement.expr);
-    copy(value, statement.column, CopyMode::Alias, statement.expr->range);
-    path_.pop_back();
-    bindings_.push_back(resolve({.column = statement.column,
-                                 .row = columns_.size(statement.column) - 1}));
+  case PlanStmtKind::Compute:
+    compute(statement);
     break;
-  }
-  case PlanStmtKind::Let: {
-    path_.emplace_back(std::string_view(statement.name));
-    Evaluated value = evaluate(*statement.expr);
-    path_.pop_back();
-    // A local boolean keeps the context of its condition
-    subscripted(value, 0);
-    bindings_.push_back(value);
+  case PlanStmtKind::Let:
+    let(statement);
     break;
-  }
-  case PlanStmtKind::Check: {
-    // A rejected instance skips its later checks, but goes on reading
-    if (rejection_)
-      break;
-    Evaluated value = this->value(*statement.expr);
-    subscripted(value, 0);
-    if (value.truth)
-      break;
-    // The location is evaluated only when the check fails, and has no
-    // context
-    Error failed =
-        statement.at ? check_failed(statement, named_by(*statement.at), {}, {})
-                     : check_failed(statement, value.witness, value.context,
-                                    value.subscripts);
-    if (!instance_)
-      throw failed;
-    rejection_ = ErrorAccess::in_instance(failed, *instance_);
+  case PlanStmtKind::Check:
+    check(statement);
     break;
-  }
   case PlanStmtKind::Expect:
     expect(statement);
     break;
@@ -281,14 +244,61 @@ void Executor::statement(const PlanStmt &statement) {
   case PlanStmtKind::Sections:
     sections(statement);
     break;
-  case PlanStmtKind::Param: {
+  case PlanStmtKind::Param:
     path_.emplace_back(std::string_view(statement.name));
-    Evaluated value = parameter(statement);
+    bindings_.push_back(parameter(statement));
     path_.pop_back();
-    bindings_.push_back(std::move(value));
     break;
   }
+}
+
+void Executor::bind(Cell cell) { bindings_.push_back(resolve(cell)); }
+
+void Executor::read(const PlanStmt &statement) {
+  if (statement.name.empty()) {
+    static_cast<void>(reader(*statement.reader));
+    return;
   }
+  path_.emplace_back(std::string_view(statement.name));
+  const std::size_t row = reader(*statement.reader);
+  path_.pop_back();
+  bind({.column = statement.reader->column, .row = row});
+}
+
+void Executor::compute(const PlanStmt &statement) {
+  path_.emplace_back(std::string_view(statement.name));
+  const Evaluated value = evaluate(*statement.expr);
+  copy(value, statement.column, CopyMode::Alias, statement.expr->range);
+  path_.pop_back();
+  bind(
+      {.column = statement.column, .row = columns_.size(statement.column) - 1});
+}
+
+void Executor::let(const PlanStmt &statement) {
+  path_.emplace_back(std::string_view(statement.name));
+  Evaluated value = evaluate(*statement.expr);
+  path_.pop_back();
+  // A local boolean keeps the context of its condition
+  subscripted(value, 0);
+  bindings_.push_back(std::move(value));
+}
+
+void Executor::check(const PlanStmt &statement) {
+  // A rejected instance skips its later checks, but goes on reading
+  if (rejection_)
+    return;
+  Evaluated value = this->value(*statement.expr);
+  subscripted(value, 0);
+  if (value.truth)
+    return;
+  // The location is evaluated only when the check fails, and has no context
+  Error failed = statement.at
+                     ? check_failed(statement, named_by(*statement.at), {}, {})
+                     : check_failed(statement, value.witness, value.context,
+                                    value.subscripts);
+  if (!instance_)
+    throw failed;
+  rejection_ = ErrorAccess::in_instance(failed, *instance_);
 }
 
 /*
@@ -435,16 +445,19 @@ std::size_t Executor::reader(const PlanReader &reader) {
     end_line(reader.range);
     return row;
   }
-  case PlanReaderKind::Pattern: {
-    push_frame();
-    records_.push_back({.entry = cursor_.offset()});
-    pattern(reader);
-    const std::size_t start = close_record();
-    pop_frame();
-    return finish_record(reader.column, start);
-  }
+  case PlanReaderKind::Pattern:
+    return captured(reader);
   }
   std::unreachable();
+}
+
+std::size_t Executor::captured(const PlanReader &reader) {
+  push_frame();
+  records_.push_back({.entry = cursor_.offset()});
+  pattern(reader);
+  const std::size_t start = close_record();
+  pop_frame();
+  return finish_record(reader.column, start);
 }
 
 std::size_t Executor::block(const PlanReader &reader) {

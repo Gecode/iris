@@ -173,10 +173,11 @@ std::optional<Type> Preparer::rows_or_elements(const Type &type) const {
   return element_type(type);
 }
 
-Node<PlanExpr> Preparer::integer(const Expr &expr, Bytes range) {
+Node<PlanExpr> Preparer::integer(const Expr &expr, Bytes range,
+                                 std::string_view needs) {
   Typed typed = expression(expr);
   if (!is_integer(typed.type))
-    fail(ErrorCode::SourceType, "an integer is needed here", range);
+    fail(ErrorCode::SourceType, needs, range);
   return std::move(typed.expr);
 }
 
@@ -323,17 +324,39 @@ void Preparer::require_if_decided(const Requirement &requirement,
  * Expressions
  */
 
+// `expression`, `unary`, `binary`, `call`, `quantifier` and `path` call one
+// another once per level of an expression, so their frames hold no more
+// than the operands. Other functions, which do not recurse, do the rest.
+
 Typed Preparer::expression(const Expr &expr) {
+  // The parser counts the levels inside the expression, and `depth_` those
+  // around it with named readers expanded
+  bound_nesting(depth_, expr.height);
   size_++;
+  switch (expr.kind) {
+  case ExprKind::Path:
+    return path(expr);
+  case ExprKind::Negate:
+  case ExprKind::Not:
+  case ExprKind::TagTest:
+    return unary(expr);
+  case ExprKind::Arithmetic:
+  case ExprKind::Compare:
+  case ExprKind::Logical:
+    return binary(expr);
+  case ExprKind::Call:
+    return call(expr);
+  default:
+    return literal(expr);
+  }
+}
+
+Typed Preparer::literal(const Expr &expr) {
   auto plan = make_filled<PlanExpr>([&](PlanExpr &made) {
     made.range = expr.range;
     made.op = expr.op;
   });
   switch (expr.kind) {
-  case ExprKind::Int:
-    plan->kind = PlanExprKind::Int;
-    plan->value = expr.value;
-    return {.expr = std::move(plan)};
   case ExprKind::BigInt:
     plan->kind = PlanExprKind::BigInt;
     plan->text = expr.text;
@@ -353,46 +376,65 @@ Typed Preparer::expression(const Expr &expr) {
             .type = {.boolean = true},
             .decision = decided(
                 Decision{.kind = DecisionKind::Constant, .truth = expr.truth})};
-  case ExprKind::Path:
-    return path(expr);
-  case ExprKind::Negate:
-    return negation(expr);
-  case ExprKind::Not: {
-    plan->kind = PlanExprKind::Not;
-    Typed operand = expression(*expr.left);
-    if (!is_boolean(operand.type))
-      fail(ErrorCode::SourceType, "`!` needs a boolean", expr.left->range);
-    plan->left = std::move(operand.expr);
-    const Decision *decision = nullptr;
-    if (operand.decision != nullptr)
-      decision = decided(
-          Decision{.kind = DecisionKind::Not, .left = operand.decision});
-    return {.expr = std::move(plan),
-            .type = {.boolean = true},
-            .facts = negated(std::move(operand.facts)),
-            .decision = decision};
+  default:
+    plan->kind = PlanExprKind::Int;
+    plan->value = expr.value;
+    return {.expr = std::move(plan)};
   }
-  case ExprKind::Arithmetic:
-    return arithmetic(expr);
-  case ExprKind::Compare:
-  case ExprKind::Logical:
-    return operation(expr);
-  case ExprKind::Call:
-    return call(expr);
-  case ExprKind::TagTest:
-    return tag_test(expr);
-  }
-  std::unreachable();
+}
+
+Typed Preparer::unary(const Expr &expr) {
+  Typed operand = expression(*expr.left);
+  if (expr.kind == ExprKind::Negate)
+    return negation(expr, operand);
+  if (expr.kind == ExprKind::Not)
+    return complement(expr, operand);
+  return tag_test(expr, operand);
+}
+
+Typed Preparer::binary(const Expr &expr) {
+  Typed left = expression(*expr.left);
+  // The right operand of `a && b` is evaluated only where a holds, and of
+  // `a || b` only where it fails, so it sees the tags that establishes
+  const std::size_t kept = assumptions();
+  if (expr.kind == ExprKind::Logical)
+    assume(assumed_facts(left.facts, expr.logical == Logical::And));
+  Typed right = expression(*expr.right);
+  forget(kept);
+  if (expr.kind == ExprKind::Arithmetic)
+    return arithmetic(expr, left, right);
+  if (expr.kind == ExprKind::Compare)
+    return comparison(expr, left, right);
+  return logical(expr, left, right);
+}
+
+/// Prepare `!e` on a boolean
+Typed Preparer::complement(const Expr &expr, Typed &operand) {
+  if (!is_boolean(operand.type))
+    fail(ErrorCode::SourceType, "`!` needs a boolean", expr.left->range);
+  auto plan = make_filled<PlanExpr>([&](PlanExpr &made) {
+    made.kind = PlanExprKind::Not;
+    made.range = expr.range;
+    made.op = expr.op;
+  });
+  plan->left = std::move(operand.expr);
+  const Decision *decision = nullptr;
+  if (operand.decision != nullptr)
+    decision =
+        decided(Decision{.kind = DecisionKind::Not, .left = operand.decision});
+  return {.expr = std::move(plan),
+          .type = {.boolean = true},
+          .facts = negated(std::move(operand.facts)),
+          .decision = decision};
 }
 
 /// Prepare `-e` on an int, a bigint or a float
-Typed Preparer::negation(const Expr &expr) {
+Typed Preparer::negation(const Expr &expr, Typed &operand) const {
   auto plan = make_filled<PlanExpr>([&](PlanExpr &made) {
     made.kind = PlanExprKind::Negate;
     made.range = expr.range;
     made.op = expr.op;
   });
-  Typed operand = expression(*expr.left);
   const std::optional<Operand> type = operand_of(operand.type);
   if ((type != Operand::Int) && (type != Operand::BigInt) &&
       (type != Operand::Float))
@@ -407,15 +449,13 @@ Typed Preparer::negation(const Expr &expr) {
 
 /// Prepare an arithmetic operation on two ints or two floats, or the sum
 /// or difference of two bigints; the remainder takes ints only
-Typed Preparer::arithmetic(const Expr &expr) {
+Typed Preparer::arithmetic(const Expr &expr, Typed &left, Typed &right) const {
   auto plan = make_filled<PlanExpr>([&](PlanExpr &made) {
     made.kind = PlanExprKind::Arithmetic;
     made.range = expr.range;
     made.arithmetic = expr.arithmetic;
     made.op = expr.op;
   });
-  Typed left = expression(*expr.left);
-  Typed right = expression(*expr.right);
   const std::optional<Operand> operand = operand_of(left.type);
   const bool floating = operand == Operand::Float;
   const bool bigint = operand == Operand::BigInt;
@@ -439,58 +479,55 @@ Typed Preparer::arithmetic(const Expr &expr) {
           .type = {.floating = floating, .bigint = bigint}};
 }
 
-/// Prepare a comparison or a logical operation
-Typed Preparer::operation(const Expr &expr) {
+/// Prepare a comparison. Booleans have equality, and the other scalars an
+/// order too.
+Typed Preparer::comparison(const Expr &expr, Typed &left, Typed &right) {
+  const std::optional<Operand> operand = operand_of(left.type);
+  const bool equality = (expr.comparison == Comparison::Equal) ||
+                        (expr.comparison == Comparison::NotEqual);
+  if (!operand || (operand_of(right.type) != operand) ||
+      ((*operand == Operand::Bool) && !equality))
+    fail(ErrorCode::SourceType, "a comparison needs two scalars of one type",
+         expr.op);
   auto plan = make_filled<PlanExpr>([&](PlanExpr &made) {
+    made.kind = PlanExprKind::Compare;
     made.range = expr.range;
     made.comparison = expr.comparison;
-    made.logical = expr.logical;
+    made.operand = *operand;
     made.op = expr.op;
   });
-  Typed left = expression(*expr.left);
-  // The right operand of `a && b` is evaluated only where a holds, and of
-  // `a || b` only where it fails, so it sees the tags that establishes
-  const std::size_t kept = assumptions();
-  if (expr.kind == ExprKind::Logical)
-    assume(assumed_facts(left.facts, expr.logical == Logical::And));
-  Typed right = expression(*expr.right);
-  forget(kept);
-  Facts facts;
-  const Decision *decision = nullptr;
-  if (expr.kind == ExprKind::Compare) {
-    plan->kind = PlanExprKind::Compare;
-    // Booleans have equality, and the other scalars an order too
-    const std::optional<Operand> operand = operand_of(left.type);
-    const bool equality = (expr.comparison == Comparison::Equal) ||
-                          (expr.comparison == Comparison::NotEqual);
-    if (!operand || (operand_of(right.type) != operand) ||
-        ((*operand == Operand::Bool) && !equality))
-      fail(ErrorCode::SourceType, "a comparison needs two scalars of one type",
-           expr.op);
-    plan->operand = *operand;
-    auto [found, equality_test] = compared(expr.comparison, left, right);
-    facts = std::move(found);
-    if (equality_test)
-      decision = decided(std::move(*equality_test));
-  } else {
-    plan->kind = PlanExprKind::Logical;
-    if (!is_boolean(left.type) || !is_boolean(right.type))
-      fail(ErrorCode::SourceType, "a logical operator needs two booleans",
-           expr.op);
-    facts = (expr.logical == Logical::And)
-                ? conjunction(left.facts, right.facts)
-                : disjunction(left.facts, right.facts);
-    decision = decided(Decision{.kind = (expr.logical == Logical::And)
-                                            ? DecisionKind::And
-                                            : DecisionKind::Or,
-                                .left = left.decision,
-                                .right = right.decision});
-  }
+  auto [facts, equality_test] = compared(expr.comparison, left, right);
+  const Decision *decision =
+      equality_test ? decided(std::move(*equality_test)) : nullptr;
   plan->left = std::move(left.expr);
   plan->right = std::move(right.expr);
   return {.expr = std::move(plan),
           .type = {.boolean = true},
           .facts = std::move(facts),
+          .decision = decision};
+}
+
+Typed Preparer::logical(const Expr &expr, Typed &left, Typed &right) {
+  if (!is_boolean(left.type) || !is_boolean(right.type))
+    fail(ErrorCode::SourceType, "a logical operator needs two booleans",
+         expr.op);
+  auto plan = make_filled<PlanExpr>([&](PlanExpr &made) {
+    made.kind = PlanExprKind::Logical;
+    made.range = expr.range;
+    made.logical = expr.logical;
+    made.op = expr.op;
+  });
+  const bool both = expr.logical == Logical::And;
+  const Decision *decision =
+      decided(Decision{.kind = both ? DecisionKind::And : DecisionKind::Or,
+                       .left = left.decision,
+                       .right = right.decision});
+  plan->left = std::move(left.expr);
+  plan->right = std::move(right.expr);
+  return {.expr = std::move(plan),
+          .type = {.boolean = true},
+          .facts = both ? conjunction(left.facts, right.facts)
+                        : disjunction(left.facts, right.facts),
           .decision = decision};
 }
 
@@ -504,34 +541,37 @@ Typed Preparer::call(const Expr &expr) {
     return quantifier(expr, *expr.binder);
   Typed arg = expression(*expr.left);
   switch (expr.function) {
-  case Function::Present: {
-    auto plan = make_filled<PlanExpr>([&](PlanExpr &made) {
-      made.kind = PlanExprKind::Present;
-      made.range = expr.range;
-      made.op = expr.op;
-    });
-    plan->left = std::move(arg.expr);
-    Typed typed{.expr = std::move(plan), .type = {.boolean = true}};
-    if (arg.direct) {
-      typed.decision =
-          decided(Decision{.kind = DecisionKind::Present, .path = *arg.direct});
-      typed.facts.when_true.push_back(std::move(*arg.direct));
-    }
-    return typed;
-  }
+  case Function::Present:
+    return present(expr, arg);
   case Function::Flatten:
-    return flatten(expr, std::move(arg));
+    return flatten(expr, arg);
   case Function::Floor:
   case Function::Ceil:
   case Function::Round:
-    return rounding(expr, std::move(arg));
+    return rounding(expr, arg);
   default:
-    return aggregate(expr, std::move(arg));
+    return aggregate(expr, arg);
   }
 }
 
+Typed Preparer::present(const Expr &expr, Typed &arg) {
+  auto plan = make_filled<PlanExpr>([&](PlanExpr &made) {
+    made.kind = PlanExprKind::Present;
+    made.range = expr.range;
+    made.op = expr.op;
+  });
+  plan->left = std::move(arg.expr);
+  Typed typed{.expr = std::move(plan), .type = {.boolean = true}};
+  if (arg.direct) {
+    typed.decision =
+        decided(Decision{.kind = DecisionKind::Present, .path = *arg.direct});
+    typed.facts.when_true.push_back(std::move(*arg.direct));
+  }
+  return typed;
+}
+
 /// Prepare `floor`, `ceil` or `round` of a float, an int
-Typed Preparer::rounding(const Expr &expr, Typed arg) {
+Typed Preparer::rounding(const Expr &expr, Typed &arg) const {
   if (!is_float(arg.type))
     fail(ErrorCode::SourceType, "rounding needs a float", expr.left->range);
   auto plan = make_filled<PlanExpr>([&](PlanExpr &made) {
@@ -546,7 +586,7 @@ Typed Preparer::rounding(const Expr &expr, Typed arg) {
 
 /// Prepare `size`, `sum`, `min`, `max` or `distinct`. Each but `size` of a
 /// string takes the elements of one array level.
-Typed Preparer::aggregate(const Expr &expr, Typed arg) {
+Typed Preparer::aggregate(const Expr &expr, Typed &arg) const {
   auto plan = make_filled<PlanExpr>([&](PlanExpr &made) {
     made.kind = PlanExprKind::Aggregate;
     made.range = expr.range;
@@ -607,7 +647,7 @@ Typed Preparer::aggregate(const Expr &expr, Typed arg) {
 /// Prepare `flatten(a)`, which removes one layer from the elements of `a`:
 /// the absent ones of optional values, or the inner arrays. A matrix is
 /// its rows, so its flattening is its cells in row order.
-Typed Preparer::flatten(const Expr &expr, Typed arg) {
+Typed Preparer::flatten(const Expr &expr, Typed &arg) const {
   const std::optional<Type> element = rows_or_elements(arg.type);
   if (!element)
     fail(ErrorCode::SourceType, flatten_needs, expr.op);
@@ -640,10 +680,42 @@ Typed Preparer::flatten(const Expr &expr, Typed arg) {
 Typed Preparer::quantifier(const Expr &expr, const Name &binder) {
   bindable(binder);
   Typed source = expression(*expr.left);
-  const std::optional<Type> element = rows_or_elements(source.type);
+  bind_elements(expr, binder, source.type);
+  Node<PlanExpr> filter;
+  if (expr.filter)
+    filter = this->filter(*expr.filter);
+  Typed body = expression(*expr.right);
+  Typed typed = quantified(expr, source, body);
+  typed.expr->filter = std::move(filter);
+  pop_scope();
+  return typed;
+}
+
+/// Bind `binder` to an element of the type `source`, or to a row of a
+/// matrix, in a new scope
+void Preparer::bind_elements(const Expr &expr, const Name &binder,
+                             const Type &source) {
+  std::optional<Type> element = rows_or_elements(source);
   if (!element)
     fail(ErrorCode::SourceType, "a quantifier needs an array", expr.op);
   push_scope();
+  bind_value(binder.text, std::move(*element));
+}
+
+/// Prepare the filter `expr` of a quantifier, and assume its tag facts
+Node<PlanExpr> Preparer::filter(const Expr &expr) {
+  Typed typed = condition(expr);
+  assume(assumed_facts(typed.facts, true));
+  return std::move(typed.expr);
+}
+
+/// Return the quantifier or sum `expr` of `body` over `source`, whose
+/// scope is the innermost
+Typed Preparer::quantified(const Expr &expr, Typed &source, Typed &body) const {
+  // The function name requires the schema of the body
+  const bool summation = expr.function == Function::Sum;
+  if (!summation && !is_boolean(body.type))
+    fail(ErrorCode::SourceType, "a quantifier needs a boolean body", expr.op);
   auto plan = make_filled<PlanExpr>([&](PlanExpr &made) {
     made.kind = PlanExprKind::Quantifier;
     made.range = expr.range;
@@ -651,19 +723,6 @@ Typed Preparer::quantifier(const Expr &expr, const Name &binder) {
     made.function = expr.function;
     made.op = expr.op;
   });
-  bind_value(binder.text, *element);
-  const std::size_t bound = scopes_.back().entries.back().value;
-  if (expr.filter) {
-    Typed filter = condition(*expr.filter);
-    assume(assumed_facts(filter.facts, true));
-    plan->filter = std::move(filter.expr);
-  }
-  // The function name requires the schema of the body
-  const bool summation = expr.function == Function::Sum;
-  Typed body = expression(*expr.right);
-  if (!summation && !is_boolean(body.type))
-    fail(ErrorCode::SourceType, "a quantifier needs a boolean body", expr.op);
-  pop_scope();
   Type type{.boolean = true};
   if (summation) {
     const std::optional<Operand> operand = operand_of(body.type);
@@ -676,7 +735,8 @@ Typed Preparer::quantifier(const Expr &expr, const Name &binder) {
   }
   Facts facts;
   if ((expr.function == Function::All) && !expr.filter && source.direct)
-    facts = lifted(*source.direct, body.facts, bound);
+    facts =
+        lifted(*source.direct, body.facts, scopes_.back().entries.back().value);
   plan->left = std::move(source.expr);
   plan->right = std::move(body.expr);
   return {.expr = std::move(plan),
@@ -685,8 +745,7 @@ Typed Preparer::quantifier(const Expr &expr, const Name &binder) {
 }
 
 /// Prepare `v is tag`, which demands the variant v
-Typed Preparer::tag_test(const Expr &expr) {
-  Typed operand = expression(*expr.left);
+Typed Preparer::tag_test(const Expr &expr, Typed &operand) {
   if (!is_kind(operand.type, Kind::Variant))
     fail(ErrorCode::SourceType, "a tag test needs a variant", expr.left->range);
   const std::size_t variant = demanded(operand.type).node;
@@ -719,62 +778,88 @@ Typed Preparer::path(const Expr &expr) {
   const Entry *entry = lookup(expr.head.text, level);
   if (entry == nullptr)
     return qualified(expr);
-  if (entry->definition)
-    fail(ErrorCode::SourceType, "a reader is not a value", expr.head.range);
-  if (collecting_ > 0)
-    uses_.push_back(
-        {.level = level, .slot = entry->slot, .range = expr.head.range});
-  auto plan = make_filled<PlanExpr>([&](PlanExpr &made) {
-    made.kind = PlanExprKind::Path;
-    made.range = expr.range;
-    made.level = level;
-    made.slot = entry->slot;
-  });
-  Typed typed{.type = entry->type,
-              .direct = entry->alias.value_or(FactPath{.value = entry->value})};
-  if (entry->test && expr.steps.empty()) {
-    typed.facts = *entry->test;
-    typed.decision = entry->decision;
-  }
-  Type &type = typed.type;
-  typed.certain = entry->certain || !type.may_be_absent();
-  // The values a path selects can locate a failure
-  if (type.node != no_node)
-    keep(type.node);
+  Typed typed = start(expr, *entry, level);
   std::size_t end = expr.head.range.end;
   for (const PathStep &step : expr.steps) {
     if (step.subscript) {
-      // Both kinds of misuse select the complete bracketed subscript
-      std::optional<Type> element = rows_or_elements(type);
-      if (!element)
-        fail(ErrorCode::SourceType, "only an array can be indexed", step.range);
-      plan->steps.push_back({.kind = PathStepKind::Subscript,
-                             .subscript = integer(*step.subscript, step.range),
-                             .range = step.range,
-                             .base = {.start = expr.range.start, .end = end}});
-      type = std::move(*element);
-      typed.certain = !type.may_be_absent();
-      typed.direct.reset();
+      select_element(typed, step);
+      add_subscript(*typed.expr, step, end,
+                    integer(*step.subscript, step.range));
     } else {
-      const std::optional<std::size_t> known =
-          typed.direct ? known_tag(*typed.direct, checking_) : std::nullopt;
-      typed.certain = typed.certain && certain_field(type, step, typed.direct);
-      PlanPathStep field = field_step(type, step, known);
-      // A projection through an array names no fixed field path
-      if (std::ranges::find(type.layers, Layer::Array) != type.layers.end())
-        typed.direct.reset();
-      else if (typed.direct && (field.kind == PathStepKind::Member))
-        typed.direct->steps.push_back(
-            {.kind = FactStepKind::Member, .name = field.name});
-      else if (typed.direct)
-        typed.direct->steps.push_back(
-            {.kind = FactStepKind::Field, .field = field.field});
-      plan->steps.push_back(std::move(field));
+      select_field(typed, step);
     }
     end = step.range.end;
   }
-  typed.expr = std::move(plan);
   return typed;
+}
+
+/// Prepare the first name of the path `expr`, bound to `entry` of the
+/// scope level `level`
+Typed Preparer::start(const Expr &expr, const Entry &entry, std::size_t level) {
+  if (entry.definition)
+    fail(ErrorCode::SourceType, "a reader is not a value", expr.head.range);
+  if (collecting_ > 0)
+    uses_.push_back(
+        {.level = level, .slot = entry.slot, .range = expr.head.range});
+  Typed typed{.expr = make_filled<PlanExpr>([&](PlanExpr &made) {
+                made.kind = PlanExprKind::Path;
+                made.range = expr.range;
+                made.level = level;
+                made.slot = entry.slot;
+              }),
+              .type = entry.type,
+              .direct = entry.alias.value_or(FactPath{.value = entry.value})};
+  if (entry.test && expr.steps.empty()) {
+    typed.facts = *entry.test;
+    typed.decision = entry.decision;
+  }
+  typed.certain = entry.certain || !typed.type.may_be_absent();
+  // The values a path selects can locate a failure
+  if (typed.type.node != no_node)
+    keep(typed.type.node);
+  return typed;
+}
+
+/// Replace the type of the path `typed` by that of its elements, which the
+/// subscript `step` selects
+void Preparer::select_element(Typed &typed, const PathStep &step) const {
+  // Both kinds of misuse select the complete bracketed subscript
+  std::optional<Type> element = rows_or_elements(typed.type);
+  if (!element)
+    fail(ErrorCode::SourceType, "only an array can be indexed", step.range);
+  typed.type = std::move(*element);
+  typed.certain = !typed.type.may_be_absent();
+  typed.direct.reset();
+}
+
+/// Add the subscript `step`, prepared as `subscript`, to `path`, which
+/// ends at `end`
+void Preparer::add_subscript(PlanExpr &path, const PathStep &step,
+                             std::size_t end, Node<PlanExpr> subscript) {
+  path.steps.push_back({.kind = PathStepKind::Subscript,
+                        .subscript = std::move(subscript),
+                        .range = step.range,
+                        .base = {.start = path.range.start, .end = end}});
+}
+
+/// Add the field `step` to the path `typed`
+void Preparer::select_field(Typed &typed, const PathStep &step) {
+  const std::optional<std::size_t> known =
+      typed.direct ? known_tag(*typed.direct, checking_) : std::nullopt;
+  typed.certain =
+      typed.certain && certain_field(typed.type, step, typed.direct);
+  PlanPathStep field = field_step(typed.type, step, known);
+  // A projection through an array names no fixed field path
+  if (std::ranges::find(typed.type.layers, Layer::Array) !=
+      typed.type.layers.end())
+    typed.direct.reset();
+  else if (typed.direct && (field.kind == PathStepKind::Member))
+    typed.direct->steps.push_back(
+        {.kind = FactStepKind::Member, .name = field.name});
+  else if (typed.direct)
+    typed.direct->steps.push_back(
+        {.kind = FactStepKind::Field, .field = field.field});
+  typed.expr->steps.push_back(std::move(field));
 }
 
 /// Return whether the field `step` of a present value of `type`, which

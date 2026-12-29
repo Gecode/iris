@@ -1,16 +1,8 @@
-# The spec test reads deep reader specs on a thread with a small stack.
 find_package(Threads REQUIRED)
 add_executable(iris-spec-test spec_test.cpp)
-target_link_libraries(iris-spec-test PRIVATE iris::iris Threads::Threads)
+target_link_libraries(iris-spec-test PRIVATE iris::iris)
 set_target_properties(iris-spec-test PROPERTIES CXX_EXTENSIONS OFF)
 iris_set_warnings(iris-spec-test)
-# MSVC's unoptimized frames need more than the 1 MiB that Windows gives the
-# main thread to read the deepest reader specs, so give it the 8 MiB of Unix.
-# An optimized build keeps the default.
-if(MSVC)
-  target_link_options(iris-spec-test PRIVATE
-    "$<$<CONFIG:Debug>:LINKER:/STACK:8388608>")
-endif()
 add_test(NAME spec-api COMMAND iris-spec-test)
 
 # The time and work of reader specs that declare thousands of arms, branches,
@@ -20,6 +12,18 @@ target_link_libraries(iris-scaling-test PRIVATE iris::iris)
 set_target_properties(iris-scaling-test PROPERTIES CXX_EXTENSIONS OFF)
 iris_set_warnings(iris-scaling-test)
 add_test(NAME scaling COMMAND iris-scaling-test)
+
+# Every form of nesting at the documented maximum, on a thread with a small
+# stack. The table of forms is one that the Rust tests read too, which a copy
+# of cpp/ without the repository around it does not hold.
+set(iris_nesting_table "${PROJECT_SOURCE_DIR}/../conformance/nesting.toml")
+if(EXISTS "${iris_nesting_table}")
+  add_executable(iris-nesting-test nesting_test.cpp)
+  target_link_libraries(iris-nesting-test PRIVATE iris::iris Threads::Threads)
+  set_target_properties(iris-nesting-test PROPERTIES CXX_EXTENSIONS OFF)
+  iris_set_warnings(iris-nesting-test)
+  add_test(NAME nesting COMMAND iris-nesting-test "${iris_nesting_table}")
+endif()
 
 add_test(NAME driver-version
   COMMAND "${CMAKE_COMMAND}"

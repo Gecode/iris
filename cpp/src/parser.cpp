@@ -30,6 +30,20 @@ constexpr std::array<std::string_view, 6> option_words{
 constexpr std::array<std::string_view, 5> setting_words{
     "format", "comment", "stop", "ignore", "separators"};
 
+/// The scalar readers that are one keyword, which an adjustment may follow
+/// after `int`
+struct ScalarWord {
+  std::string_view word;
+  ReaderKind kind;
+};
+constexpr std::array<ScalarWord, 6> scalar_words{
+    {{.word = "int", .kind = ReaderKind::Int},
+     {.word = "float", .kind = ReaderKind::Float},
+     {.word = "bigint", .kind = ReaderKind::BigInt},
+     {.word = "word", .kind = ReaderKind::Word},
+     {.word = "rest", .kind = ReaderKind::Rest},
+     {.word = "raw", .kind = ReaderKind::Raw}}};
+
 /// A function and its name
 struct NamedFunction {
   std::string_view name;
@@ -117,6 +131,7 @@ public:
     }
     if (!at_punct("{"))
       syntax("expected the block of the instances");
+    const Depth depth(depth_);
     block.body = std::move(this->block()->body);
     block.close = tokens_[at_ - 1].range.start;
     return block;
@@ -346,20 +361,8 @@ private:
     const Token &first = peek();
     if (first.kind != TokenKind::Name)
       syntax("expected a statement");
-    if (at_declaration()) {
-      Name declared = name();
-      const bool read = text(take()) == ":";
-      skip_break();
-      auto stmt = make_filled<Stmt>([&](Stmt &made) {
-        made.kind = read ? StmtKind::Read : StmtKind::Compute;
-        made.name = std::move(declared);
-      });
-      if (read)
-        stmt->reader = reader();
-      else
-        stmt->expr = expression();
-      return stmt;
-    }
+    if (at_declaration())
+      return declaration();
     const std::string_view word = text(first);
     if (word == "let")
       return let();
@@ -389,17 +392,36 @@ private:
       return rejected(instances().keyword);
     }
     if (in_block &&
-        (std::ranges::find(setting_words, word) != setting_words.end())) {
-      const Bytes keyword = first.range;
-      defer(ErrorCode::SourceContext, "a setting cannot occur inside a reader",
-            keyword);
-      SpecSyntax ignored;
-      Placement placement;
-      setting(ignored, placement);
-      return rejected(keyword);
-    }
+        (std::ranges::find(setting_words, word) != setting_words.end()))
+      return misplaced_setting();
     take();
     syntax("expected `:` or `=` after the name");
+  }
+
+  /// Parse `NAME: reader` or `NAME = expression`
+  Node<Stmt> declaration() {
+    auto stmt = make_filled<Stmt>([&](Stmt &made) { made.name = name(); });
+    const bool read = text(take()) == ":";
+    skip_break();
+    if (read) {
+      stmt->kind = StmtKind::Read;
+      stmt->reader = reader();
+    } else {
+      stmt->kind = StmtKind::Compute;
+      stmt->expr = expression();
+    }
+    return stmt;
+  }
+
+  /// Parse and reject the setting at the cursor, which is in a block
+  Node<Stmt> misplaced_setting() {
+    const Bytes keyword = peek().range;
+    defer(ErrorCode::SourceContext, "a setting cannot occur inside a reader",
+          keyword);
+    SpecSyntax ignored;
+    Placement placement;
+    setting(ignored, placement);
+    return rejected(keyword);
   }
 
   Node<Stmt> let() {
@@ -519,6 +541,20 @@ private:
 
   /// Parse `sections until (eof | "pattern") [skip other] { arms }`
   Node<Stmt> sections() {
+    Node<Stmt> stmt = sections_header();
+    skip_break();
+    while (!at_punct("}")) {
+      if (peek().kind == TokenKind::End)
+        syntax("expected `}`");
+      arm(stmt->arms.emplace_back());
+      separator(true);
+    }
+    take();
+    return stmt;
+  }
+
+  /// Parse `sections` up to the brace that opens its arms
+  Node<Stmt> sections_header() {
     auto stmt = make_filled<Stmt>([&](Stmt &made) {
       made.kind = StmtKind::Sections;
       made.keyword = take().range;
@@ -543,22 +579,25 @@ private:
       stmt->skip_other = true;
     }
     expect("{");
-    skip_break();
-    while (!at_punct("}")) {
-      if (peek().kind == TokenKind::End)
-        syntax("expected `}`");
-      stmt->arms.push_back(arm());
-      separator(true);
-    }
-    take();
     return stmt;
   }
 
-  /// Parse an arm of `sections`, which the words `optional`, `many` and
-  /// `required` start as modifiers
-  Arm arm() {
+  /// Parse an arm of `sections` into `arm`
+  void arm(Arm &arm) {
     const Depth depth(depth_);
-    Arm arm;
+    arm_header(arm);
+    if (arm.after || at_punct("{")) {
+      arm.reader = reader();
+      return;
+    }
+    arm.reader = scalar();
+    if (at_name("default"))
+      arm_default(arm);
+  }
+
+  /// Parse the arm `arm` up to its reader. The words
+  /// `optional`, `many` and `required` start it as modifiers.
+  void arm_header(Arm &arm) {
     if (at_name("optional") || at_name("many")) {
       arm.modifier =
           at_name("optional") ? ArmModifier::Optional : ArmModifier::Many;
@@ -578,8 +617,7 @@ private:
       arm.after = true;
       arm.labels = labels();
       skip_break();
-      arm.reader = reader();
-      return arm;
+      return;
     }
     arm.labels = labels();
     if (at_name("keyed")) {
@@ -589,19 +627,15 @@ private:
       arm.upper = sum();
       expect_word("of");
     }
-    if (at_punct("{")) {
-      arm.reader = reader();
-      return arm;
-    }
-    arm.reader = scalar();
-    if (at_name("default")) {
-      take();
-      // An atom, of which preparation accepts only a bare literal
-      const std::size_t start = peek().range.start;
-      arm.default_value = atom();
-      arm.default_range = {.start = start, .end = tokens_[at_ - 1].range.end};
-    }
-    return arm;
+  }
+
+  /// Parse `default ATOM` of the arm `arm`, of which preparation accepts
+  /// only a bare literal
+  void arm_default(Arm &arm) {
+    take();
+    const std::size_t start = peek().range.start;
+    arm.default_value = atom();
+    arm.default_range = {.start = start, .end = taken_end()};
   }
 
   /// Parse one or more strings separated by `|`
@@ -645,73 +679,62 @@ private:
     const Token &first = peek();
     if (first.kind == TokenKind::Name) {
       const std::string_view word = text(first);
-      if (word == "int") {
-        auto reader = make_filled<Reader>([&](Reader &made) {
-          made.kind = ReaderKind::Int;
-          made.range = take().range;
-        });
-        adjustment(*reader);
-        return reader;
-      }
-      if (word == "float")
-        return make_filled<Reader>([&](Reader &made) {
-          made.kind = ReaderKind::Float;
-          made.range = take().range;
-        });
-      if (word == "bigint")
-        return make_filled<Reader>([&](Reader &made) {
-          made.kind = ReaderKind::BigInt;
-          made.range = take().range;
-        });
       if (word == "choice")
         return choice();
-      if (word == "decimal")
-        return decimal();
-      if (word == "layouts")
-        return layouts();
       if (word == "if")
         return conditional();
       if (word == "keyed")
         return keyed();
-      if (word == "word")
-        return make_filled<Reader>([&](Reader &made) {
-          made.kind = ReaderKind::Word;
-          made.range = take().range;
-        });
-      if (word == "rest")
-        return make_filled<Reader>([&](Reader &made) {
-          made.kind = ReaderKind::Rest;
-          made.range = take().range;
-        });
-      if (word == "raw")
-        return make_filled<Reader>([&](Reader &made) {
-          made.kind = ReaderKind::Raw;
-          made.range = take().range;
-        });
       if (word == "line")
         return line();
       if (word == "matrix")
         return matrix();
-      if (word == "one")
-        return vocabulary();
-      if (word == "chars")
-        return chars();
+      if (Node<Reader> scalar = this->scalar(word))
+        return scalar;
     }
     if (at_punct("{"))
       return block();
     if (at_punct("["))
       return repeat();
+    return named_or_range();
+  }
+
+  /// Parse the scalar reader or `chars` that the keyword `word` at the
+  /// cursor starts, or return null if it starts none
+  Node<Reader> scalar(std::string_view word) {
+    if (word == "decimal")
+      return decimal();
+    if (word == "layouts")
+      return layouts();
+    if (word == "one")
+      return vocabulary();
+    if (word == "chars")
+      return chars();
+    const auto known = std::ranges::find(scalar_words, word, &ScalarWord::word);
+    if (known == scalar_words.end())
+      return nullptr;
+    auto reader = make_filled<Reader>([&](Reader &made) {
+      made.kind = known->kind;
+      made.range = take().range;
+    });
+    if (known->kind == ReaderKind::Int)
+      adjustment(*reader);
+    return reader;
+  }
+
+  /// Parse the name of a reader, or a range with or without a lower bound
+  Node<Reader> named_or_range() {
     if (at_range())
       return range(nullptr);
+    const TokenKind first = peek().kind;
     if (at_punct(",") || at_punct("}") || at_punct("]") || at_punct(")") ||
-        (first.kind == TokenKind::End) || (first.kind == TokenKind::Break))
+        (first == TokenKind::End) || (first == TokenKind::Break))
       syntax("expected a reader");
-    const TokenKind first_kind = first.kind;
     Node<Expr> lower = sum();
     if (at_range())
       return range(std::move(lower));
     // A parenthesised name is an expression, not the name of a reader
-    if ((first_kind == TokenKind::Name) && (lower->kind == ExprKind::Path) &&
+    if ((first == TokenKind::Name) && (lower->kind == ExprKind::Path) &&
         lower->steps.empty())
       return make_filled<Reader>([&](Reader &made) {
         made.kind = ReaderKind::Named;
@@ -735,7 +758,7 @@ private:
     while (!at_punct("}")) {
       if (peek().kind == TokenKind::End)
         syntax("expected `}`");
-      reader->branches.push_back(branch());
+      branch(reader->branches.emplace_back());
       separator(true);
     }
     reader->range = {keyword.start, take().range.end};
@@ -743,9 +766,14 @@ private:
   }
 
   /// Parse `["line"] "pattern" => tag { ... }` or `otherwise => tag { ... }`
-  Branch branch() {
+  void branch(Branch &branch) {
     const Depth depth(depth_);
-    Branch branch;
+    branch_header(branch);
+    branch.body = std::move(block()->body);
+  }
+
+  /// Parse the branch `branch` up to its block
+  void branch_header(Branch &branch) {
     if (at_name("otherwise")) {
       branch.fallback = take().range;
     } else {
@@ -758,8 +786,6 @@ private:
     branch.tag = name();
     if (!at_punct("{"))
       syntax("expected the block of the branch");
-    branch.body = std::move(block()->body);
-    return branch;
   }
 
   /// Parse `one of "a" | "b"`
@@ -948,7 +974,10 @@ private:
     reader->line_keyword = take().range;
     if (!at_punct("{"))
       syntax("expected the block of a row");
-    reader->element = block();
+    {
+      const Depth depth(depth_);
+      reader->element = block();
+    }
     reader->range = {keyword.start, taken_end()};
     return reader;
   }
@@ -1130,55 +1159,102 @@ private:
     return reader;
   }
 
-  Node<Expr> expression() {
-    const Depth depth(depth_);
-    return logical(Logical::Or);
+  /// How tightly the operators bind, from the loosest
+  enum class Binding { Or, And, Compare, Sum, Product };
+
+  Node<Expr> expression() { return operation(Binding::Or); }
+  Node<Expr> sum() { return operation(Binding::Sum); }
+
+  /// The operator at the cursor, a comparison operator or `is` included, and
+  /// how tightly it binds
+  struct Operator {
+    Binding binding{};
+    Comparison comparison{};
+    Arithmetic arithmetic{};
+    bool tag_test = false;
+  };
+
+  /// Return the binary operator at the cursor, if there is one
+  [[nodiscard]] std::optional<Operator> operator_ahead() const {
+    if (at_name("is"))
+      return Operator{.binding = Binding::Compare, .tag_test = true};
+    if (peek().kind != TokenKind::Punct)
+      return std::nullopt;
+    if (at_punct("||"))
+      return Operator{.binding = Binding::Or};
+    if (at_punct("&&"))
+      return Operator{.binding = Binding::And};
+    if (const std::optional<Comparison> op = comparison_ahead())
+      return Operator{.binding = Binding::Compare, .comparison = *op};
+    if (at_punct("+"))
+      return Operator{.binding = Binding::Sum, .arithmetic = Arithmetic::Add};
+    if (at_punct("-"))
+      return Operator{.binding = Binding::Sum,
+                      .arithmetic = Arithmetic::Subtract};
+    if (at_punct("*"))
+      return Operator{.binding = Binding::Product,
+                      .arithmetic = Arithmetic::Multiply};
+    if (at_punct("/"))
+      return Operator{.binding = Binding::Product,
+                      .arithmetic = Arithmetic::Divide};
+    if (at_punct("%"))
+      return Operator{.binding = Binding::Product,
+                      .arithmetic = Arithmetic::Remainder};
+    return std::nullopt;
   }
 
-  /// Parse operands joined by `op`: `||` of conjunctions, or `&&` of
-  /// comparisons
-  Node<Expr> logical(Logical op) {
-    const std::string_view spelling = (op == Logical::Or) ? "||" : "&&";
-    const auto operand = [&] {
-      return (op == Logical::Or) ? logical(Logical::And) : comparison();
-    };
-    Node<Expr> left = operand();
-    while (at_punct(spelling)) {
+  /// Parse operands joined by operators that bind at least as tightly as
+  /// `loosest`. All of them associate to the left, except that comparisons
+  /// and tag tests do not chain. One function parses every operator, so that
+  /// an expression in parentheses takes few frames of the stack.
+  Node<Expr> operation(Binding loosest) {
+    Node<Expr> left = unary();
+    // What follows an operation binds no tighter than its operator
+    Binding tightest = Binding::Product;
+    while (const std::optional<Operator> op = operator_ahead()) {
+      if ((op->binding < loosest) || (op->binding > tightest))
+        break;
+      bound_nesting(depth_, left->height + 1);
       const Bytes op_range = take().range;
       skip_break();
-      left = binary(ExprKind::Logical, op_range, std::move(left), operand());
-      left->logical = op;
+      if (op->tag_test) {
+        left = tag_test(op_range, std::move(left));
+      } else {
+        // The operators of the right operand bind tighter than this one
+        const Depth depth(depth_);
+        left = binary(*op, op_range, std::move(left),
+                      (op->binding == Binding::Product)
+                          ? unary()
+                          : operation(static_cast<Binding>(
+                                std::to_underlying(op->binding) + 1)));
+      }
+      tightest = op->binding;
+      if (op->binding == Binding::Compare) {
+        if (comparison_ahead())
+          syntax("comparisons do not chain");
+        tightest = Binding::And;
+      }
     }
     return left;
   }
 
-  /// Return the operation `kind` at `op` on `left` and `right`
-  [[nodiscard]] Node<Expr> binary(ExprKind kind, Bytes op, Node<Expr> left,
-                                  Node<Expr> right) const {
+  /// Return the operation `op`, which stands at `range`, on `left` and
+  /// `right`
+  [[nodiscard]] static Node<Expr> binary(const Operator &op, Bytes range,
+                                         Node<Expr> left, Node<Expr> right) {
     auto e = make_filled<Expr>([&](Expr &made) {
-      made.kind = kind;
+      made.kind = (op.binding <= Binding::And)       ? ExprKind::Logical
+                  : (op.binding == Binding::Compare) ? ExprKind::Compare
+                                                     : ExprKind::Arithmetic;
       made.range = {left->range.start, right->range.end};
-      made.op = op;
+      made.op = range;
+      made.logical = (op.binding == Binding::Or) ? Logical::Or : Logical::And;
+      made.comparison = op.comparison;
+      made.arithmetic = op.arithmetic;
+      made.height = std::max(left->height, right->height) + 1;
     });
     e->left = std::move(left);
     e->right = std::move(right);
-    return nest(std::move(e));
-  }
-
-  /// Return the operation, call or path `e` with its height, which with
-  /// the nesting around it may not exceed max_nesting. A chain of binary
-  /// operators nests one level per operator, as its tree does.
-  [[nodiscard]] Node<Expr> nest(Node<Expr> e) const {
-    std::size_t below = 0;
-    for (const Node<Expr> *operand : {&e->left, &e->right, &e->filter})
-      if (*operand)
-        below = std::max(below, (*operand)->height);
-    for (const PathStep &step : e->steps)
-      if (step.subscript)
-        below = std::max(below, step.subscript->height);
-    e->height = below + 1;
-    if (depth_ + e->height > max_nesting)
-      throw ResourceStop("the reader spec nests too deeply");
     return e;
   }
 
@@ -1202,111 +1278,78 @@ private:
     return std::nullopt;
   }
 
-  Node<Expr> comparison() {
-    Node<Expr> left = sum();
-    if (at_name("is"))
-      return tag_test(std::move(left));
-    const std::optional<Comparison> op = comparison_ahead();
-    if (!op)
-      return left;
-    const Bytes op_range = take().range;
-    skip_break();
-    Node<Expr> right = sum();
-    if (comparison_ahead())
-      syntax("comparisons do not chain");
-    Node<Expr> e =
-        binary(ExprKind::Compare, op_range, std::move(left), std::move(right));
-    e->comparison = *op;
-    return e;
-  }
-
-  /// Parse the rest of `operand is tag`
-  Node<Expr> tag_test(Node<Expr> operand) {
-    const Bytes is = take().range;
-    skip_break();
+  /// Parse the tag of `operand is tag`, whose `is` stands at `is`
+  Node<Expr> tag_test(Bytes is, Node<Expr> operand) {
     Name tag = name();
     auto e = make_filled<Expr>([&](Expr &made) {
       made.kind = ExprKind::TagTest;
       made.range = {operand->range.start, tag.range.end};
       made.head = std::move(tag);
       made.op = is;
+      made.height = operand->height + 1;
     });
     e->left = std::move(operand);
-    if (comparison_ahead())
-      syntax("comparisons do not chain");
-    return nest(std::move(e));
-  }
-
-  /// Return the operator at the cursor among those of a product if
-  /// `product`, or else of a sum, if there is one
-  [[nodiscard]] std::optional<Arithmetic> arithmetic_ahead(bool product) const {
-    if (product) {
-      if (at_punct("*"))
-        return Arithmetic::Multiply;
-      if (at_punct("/"))
-        return Arithmetic::Divide;
-      if (at_punct("%"))
-        return Arithmetic::Remainder;
-      return std::nullopt;
-    }
-    if (at_punct("+"))
-      return Arithmetic::Add;
-    if (at_punct("-"))
-      return Arithmetic::Subtract;
-    return std::nullopt;
-  }
-
-  Node<Expr> sum() { return arithmetic(false); }
-
-  /// Parse a product of unary expressions if `product`, or else a sum of
-  /// products
-  Node<Expr> arithmetic(bool product) {
-    const auto operand = [&] { return product ? unary() : arithmetic(true); };
-    Node<Expr> left = operand();
-    while (const std::optional<Arithmetic> op = arithmetic_ahead(product)) {
-      const Bytes op_range = take().range;
-      skip_break();
-      left = binary(ExprKind::Arithmetic, op_range, std::move(left), operand());
-      left->arithmetic = *op;
-    }
-    return left;
+    return e;
   }
 
   Node<Expr> unary() {
-    const Depth depth(depth_);
-    if (at_punct("!")) {
-      const Bytes bang = take().range;
-      Node<Expr> operand = unary();
-      auto e = make_filled<Expr>([&](Expr &made) {
-        made.kind = ExprKind::Not;
-        made.range = {bang.start, operand->range.end};
-        made.op = bang;
-      });
-      e->left = std::move(operand);
-      return nest(std::move(e));
-    }
-    if (!at_punct("-"))
+    if (at_punct("("))
+      return parenthesised();
+    if (!at_punct("!") && !at_punct("-"))
       return atom();
-    const Bytes minus = take().range;
-    if (peek().kind == TokenKind::Int)
-      return integer(take().range, minus.start, true);
-    if (peek().kind == TokenKind::Big)
-      return big(take().range, minus.start, true);
-    if (peek().kind == TokenKind::Float) {
-      // The sign is part of the literal, so `-0.0` keeps it
-      Node<Expr> literal = floating(take().range);
-      literal->number = -literal->number;
-      literal->range.start = minus.start;
-      return literal;
-    }
-    Node<Expr> operand = unary();
+    const bool negative = at_punct("-");
+    const Bytes op = take().range;
+    const Depth depth(depth_);
+    if (negative &&
+        ((peek().kind == TokenKind::Int) || (peek().kind == TokenKind::Big) ||
+         (peek().kind == TokenKind::Float)))
+      return negative_literal(op);
+    return negation(negative ? ExprKind::Negate : ExprKind::Not, op, unary());
+  }
+
+  /// Return the operation `kind`, whose operator stands at `op`, on
+  /// `operand`
+  [[nodiscard]] static Node<Expr> negation(ExprKind kind, Bytes op,
+                                           Node<Expr> operand) {
     auto e = make_filled<Expr>([&](Expr &made) {
-      made.kind = ExprKind::Negate;
-      made.range = {minus.start, operand->range.end};
-      made.op = minus;
+      made.kind = kind;
+      made.range = {op.start, operand->range.end};
+      made.op = op;
+      made.height = operand->height + 1;
     });
     e->left = std::move(operand);
-    return nest(std::move(e));
+    return e;
+  }
+
+  /// Parse the number after the minus sign at `minus`, which is part of the
+  /// literal and yet a level around the number
+  Node<Expr> negative_literal(Bytes minus) {
+    bound_nesting(depth_);
+    const TokenKind kind = peek().kind;
+    const Bytes digits = take().range;
+    Node<Expr> literal;
+    if (kind == TokenKind::Int) {
+      literal = integer(digits, minus.start, true);
+    } else if (kind == TokenKind::Big) {
+      literal = big(digits, minus.start, true);
+    } else {
+      // The sign is part of the literal, so `-0.0` keeps it
+      literal = floating(digits);
+      literal->number = -literal->number;
+      literal->range.start = minus.start;
+    }
+    literal->height++;
+    return literal;
+  }
+
+  /// Parse `( expression )`
+  Node<Expr> parenthesised() {
+    take();
+    const Depth depth(depth_);
+    Node<Expr> e = operation(Binding::Or);
+    expect(")");
+    e->height++;
+    return e;
   }
 
   /// Return the literal of the digits at `digits`, negated if `negative`,
@@ -1374,6 +1417,7 @@ private:
   }
 
   Node<Expr> atom() {
+    bound_nesting(depth_);
     const Token &token = peek();
     switch (token.kind) {
     case TokenKind::Int: {
@@ -1395,12 +1439,8 @@ private:
       });
     }
     case TokenKind::Punct:
-      if (at_punct("(")) {
-        take();
-        Node<Expr> e = expression();
-        expect(")");
-        return e;
-      }
+      if (at_punct("("))
+        return parenthesised();
       break;
     case TokenKind::Name:
       if (at_name("true") || at_name("false")) {
@@ -1422,63 +1462,77 @@ private:
   }
 
   Node<Expr> call() {
-    const Token &called = take();
-    const std::string_view word = text(called);
-    const Bytes name_range = called.range;
-    take();
-    // A span, since an array's iterators are pointers only in some libraries
-    const std::span<const NamedFunction> all(functions);
-    const auto known = std::ranges::find(all, word, &NamedFunction::name);
-    const Function function =
-        (known == all.end()) ? Function::Size : known->function;
-    auto e = make_filled<Expr>([&](Expr &made) {
-      made.kind = ExprKind::Call;
-      made.function = function;
-      made.op = name_range;
-    });
-    // The type of a rejected call is unknown, so preparation stops at it
-    const auto reject = [&](ErrorCode code, std::string_view message) {
-      e->rejected = true;
-      defer(code, message, name_range);
-    };
-    if (known == all.end())
-      reject(ErrorCode::SourceName, "unknown function");
+    Node<Expr> e = called();
     const bool quantifier =
-        (function == Function::All) || (function == Function::Any);
+        (e->function == Function::All) || (e->function == Function::Any);
     // Any call may have the binder form or arguments, whose number and
     // form are then checked
     if ((peek().kind == TokenKind::Name) && !at_name("true") &&
         !at_name("false") && at_name("in", 1)) {
-      if (!quantifier && (function != Function::Sum))
-        reject(ErrorCode::SourceType, "the function takes no binder");
+      if (!quantifier && (e->function != Function::Sum))
+        reject(*e, ErrorCode::SourceType, "the function takes no binder");
       binder(*e);
     } else {
       if (quantifier)
-        reject(ErrorCode::SourceType,
+        reject(*e, ErrorCode::SourceType,
                "the function needs a binder, as in `all(x in a: p)`");
-      e->left = expression();
+      e->left = part(*e);
       if (at_punct(","))
-        reject(ErrorCode::SourceType, "the function takes one argument");
+        reject(*e, ErrorCode::SourceType, "the function takes one argument");
       while (at_punct(",")) {
         take();
-        static_cast<void>(expression());
+        static_cast<void>(part(*e));
       }
     }
-    e->range = {name_range.start, expect(")").range.end};
-    return nest(std::move(e));
+    e->range = {e->op.start, expect(")").range.end};
+    return e;
+  }
+
+  /// Parse the function name and the opening parenthesis of a call
+  Node<Expr> called() {
+    const Token &called = take();
+    const std::string_view word = text(called);
+    take();
+    // A span, since an array's iterators are pointers only in some libraries
+    const std::span<const NamedFunction> all(functions);
+    const auto known = std::ranges::find(all, word, &NamedFunction::name);
+    auto e = make_filled<Expr>([&](Expr &made) {
+      made.kind = ExprKind::Call;
+      made.function = (known == all.end()) ? Function::Size : known->function;
+      made.op = called.range;
+    });
+    if (known == all.end())
+      reject(*e, ErrorCode::SourceName, "unknown function");
+    return e;
+  }
+
+  /// Defer an error at the name of the call `e`, whose type is then unknown,
+  /// so that preparation stops at it
+  void reject(Expr &e, ErrorCode code, std::string_view message) {
+    e.rejected = true;
+    defer(code, message, e.op);
+  }
+
+  /// Parse an argument or another part of the call `e`, which is a level
+  /// around it
+  Node<Expr> part(Expr &e) {
+    const Depth depth(depth_);
+    Node<Expr> parsed = operation(Binding::Or);
+    e.height = std::max(e.height, parsed->height + 1);
+    return parsed;
   }
 
   /// Parse `x in a [where p]: q` of a quantifier or sum `e`
   void binder(Expr &e) {
     e.binder = name();
     take();
-    e.left = expression();
+    e.left = part(e);
     if (at_name("where")) {
       take();
-      e.filter = expression();
+      e.filter = part(e);
     }
     expect(":");
-    e.right = expression();
+    e.right = part(e);
   }
 
   Node<Expr> path() {
@@ -1486,21 +1540,34 @@ private:
     e->head = name();
     std::size_t end = e->head.range.end;
     while (at_punct(".") || at_punct("[")) {
-      if (at_punct(".")) {
-        take();
-        Name field = name();
-        const Bytes range = field.range;
-        e->steps.push_back({.field = std::move(field), .range = range});
-      } else {
-        const std::size_t open = take().range.start;
-        Node<Expr> subscript = expression();
-        const Bytes range{open, expect("]").range.end};
-        e->steps.push_back({.subscript = std::move(subscript), .range = range});
-      }
+      bound_nesting(depth_, e->height + 1);
+      if (at_punct("."))
+        field(*e);
+      else
+        subscript(*e);
       end = e->steps.back().range.end;
     }
     e->range = {e->head.range.start, end};
-    return nest(std::move(e));
+    return e;
+  }
+
+  /// Parse the field `.name` of the path `e`
+  void field(Expr &e) {
+    take();
+    Name field = name();
+    const Bytes range = field.range;
+    e.steps.push_back({.field = std::move(field), .range = range});
+    e.height++;
+  }
+
+  /// Parse the subscript `[expression]` of the path `e`
+  void subscript(Expr &e) {
+    const std::size_t open = take().range.start;
+    const std::size_t height = e.height + 1;
+    PathStep &step = e.steps.emplace_back();
+    step.subscript = part(e);
+    e.height = std::max(e.height, height);
+    step.range = {open, expect("]").range.end};
   }
 
   const Text &spec_;
@@ -1515,6 +1582,8 @@ private:
 };
 
 } // namespace
+
+void stop_nesting() { throw ResourceStop("the reader spec nests too deeply"); }
 
 SpecSyntax parse_spec(const Text &spec) {
   return Parser(spec, tokenize(spec)).spec();

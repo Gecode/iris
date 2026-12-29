@@ -14,6 +14,11 @@ namespace iris::detail {
 
 std::size_t Executor::choice(const PlanReader &reader) {
   const std::size_t entry = cursor_.offset();
+  const Selected selected = select_branch(reader);
+  return read_arm(reader, selected.arm, selected.item, entry);
+}
+
+Executor::Selected Executor::select_branch(const PlanReader &reader) {
   std::optional<Bytes> item;
   if (reader.whole_line) {
     finish_line(reader.keyword);
@@ -46,7 +51,7 @@ std::size_t Executor::choice(const PlanReader &reader) {
     captures_.clear();
     if (branch.fallback ||
         spelled_match(input_.bytes, *item, branch.parts, captures_))
-      return read_arm(reader, arm, *item, entry);
+      return {.arm = arm, .item = *item};
   }
   throw input_error(ErrorCode::StructureUnknown,
                     "no branch of the choice matches", reader.keyword, *item);
@@ -70,29 +75,7 @@ std::size_t Executor::read_arm(const PlanReader &reader, std::size_t arm,
     else
       cursor_.consume(entry);
   } else {
-    std::size_t capture = 0;
-    for (const PlanPatternPart &part : branch.parts) {
-      if (part.kind != PatternPartKind::Capture)
-        continue;
-      work_.charge();
-      const Bytes bytes = captures_[capture++];
-      const PlanReader &scalar = *part.reader;
-      const bool named = !part.name.empty();
-      if (named)
-        path_.emplace_back(std::string_view(part.name));
-      const Limits limits = this->limits(scalar);
-      const std::size_t stored = store(scalar, limits, bytes);
-      if (named) {
-        path_.pop_back();
-        bindings_.push_back(resolve({.column = scalar.column, .row = stored}));
-      }
-    }
-    if (reader.whole_line) {
-      cursor_.consume(cursor_.rest_of_line().end);
-      end_line(reader.keyword);
-    } else {
-      cursor_.consume(item.end);
-    }
+    read_captures(reader, branch, item);
   }
   statements(branch.body);
   static_cast<void>(close_record());
@@ -101,6 +84,33 @@ std::size_t Executor::read_arm(const PlanReader &reader, std::size_t arm,
   added(reader.column, {.kind = OriginKind::Start,
                         .bytes = {.start = item.start, .end = item.start}});
   return row;
+}
+
+void Executor::read_captures(const PlanReader &reader, const PlanBranch &branch,
+                             Bytes item) {
+  std::size_t capture = 0;
+  for (const PlanPatternPart &part : branch.parts) {
+    if (part.kind != PatternPartKind::Capture)
+      continue;
+    work_.charge();
+    const Bytes bytes = captures_[capture++];
+    const PlanReader &scalar = *part.reader;
+    const bool named = !part.name.empty();
+    if (named)
+      path_.emplace_back(std::string_view(part.name));
+    const Limits limits = this->limits(scalar);
+    const std::size_t stored = store(scalar, limits, bytes);
+    if (named) {
+      path_.pop_back();
+      bind({.column = scalar.column, .row = stored});
+    }
+  }
+  if (reader.whole_line) {
+    cursor_.consume(cursor_.rest_of_line().end);
+    end_line(reader.keyword);
+  } else {
+    cursor_.consume(item.end);
+  }
 }
 
 } // namespace iris::detail

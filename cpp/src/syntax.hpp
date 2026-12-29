@@ -124,8 +124,9 @@ struct Expr {
   /// one
   std::optional<Name> binder{};
   Node<Expr> filter{};
-  /// The height of the expression's tree: 1 for a literal or a bare name,
-  /// and one more than its highest operand, argument or subscript otherwise
+  /// The levels of the expression: 1 for a literal or a bare name, and one
+  /// more than its highest operand, argument or subscript otherwise, where
+  /// a pair of parentheses and each step of a path are a level too
   std::size_t height = 1;
 };
 
@@ -459,25 +460,44 @@ struct SpecSyntax {
 };
 
 /**
- * The deepest nesting that a reader spec may have; a deeper one is a
- * resource stop (spec/1.0/errors.md, resource and I/O stops)
+ * The most levels that a reader or an expression may have around it; one
+ * more is a resource stop (spec/1.0/errors.md, resource and I/O stops)
  *
- * It bounds the readers, blocks, arms, branches, parentheses, calls,
- * subscripts and unary operators open at once while parsing, together with
- * the height of the expression being built, so that a flat chain of binary
- * operators counts one level per operator, as its tree is deep. Preparation
- * bounds the readers that named readers expand to the same way. Every pass
- * over the syntax tree or the plan therefore recurses a bounded depth.
+ * The Rust reader has the same maximum and counts the same levels, so that
+ * both accept the same reader specs. Each of these is a level around what it
+ * contains:
+ *
+ * - a reader of any form, a named reader included, which is a level around
+ *   its definition
+ * - a branch of a choice and an arm of `sections`
+ * - the block of a `line` statement, of `keyed` rows and of `instances`
+ * - in an expression, a pair of parentheses, an operator, a tag test, a call,
+ *   a quantifier or sum, a field access and a subscript
+ *
+ * A chain of binary operators is a level for each operator, as its tree is
+ * that deep. Parsing counts the levels as written, and preparation counts
+ * them again with named readers expanded. Every pass over the syntax tree or
+ * the plan therefore recurses a bounded depth, which fits a stack of 512 KiB
+ * (cpp/README.md, Limits).
  */
 inline constexpr std::size_t max_nesting = 256;
 
+/// Stop with a ResourceStop for too deep nesting
+[[noreturn]] void stop_nesting();
+
+/// Stop if an expression of height `height`, or else a leaf, may not stand
+/// inside `depth` levels
+inline void bound_nesting(std::size_t depth, std::size_t height = 1) {
+  if (depth + height > max_nesting + 1)
+    stop_nesting();
+}
+
 /// Counts one more level of the nesting `depth` while it exists, and stops
-/// when that goes beyond max_nesting
+/// when what is that level may not stand inside `depth` levels
 class Depth {
 public:
   explicit Depth(std::size_t &depth) : depth_(depth) {
-    if (depth_ == max_nesting)
-      throw ResourceStop("the reader spec nests too deeply");
+    bound_nesting(depth_);
     depth_++;
   }
   ~Depth() { depth_--; }

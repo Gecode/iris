@@ -64,11 +64,12 @@
   no longer reaches the statements before it.
 - Bound nesting without crashing. Every recursive form, including flat
   chains of `+`, `*`, `&&` or `||` and named readers expanded inside one
-  another, counts against the nesting maximum of 256, and a reader spec
-  beyond it throws `iris::ResourceStop` (driver exit status 3); a sum of
+  another, counts against the nesting maximum of 256 levels, which the Rust
+  reader shares ([the rule](../conformance/README.md#nesting)), and a reader
+  spec beyond it throws `iris::ResourceStop` (driver exit status 3); a sum of
   200,000 terms used to overflow the stack. Readers, statements and
-  expressions are built in place, so an optimized build prepares and reads
-  the deepest accepted reader specs on a 512 KiB thread stack.
+  expressions are built in place, so that the deepest accepted reader specs
+  prepare and read on a 512 KiB thread stack, optimized or not.
 - A syntax error anywhere in a reader spec or library declaration comes
   before its name, type, number, placement and constant errors, as
   spec/1.0/errors.md orders them. `sum(v in xs where p: v, 1)` is a syntax

@@ -689,10 +689,6 @@ fn write_run(text: &mut String, spec: &Generated) {
         )
         .unwrap();
     }
-    // The C++ reader stops at a nesting maximum of its own, which the specs
-    // at the limits of the syntax reach: that is a resource stop.
-    if !spec.at_limit {
-        text.push_str("  static_cast<void>(built.first.build(libraries));\n");
-    }
+    text.push_str("  static_cast<void>(built.first.build(libraries));\n");
     text.push_str("  return built.first.source();\n}\n\n");
 }

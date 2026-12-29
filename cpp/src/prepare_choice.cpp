@@ -159,43 +159,16 @@ Node<PlanReader> Preparer::choice(const Reader &reader, LineContext context) {
     fail(ErrorCode::SourceSyntax, "a choice needs at least one branch",
          reader.keyword);
   plan->column = add_node(Kind::Variant);
-  std::optional<bool> whole_line;
   Set<Seq<Spelling>> spellings;
-  for (std::size_t i = 0; i < reader.branches.size(); i++) {
+  for (const Branch &branch : reader.branches) {
     size_++;
-    const Branch &branch = reader.branches[i];
-    if (branch.fallback && (i + 1 < reader.branches.size()))
-      fail(ErrorCode::SourceContext, "only the last branch can be the fallback",
-           *branch.fallback);
-    if (find_name(plan->column, branch.tag.text))
-      fail(ErrorCode::SourceDuplicate, "this tag already names a branch",
-           branch.tag.range);
-    if (!branch.fallback) {
-      const bool line = branch.line.has_value();
-      if (line)
-        line_boundary(*branch.line, context);
-      if (whole_line && (*whole_line != line))
-        fail(ErrorCode::SourceContext,
-             "every pattern of a choice needs the same scope", branch.literal);
-      whole_line = line;
-    }
-    plan->branches.push_back(this->branch(branch, *plan, context));
-    const PlanBranch &prepared = plan->branches.back();
-    if (prepared.fallback)
+    start_branch(reader, branch, *plan, context);
+    this->branch(branch, *plan, context);
+    if (branch.fallback)
       continue;
-    if (!branch.line) {
-      for (const PlanPatternPart &part : prepared.parts) {
-        if (part.kind == PatternPartKind::Blank)
-          fail(ErrorCode::SourcePattern,
-               "a token pattern cannot contain blanks", branch.literal);
-        if ((part.kind == PatternPartKind::Capture) &&
-            (part.reader->scalar == ScalarKind::Rest))
-          fail(ErrorCode::SourceContext,
-               "a token pattern cannot read the rest of the line",
-               part.reader->range);
-      }
-    }
-    if (!spellings.insert(spelling(prepared.parts)).second)
+    if (!branch.line)
+      token_pattern(branch, plan->branches.back().parts);
+    if (!spellings.insert(spelling(plan->branches.back().parts)).second)
       fail(ErrorCode::SourceDuplicate,
            "an earlier pattern matches the same items", branch.literal);
   }
@@ -204,18 +177,54 @@ Node<PlanReader> Preparer::choice(const Reader &reader, LineContext context) {
       plan->leading.add(leading_text(plan->branches[i].parts), i);
     plan->leading.sort();
   }
-  plan->whole_line = whole_line.value_or(false);
   return plan;
 }
 
-/// Prepare the branch `branch` of `choice` in a scope of its own: the arm
-/// record of its tag, whose first fields are the captures of its pattern
-/// and the rest those of its block
-PlanBranch Preparer::branch(const Branch &branch, const PlanReader &choice,
-                            LineContext context) {
-  PlanBranch plan{.fallback = branch.fallback.has_value(),
-                  .literal = branch.literal,
-                  .parts = {}};
+/// Check the branch `branch` of the choice `reader` against the earlier
+/// branches in `plan`
+void Preparer::start_branch(const Reader &reader, const Branch &branch,
+                            PlanReader &plan, LineContext context) {
+  if (branch.fallback && (&branch != &reader.branches.back()))
+    fail(ErrorCode::SourceContext, "only the last branch can be the fallback",
+         *branch.fallback);
+  if (find_name(plan.column, branch.tag.text))
+    fail(ErrorCode::SourceDuplicate, "this tag already names a branch",
+         branch.tag.range);
+  if (branch.fallback)
+    return;
+  const bool line = branch.line.has_value();
+  if (line)
+    line_boundary(*branch.line, context);
+  if (!plan.branches.empty() && (plan.whole_line != line))
+    fail(ErrorCode::SourceContext,
+         "every pattern of a choice needs the same scope", branch.literal);
+  plan.whole_line = line;
+}
+
+/// Check the parts of the pattern of `branch`, which matches a token
+void Preparer::token_pattern(const Branch &branch,
+                             const Seq<PlanPatternPart> &parts) const {
+  for (const PlanPatternPart &part : parts) {
+    if (part.kind == PatternPartKind::Blank)
+      fail(ErrorCode::SourcePattern, "a token pattern cannot contain blanks",
+           branch.literal);
+    if ((part.kind == PatternPartKind::Capture) &&
+        (part.reader->scalar == ScalarKind::Rest))
+      fail(ErrorCode::SourceContext,
+           "a token pattern cannot read the rest of the line",
+           part.reader->range);
+  }
+}
+
+/// Prepare the branch `branch` as the next one of `choice`, in a scope of its
+/// own: the arm record of its tag, whose first fields are the captures of its
+/// pattern and the rest those of its block
+void Preparer::branch(const Branch &branch, PlanReader &choice,
+                      LineContext context) {
+  const Depth depth(depth_);
+  PlanBranch &plan = choice.branches.emplace_back();
+  plan.fallback = branch.fallback.has_value();
+  plan.literal = branch.literal;
   plan.column = add_node(Kind::Record);
   add_field(choice.column, branch.tag.text, plan.column);
   const Target target{.record = plan.column};
@@ -224,7 +233,6 @@ PlanBranch Preparer::branch(const Branch &branch, const PlanReader &choice,
     plan.parts = pattern(branch.parts, branch.literal, target);
   plan.body = statements(branch.body, target, context);
   pop_scope();
-  return plan;
 }
 
 } // namespace iris::detail

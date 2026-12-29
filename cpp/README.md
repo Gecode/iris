@@ -175,6 +175,19 @@ read left. A caller sets a lower maximum of its own with the last argument
 of every read, `iris::ReadOptions{.max_work = units}`; a unit is a step of
 this implementation, not comparable with others.
 
+### Limits
+
+No reader and no expression stands inside more than 256 levels, with named
+readers in place of their names; [the
+rule](../conformance/README.md#nesting), which the Rust reader shares, says
+what a level is. A deeper reader spec stops `Spec::parse` with
+`iris::ResourceStop`. Preparing and reading work on the caller's stack, on
+which the deepest reader specs need less than 512 KiB with Clang and GCC,
+optimized or not, the stack of a secondary thread on macOS, and less than
+the 1 MiB of a thread on Windows in an optimized build. Sanitizers need more.
+Named readers that double one another stop at 2^18 fields, and the maximum of
+work applies to every read.
+
 `Data::canonical_json()`, `Instances::canonical_json()` and
 `Catalog::canonical_json()` return the documents of `read`, `read_all` and
 `catalog` in [data.md](../spec/1.0/data.md#operation-documents), as the
@@ -626,9 +639,12 @@ a matrix indexed by row and cell, copied records, float and decimal
 defaults, the narrowing of `required when` arms by a check, the work of
 comparing long strings and bigints, syntax errors before the other source
 errors, subnormal literals, captures before a padded colon, a vocabulary of
-2,000 words, and the resource stop of every form of deep nesting, with the
-deepest accepted reader specs read on a 512 KiB thread stack, 1 MiB on
-Windows, in an optimized build without sanitizers.
+2,000 words, and the resource stop of nesting far beyond the maximum.
+`nesting` reads every form of [`conformance/nesting.toml`](../conformance/nesting.toml)
+at the deepest that the maximum admits and requires the resource stop one
+deeper, on a 512 KiB thread stack in debug and optimized builds. An
+optimized build on Windows gets the 1 MiB of a thread there; an unoptimized
+one, and a build with sanitizers, gets more.
 `data-api`
 checks the values, schemas and projections of the opening job shop,
 including the empty job and rows `[[4, 3], []]`, strings and discarded
@@ -655,7 +671,7 @@ driver reads 1.0 whether or not it is requested, answers another version
 with an `E-CALL-VERSION` document, renders `dzn`, binds `--library`
 declarations with their errors, and declines `catalog --format dzn` as
 driver misuse, since catalog data has no dzn form. `front-end` checks the
-lexer's tokens and the parser's nesting limit through the internal headers.
+lexer's tokens and the parser's nesting maximum through the internal headers.
 `excerpt` checks the excerpts of diagnostics. `scaling` checks that the time
 of preparation, and the work of finding headers and branches, stay near
 linear in the size of a reader spec, with the errors, matches and facts of

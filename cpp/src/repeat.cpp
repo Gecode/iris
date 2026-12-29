@@ -55,12 +55,16 @@ std::size_t Executor::repeat(const PlanReader &reader) {
   return column.offsets.size() - 2;
 }
 
+void Executor::bind_index(std::size_t at) {
+  push_frame();
+  bindings_.push_back({.integer = static_cast<std::int64_t>(at)});
+}
+
 void Executor::element(const PlanReader &reader, std::size_t at) {
   work_.charge();
   path_.emplace_back(at);
   if (reader.indexed) {
-    push_frame();
-    bindings_.push_back({.integer = static_cast<std::int64_t>(at)});
+    bind_index(at);
     static_cast<void>(this->reader(*reader.element));
     pop_frame();
   } else {

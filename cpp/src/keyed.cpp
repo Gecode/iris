@@ -35,7 +35,7 @@ std::size_t Executor::keyed_rows(const PlanReader &reader) {
     path_.emplace_back(Temporary{.root = record});
     const std::size_t key_row = this->reader(key);
     path_.pop_back();
-    bindings_.push_back(resolve({.column = key.column, .row = key_row}));
+    bind({.column = key.column, .row = key_row});
     const std::size_t slot = key_slot(reader, count, rows_by_slot);
     rows_by_slot.emplace(slot, columns_.columns[record].records);
     path_.emplace_back(slot);
@@ -53,8 +53,8 @@ std::size_t Executor::keyed_rows(const PlanReader &reader) {
   const std::size_t element = columns_.node(reader.column).children.front();
   for (const std::size_t read : std::views::values(rows_by_slot)) {
     work_.charge();
-    copy(resolve({.column = record, .row = read}), element, CopyMode::Move,
-         reader.keyword);
+    copy_cell({.column = record, .row = read}, element, CopyMode::Move,
+              reader.keyword);
   }
   Column &array = columns_.columns[reader.column];
   array.offsets.push_back(columns_.size(element));
@@ -82,8 +82,8 @@ std::size_t Executor::key_slot(const PlanReader &reader, std::size_t count,
 
 std::size_t Executor::conditional(const PlanReader &reader) {
   // Both readers write the same columns
-  return value(*reader.condition).truth ? this->reader(*reader.element)
-                                        : this->reader(*reader.otherwise);
+  return this->reader(truth(*reader.condition) ? *reader.element
+                                               : *reader.otherwise);
 }
 
 } // namespace iris::detail

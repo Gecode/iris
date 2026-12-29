@@ -76,45 +76,21 @@ const PlanReader *base_scalar(const PlanReader &reader) {
 Node<PlanStmt> Preparer::sections(const Stmt &stmt, const Target &target,
                                   LineContext context) {
   line_boundary(stmt.keyword, context);
-  auto plan =
-      make_node<PlanSections>(PlanSections{.keyword = stmt.keyword,
-                                           .until = stmt.until,
-                                           .skip_other = stmt.skip_other});
+  auto plan = make_filled<PlanSections>([&](PlanSections &made) {
+    made.keyword = stmt.keyword;
+    made.until = stmt.until;
+    made.skip_other = stmt.skip_other;
+  });
   Seq<Seq<Use>> uses;
   Seq<std::pair<std::size_t, std::size_t>> slots;
   const std::size_t requirements = requirements_.size();
   for (const Arm &arm : stmt.arms) {
-    // The condition of `required when` is evaluated as the sections close,
-    // so the arms it uses are no prerequisites
-    Node<PlanExpr> required;
-    const Decision *decision = nullptr;
-    if (arm.modifier == ArmModifier::RequiredWhen) {
-      Typed typed = condition(*arm.condition);
-      required = std::move(typed.expr);
-      decision = typed.decision;
-    }
-    // Collect the uses of this arm, which an enclosing arm has too
-    Seq<Use> outer = std::move(uses_);
-    uses_.clear();
-    const std::size_t slot = scopes_.back().values.size();
-    collecting_++;
-    PlanArm prepared = this->arm(arm, target, context);
-    collecting_--;
-    prepared.condition = std::move(required);
-    if ((decision != nullptr) && !prepared.name.empty())
-      require({.condition = decision,
-               .record = target.record,
-               .node = prepared.column});
-    Seq<Use> own = std::move(uses_);
-    uses_ = std::move(outer);
-    if (collecting_ > 0)
-      uses_.insert(uses_.end(), own.begin(), own.end());
-    if (!prepared.name.empty())
-      slots.emplace_back(slot, plan->arms.size());
-    for (std::size_t label = 0; label < prepared.labels.size(); label++)
-      plan->labels.add(prepared.labels[label].text, {plan->arms.size(), label});
-    uses.push_back(std::move(own));
-    plan->arms.push_back(std::move(prepared));
+    if (arm.name.text != "_")
+      slots.emplace_back(scopes_.back().values.size(), plan->arms.size());
+    uses.push_back(collect(arm, *plan, target, context));
+    const Seq<PlanLabel> &labels = plan->arms.back().labels;
+    for (std::size_t label = 0; label < labels.size(); label++)
+      plan->labels.add(labels[label].text, {plan->arms.size() - 1, label});
   }
   plan->labels.sort();
   disjoint(*plan);
@@ -122,17 +98,8 @@ Node<PlanStmt> Preparer::sections(const Stmt &stmt, const Target &target,
   // Facts that hold before the sections can decide a `required when`
   // condition, guaranteeing its field once the sections close
   require_decided(requirements, target);
-  if (stmt.terminator) {
-    const Reader &line = *stmt.terminator;
-    plan->terminator = make_filled<PlanReader>([&](PlanReader &made) {
-      made.kind = PlanReaderKind::Pattern;
-      made.range = stmt.until;
-      made.literal = line.literal;
-      made.parts = pattern(line.parts, line.literal, target);
-      made.column = target.record;
-    });
-    commit(*plan, line.literal);
-  }
+  if (stmt.terminator)
+    terminator(stmt, *plan, target);
   return make_filled<PlanStmt>([&](PlanStmt &made) {
     made.kind = PlanStmtKind::Sections;
     made.keyword = stmt.keyword;
@@ -140,14 +107,63 @@ Node<PlanStmt> Preparer::sections(const Stmt &stmt, const Target &target,
   });
 }
 
-/// Prepare an arm, which declares its field in the record of `target`
-/// unless it discards what it reads
-PlanArm Preparer::arm(const Arm &arm, const Target &target,
-                      LineContext context) {
-  PlanArm plan{.after = arm.after};
+/// Prepare the terminator pattern of the sections `stmt`
+void Preparer::terminator(const Stmt &stmt, PlanSections &plan,
+                          const Target &target) {
+  const Reader &line = *stmt.terminator;
+  plan.terminator = make_filled<PlanReader>([&](PlanReader &made) {
+    made.kind = PlanReaderKind::Pattern;
+    made.range = stmt.until;
+    made.literal = line.literal;
+    made.parts = pattern(line.parts, line.literal, target);
+    made.column = target.record;
+  });
+  commit(plan, line.literal);
+}
+
+/// Prepare `arm` as the next arm of `plan`, and return the uses of values
+/// in it, which an enclosing arm that collects them has too
+Seq<Use> Preparer::collect(const Arm &arm, PlanSections &plan,
+                           const Target &target, LineContext context) {
+  const Depth depth(depth_);
+  // The condition of `required when` is evaluated as the sections close, so
+  // the arms it uses are no prerequisites
+  Node<PlanExpr> required;
+  const Decision *decision = nullptr;
+  if (arm.modifier == ArmModifier::RequiredWhen)
+    required = requirement(*arm.condition, decision);
+  Seq<Use> outer = std::exchange(uses_, {});
+  collecting_++;
+  PlanArm &prepared = plan.arms.emplace_back();
+  this->arm(arm, prepared, target, context);
+  collecting_--;
+  prepared.condition = std::move(required);
+  if ((decision != nullptr) && !prepared.name.empty())
+    require({.condition = decision,
+             .record = target.record,
+             .node = prepared.column});
+  Seq<Use> own = std::exchange(uses_, std::move(outer));
+  if (collecting_ > 0)
+    uses_.insert(uses_.end(), own.begin(), own.end());
+  return own;
+}
+
+/// Prepare the condition `expr` of `required when`, and set how facts
+/// decide it
+Node<PlanExpr> Preparer::requirement(const Expr &expr,
+                                     const Decision *&decision) {
+  Typed typed = condition(expr);
+  decision = typed.decision;
+  return std::move(typed.expr);
+}
+
+/// Prepare an arm into `plan`, which declares its field in the record of
+/// `target` unless it discards what it reads
+void Preparer::arm(const Arm &arm, PlanArm &plan, const Target &target,
+                   LineContext context) {
+  plan.after = arm.after;
   for (const Label &label : arm.labels)
-    plan.labels.push_back(
-        {.text = normalized(label.text), .range = label.range});
+    add_label(plan, label);
   const bool discarded = arm.name.text == "_";
   if (!discarded)
     declarable(arm.name, target);
@@ -157,47 +173,54 @@ PlanArm Preparer::arm(const Arm &arm, const Target &target,
            "a keyed arm occurs once per key and takes no modifier",
            arm.modifier_range);
     keyed(arm, plan);
-    // The payloads belong to the record without being a field of it
-    schema_.nodes[plan.reader->column].parent = target.record;
-    if (discarded)
-      return plan;
   } else {
     // An inline arm reads the rest of its header line
     plan.reader =
         reader(*arm.reader, arm.after ? context : LineContext::Bounded);
-    if (arm.default_value)
-      plan.default_value = default_value(arm, *plan.reader);
-    if ((arm.modifier != ArmModifier::None) && plan.default_value)
-      fail(ErrorCode::SourceContext, "an arm with a default takes no modifier",
-           plan.default_value->range);
-    plan.column = plan.reader->column;
-    switch (arm.modifier) {
-    case ArmModifier::None:
-      plan.occurrence =
-          plan.default_value ? Occurrence::Default : Occurrence::Required;
-      break;
-    case ArmModifier::Optional:
-      plan.occurrence = Occurrence::Optional;
-      make_optional(plan.column);
-      break;
-    case ArmModifier::RequiredWhen:
-      plan.occurrence = Occurrence::RequiredWhen;
-      make_optional(plan.column);
-      break;
-    case ArmModifier::Many:
-      plan.occurrence = Occurrence::Many;
-      plan.column = add_node(Kind::Array);
-      add_element(plan.column, plan.reader->column);
-      break;
-    }
-    if (discarded) {
-      schema_.nodes[plan.reader->column].parent = target.record;
-      return plan;
-    }
+    occurrence(arm, plan);
   }
-  plan.name = arm.name.text;
-  declare_field(arm.name.text, target.record, plan.column);
-  return plan;
+  // Discarded payloads belong to the record without being a field of it, as
+  // those of a keyed arm do
+  if (arm.lower || discarded)
+    schema_.nodes[plan.reader->column].parent = target.record;
+  if (!discarded) {
+    plan.name = arm.name.text;
+    declare_field(arm.name.text, target.record, plan.column);
+  }
+}
+
+void Preparer::add_label(PlanArm &plan, const Label &label) {
+  plan.labels.push_back({.text = normalized(label.text), .range = label.range});
+}
+
+/// Set how often the arm `plan`, which is not keyed, occurs, and the column
+/// of its value
+void Preparer::occurrence(const Arm &arm, PlanArm &plan) {
+  if (arm.default_value)
+    plan.default_value = default_value(arm, *plan.reader);
+  if ((arm.modifier != ArmModifier::None) && plan.default_value)
+    fail(ErrorCode::SourceContext, "an arm with a default takes no modifier",
+         plan.default_value->range);
+  plan.column = plan.reader->column;
+  switch (arm.modifier) {
+  case ArmModifier::None:
+    plan.occurrence =
+        plan.default_value ? Occurrence::Default : Occurrence::Required;
+    break;
+  case ArmModifier::Optional:
+    plan.occurrence = Occurrence::Optional;
+    make_optional(plan.column);
+    break;
+  case ArmModifier::RequiredWhen:
+    plan.occurrence = Occurrence::RequiredWhen;
+    make_optional(plan.column);
+    break;
+  case ArmModifier::Many:
+    plan.occurrence = Occurrence::Many;
+    plan.column = add_node(Kind::Array);
+    add_element(plan.column, plan.reader->column);
+    break;
+  }
 }
 
 /// Prepare `keyed LOWER..UPPER of PAYLOAD [default VALUE]`. The payloads

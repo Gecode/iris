@@ -289,6 +289,7 @@ private:
   Node<PlanStmt> param(const Stmt &stmt, const Target &target);
   Node<PlanExpr> check_location(const Expr &expr);
   void define(const Stmt &stmt, const Target &target);
+  std::size_t add_definition(const Stmt &stmt);
   Node<PlanStmt> line_statement(const Stmt &stmt, const Target &target,
                                 LineContext context);
   void line_boundary(Bytes keyword, LineContext context) const;
@@ -298,6 +299,8 @@ private:
   Node<PlanReader> named(const Reader &reader, LineContext context);
   Node<PlanReader> expand(std::size_t definition, LineContext context);
   Node<PlanReader> repeat(const Reader &reader, LineContext context);
+  void finish_repeat(const Reader &reader, PlanReader &plan,
+                     LineContext context) const;
   Node<PlanReader> matrix(const Reader &reader, LineContext context);
   void layout(const Reader &reader, PlanReader &plan);
   [[nodiscard]] Seq<std::size_t>
@@ -305,6 +308,7 @@ private:
   Node<PlanReader> keyed_rows(const Reader &reader, LineContext context);
   // Conditional readers (prepare_conditional.cpp)
   Node<PlanReader> conditional(const Reader &reader, LineContext context);
+  void share_columns(const Reader &reader, PlanReader &plan, std::size_t mark);
   /// Point the columns of the else reader `plan`, whose nodes start at
   /// `mark`, at the nodes of the then reader that `nodes` maps them to
   void remap(PlanReader &plan, const Seq<std::size_t> &nodes,
@@ -318,8 +322,11 @@ private:
                                const Target &target);
   // Choices (prepare_choice.cpp)
   Node<PlanReader> choice(const Reader &reader, LineContext context);
-  PlanBranch branch(const Branch &branch, const PlanReader &choice,
-                    LineContext context);
+  void start_branch(const Reader &reader, const Branch &branch,
+                    PlanReader &plan, LineContext context);
+  void branch(const Branch &branch, PlanReader &choice, LineContext context);
+  void token_pattern(const Branch &branch,
+                     const Seq<PlanPatternPart> &parts) const;
   Node<PlanReader> vocabulary(const Reader &reader);
   Node<PlanReader> chars(const Reader &reader, LineContext context);
   [[nodiscard]] std::optional<std::int64_t> index_base(const Reader &reader,
@@ -333,7 +340,14 @@ private:
   // Sections (prepare_sections.cpp)
   Node<PlanStmt> sections(const Stmt &stmt, const Target &target,
                           LineContext context);
-  PlanArm arm(const Arm &arm, const Target &target, LineContext context);
+  void terminator(const Stmt &stmt, PlanSections &plan, const Target &target);
+  Seq<Use> collect(const Arm &arm, PlanSections &plan, const Target &target,
+                   LineContext context);
+  Node<PlanExpr> requirement(const Expr &expr, const Decision *&decision);
+  void arm(const Arm &arm, PlanArm &plan, const Target &target,
+           LineContext context);
+  static void add_label(PlanArm &plan, const Label &label);
+  void occurrence(const Arm &arm, PlanArm &plan);
   void keyed(const Arm &arm, PlanArm &plan);
   /// Return the spelling of the number literal at `range`, with its sign
   [[nodiscard]] String number_spelling(Bytes range) const;
@@ -349,17 +363,33 @@ private:
 
   // Expressions (prepare_expressions.cpp)
   Typed expression(const Expr &expr);
-  Typed operation(const Expr &expr);
+  [[nodiscard]] Typed literal(const Expr &expr);
+  Typed unary(const Expr &expr);
+  Typed binary(const Expr &expr);
   Typed path(const Expr &expr);
+  Typed start(const Expr &expr, const Entry &entry, std::size_t level);
+  void select_element(Typed &typed, const PathStep &step) const;
+  static void add_subscript(PlanExpr &path, const PathStep &step,
+                            std::size_t end, Node<PlanExpr> subscript);
+  void select_field(Typed &typed, const PathStep &step);
   Typed qualified(const Expr &expr);
   Typed call(const Expr &expr);
-  Typed aggregate(const Expr &expr, Typed arg);
-  Typed rounding(const Expr &expr, Typed arg);
-  Typed negation(const Expr &expr);
-  Typed arithmetic(const Expr &expr);
-  Typed flatten(const Expr &expr, Typed arg);
   Typed quantifier(const Expr &expr, const Name &binder);
-  Typed tag_test(const Expr &expr);
+  void bind_elements(const Expr &expr, const Name &binder, const Type &source);
+  Node<PlanExpr> filter(const Expr &expr);
+  // Each of these prepares `expr` from its prepared operands, which it may
+  // move from
+  Typed negation(const Expr &expr, Typed &operand) const;
+  Typed complement(const Expr &expr, Typed &operand);
+  Typed tag_test(const Expr &expr, Typed &operand);
+  Typed arithmetic(const Expr &expr, Typed &left, Typed &right) const;
+  Typed comparison(const Expr &expr, Typed &left, Typed &right);
+  Typed logical(const Expr &expr, Typed &left, Typed &right);
+  Typed present(const Expr &expr, Typed &arg);
+  Typed aggregate(const Expr &expr, Typed &arg) const;
+  Typed rounding(const Expr &expr, Typed &arg) const;
+  Typed flatten(const Expr &expr, Typed &arg) const;
+  Typed quantified(const Expr &expr, Typed &source, Typed &body) const;
   /// Replace `type` by the type of its field `step`, a member of the arm
   /// `known` alone of a variant if a tag fact gives it, and return the step
   bool certain_field(const Type &type, const PathStep &step,
@@ -374,7 +404,10 @@ private:
   const Member *member(std::size_t variant, const PathStep &step);
   /// Return the members of the complete variant `variant`
   Map<String, Member> &members(std::size_t variant);
-  Node<PlanExpr> integer(const Expr &expr, Bytes range);
+  /// Prepare the int `expr`; an expression of another type selects `range`,
+  /// with the message `needs`
+  Node<PlanExpr> integer(const Expr &expr, Bytes range,
+                         std::string_view needs = "an integer is needed here");
   Typed condition(const Expr &expr);
   /// Keep `decision` for as long as this prepares
   const Decision *decided(Decision decision);
@@ -445,7 +478,8 @@ private:
   /// The record and field index of each value by its number, or no_node
   Seq<std::pair<std::size_t, std::size_t>> owners_;
   std::size_t size_ = 0;
-  /// The readers being prepared, named readers expanded
+  /// The levels around the reader or expression being prepared, with named
+  /// readers expanded
   std::size_t depth_ = 0;
   /// The uses of values while `sections` collect them, which they do when
   /// `collecting_` is not 0

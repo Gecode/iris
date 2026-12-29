@@ -11,6 +11,7 @@
 #include <iris/instances.hpp>
 #include <iris/params.hpp>
 
+#include <array>
 #include <compare>
 #include <cstddef>
 #include <cstdint>
@@ -238,6 +239,12 @@ private:
   void pop_frame();
   void statements(const Seq<Node<PlanStmt>> &body);
   void statement(const PlanStmt &statement);
+  /// Bind the value at `cell` in the innermost frame
+  void bind(Cell cell);
+  void read(const PlanStmt &statement);
+  void compute(const PlanStmt &statement);
+  void let(const PlanStmt &statement);
+  void check(const PlanStmt &statement);
   /// Return the value of the parameter `statement`: the caller's argument,
   /// or else its default, within its bounds and vocabulary
   Evaluated parameter(const PlanStmt &statement);
@@ -256,6 +263,8 @@ private:
   /// Read with `reader` into its column and return the row it wrote
   std::size_t reader(const PlanReader &reader);
   std::size_t block(const PlanReader &reader);
+  /// Read a record with the captures of the line pattern `reader`
+  std::size_t captured(const PlanReader &reader);
   /// Finish the innermost record being read and return where it starts
   std::size_t close_record();
   /// Count a record of `column` that starts at `start` and return its row
@@ -321,6 +330,8 @@ private:
    */
 
   std::size_t repeat(const PlanReader &reader);
+  /// Bind the index `at` of an element in a frame of its own
+  void bind_index(std::size_t at);
   /// Read element `at` of the repetition `reader`
   void element(const PlanReader &reader, std::size_t at);
   /// Read the count of a repetition with the integer reader `reader`
@@ -388,6 +399,16 @@ private:
   /// `entry`, before the untouched item
   std::size_t read_arm(const PlanReader &reader, std::size_t arm, Bytes item,
                        std::size_t entry);
+  /// A choice's next token or line, and the branch that it selects
+  struct Selected {
+    std::size_t arm{};
+    Bytes item{};
+  };
+  Selected select_branch(const PlanReader &reader);
+  /// Convert the captures of the branch `branch` of the choice `reader`,
+  /// whose pattern matched `item`, and consume it
+  void read_captures(const PlanReader &reader, const PlanBranch &branch,
+                     Bytes item);
 
   /*
    * Sections (sections.cpp)
@@ -398,6 +419,11 @@ private:
   struct Reading;
   struct Header;
   void sections(const PlanStmt &statement);
+  /// Bind the value of each arm of `reading` before it is read
+  void bind_arms(Reading &reading);
+  /// Return the next header line, or no value at the terminator line or the
+  /// end, which then is in `reading`
+  [[nodiscard]] std::optional<Header> next_header(Reading &reading);
   /// Return whether the trimmed `line` is the terminator line of `sections`
   [[nodiscard]] bool commits(const PlanSections &sections, Bytes line) const;
   /// Return the arm whose label starts the trimmed `line`, if any
@@ -405,6 +431,11 @@ private:
                                              Bytes line);
   void admit(Reading &reading, const Header &header);
   void arm(Reading &reading, const Header &header);
+  /// Start reading the payload of the arm of `header`, on its line or after
+  void enter_arm(Reading &reading, const Header &header);
+  void read_payload(Reading &reading, std::size_t index);
+  /// Bind row `row` of the column of the arm `index` as its value
+  void bind_arm(Reading &reading, std::size_t index, std::size_t row);
   [[nodiscard]] Error arm_error(const PlanArm &arm, ErrorCode code,
                                 std::string_view message, const Header &header);
   void settle(Reading &reading, std::size_t index);
@@ -440,6 +471,20 @@ private:
   /// fills only an optional place and elsewhere fails at `range`
   void copy(const Evaluated &value, std::size_t column, CopyMode mode,
             Bytes range);
+  void copy_scalar(const Evaluated &value, std::size_t column);
+  void copy_arm(const Evaluated &value, std::size_t column, CopyMode mode,
+                Bytes range);
+  void copy_cell(Cell cell, std::size_t column, CopyMode mode, Bytes range);
+  void copy_field(const Evaluated &value, std::size_t field, std::size_t column,
+                  CopyMode mode, Bytes range);
+  void copy_array(const Evaluated &value, std::size_t column, CopyMode mode,
+                  Bytes range);
+  void copy_element(const Evaluated &array, std::size_t index,
+                    std::size_t column, CopyMode mode, Bytes range);
+  void copy_matrix(const Evaluated &value, std::size_t column, CopyMode mode,
+                   Bytes range);
+  /// Note the copy of `value` that `column` just got, with its origin
+  void locate_copy(const Evaluated &value, std::size_t column, CopyMode mode);
   Origin copied(std::optional<Cell> location, std::size_t column,
                 CopyMode mode);
   /// Note the array that `column` just appended, which starts at its
@@ -468,8 +513,13 @@ private:
   /// witness only inside a subscript, so what they note elsewhere is
   /// dropped with their subscripts.
   void contribute(const Evaluated &value);
+  bool truth(const PlanExpr &expr) { return value(expr).truth; }
   /// Return `value`, or fail at `range` when it is absent
   [[nodiscard]] Evaluated demand(Evaluated value, Bytes range) const;
+  /// Fail at `range`, as `value` is absent
+  [[noreturn]] void fail_absent(const Evaluated &value, Bytes range) const;
+  /// Forget what locates the boolean `value`
+  static void unlocate(Evaluated &value);
   /// Return the text of the string `value`
   [[nodiscard]] std::string_view text_of(const Evaluated &value) const;
   /// Return the value at `cell`: absent, or present
@@ -499,10 +549,45 @@ private:
   /// outside a quantifier always, inside one only when `expr` depends on
   /// its binder
   [[nodiscard]] bool witnesses(const PlanExpr &expr) const;
+  static Evaluated literal(const PlanExpr &expr);
   Evaluated path(const PlanExpr &expr);
+  /// Replace `value` by the field or member `step` of it
+  void select(Evaluated &value, const PlanPathStep &step) const;
+  void select_field(Evaluated &value, std::size_t field) const;
+  /// Return the index that `expr` computes
+  std::int64_t subscript(const PlanExpr &expr);
+  /// Replace the array `value` by its element `index`, which the subscript
+  /// `step` selects
+  void enter(Evaluated &value, const PlanPathStep &step,
+             std::int64_t index) const;
+  Evaluated negate(const PlanExpr &expr);
+  /// Return the negated value of `operand`
+  Evaluated negated(const PlanExpr &expr, const Evaluated &operand);
+  Evaluated negation(const PlanExpr &expr);
+  Evaluated logical(const PlanExpr &expr);
+  Evaluated length(const PlanExpr &expr);
+  Evaluated present(const PlanExpr &expr);
+  Evaluated tag_test(const PlanExpr &expr);
   Evaluated compare(const PlanExpr &expr);
+  /// Return the comparison `expr` of its operands, whose subscripts lie
+  /// between the `bounds` in `subscripts_`
+  Evaluated compared(const PlanExpr &expr, const Evaluated &left,
+                     const Evaluated &right,
+                     const std::array<std::size_t, 3> &bounds);
   Evaluated arithmetic(const PlanExpr &expr);
+  /// Return the result of the operation `expr` on `a` and `b`
+  Evaluated calculated(const PlanExpr &expr, const Evaluated &a,
+                       const Evaluated &b);
+  /// Return the operation `expr` on the floats or ints `a` and `b`
+  [[nodiscard]] double calculate(const PlanExpr &expr, double a,
+                                 double b) const;
+  [[nodiscard]] std::int64_t calculate(const PlanExpr &expr, std::int64_t x,
+                                       std::int64_t y) const;
   Evaluated aggregate(const PlanExpr &expr);
+  /// Return the function `expr` of the elements of `array`, whose
+  /// subscripts start at `mark`
+  Evaluated aggregated(const PlanExpr &expr, const Evaluated &array,
+                       std::size_t mark);
   Evaluated extremum(const PlanExpr &expr, const Evaluated &array);
   Evaluated rounded(const PlanExpr &expr);
   /// Return the order of the scalars `a` and `b` of type `operand`
@@ -517,10 +602,33 @@ private:
   void subscripted(Evaluated &value, std::size_t mark);
   Evaluated distinct(const Evaluated &array, Operand operand, Bytes range);
   Evaluated flatten(const PlanExpr &expr);
+  /// Return the present elements of `array`, whose elements are optional
+  /// values, or the elements of its inner arrays
+  Evaluated flattened(const PlanExpr &expr, const Evaluated &array);
+  /// Bind element `index` of `array` in a scope of its own, that of the
+  /// binder of `expr`
+  void bind_element(const PlanExpr &expr, const Evaluated &array,
+                    std::size_t index);
+  void unbind_element();
   Evaluated quantifier(const PlanExpr &expr);
+  /// Return whether the element that is bound decides the quantifier `expr`
+  /// against the outcome in `result`, which then gets the other one and what
+  /// locates it. The subscripts of the element start at `collection`.
+  bool decides(const PlanExpr &expr, std::size_t collection, Evaluated &result);
+  /// Locate the failure `result` of an `all` by its failed `condition`, or
+  /// else by the element that is bound
+  void blame(Evaluated &condition, Evaluated &result) const;
+  /// Complete the location of the failure `result` of the quantifier `expr`
+  /// over `array`, whose subscripts lie from `start` to `collection`
+  void locate(const PlanExpr &expr, const Evaluated &array, std::size_t start,
+              std::size_t collection, Evaluated &result) const;
   /// Return the sum of the term over the elements of an array that pass
   /// the filter, each bound in a scope of its own
   Evaluated summation(const PlanExpr &expr);
+  /// Add the term of the element that is bound to `sum`, if the filter
+  /// selects it, and unbind the element
+  void add_term(const PlanExpr &expr, std::size_t collection, Evaluated &sum);
+  void accumulate(const PlanExpr &expr, const Evaluated &term, Evaluated &sum);
   /// Charge the work of handling `digits` bigint digits, or as many bytes
   /// of a string
   void charge_digits(std::size_t digits) {

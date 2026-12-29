@@ -30,8 +30,16 @@ Node<PlanReader> Preparer::conditional(const Reader &reader,
   assume(assumed_facts(typed.facts, false));
   plan->otherwise = this->reader(*reader.otherwise, context);
   forget(kept);
-  const std::size_t then = plan->element->column;
-  const std::size_t otherwise = plan->otherwise->column;
+  share_columns(reader, *plan, mark);
+  return plan;
+}
+
+/// Make the else reader of the conditional `plan`, whose nodes start at
+/// `mark`, write the columns of its then reader
+void Preparer::share_columns(const Reader &reader, PlanReader &plan,
+                             std::size_t mark) {
+  const std::size_t then = plan.element->column;
+  const std::size_t otherwise = plan.otherwise->column;
   if (!same_schema(then, otherwise))
     fail(ErrorCode::SourceType,
          "the readers of a conditional give different schemas", reader.keyword);
@@ -77,9 +85,8 @@ Node<PlanReader> Preparer::conditional(const Reader &reader,
                    node(at).children.end());
     }
   }
-  remap(*plan->otherwise, nodes, mark);
-  plan->column = then;
-  return plan;
+  remap(*plan.otherwise, nodes, mark);
+  plan.column = then;
 }
 
 void Preparer::remap(PlanReader &plan, const Seq<std::size_t> &nodes,

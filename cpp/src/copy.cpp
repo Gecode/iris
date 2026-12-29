@@ -66,96 +66,137 @@ void Executor::copy(const Evaluated &value, std::size_t column, CopyMode mode,
                     Bytes range) {
   work_.charge();
   const SchemaNode &node = columns_.node(column);
-  if (value.absent && node.may_be_absent) {
+  if (value.absent) {
+    if (!node.may_be_absent)
+      fail_absent(value, range);
     placeholder(column);
     return;
   }
-  const Evaluated present = demand(value, range);
-  Origin origin;
+  // Collections, records and variants nest as deep as their readers, so
+  // each has a function whose frame holds one value
   switch (node.kind) {
   case Kind::Int:
-    columns_.columns[column].ints.push_back(present.integer);
-    origin = copied(location(present), column, mode);
-    break;
   case Kind::Float:
-    columns_.columns[column].floats.push_back(present.number);
-    origin = copied(location(present), column, mode);
-    break;
   case Kind::Bool:
-    columns_.columns[column].ints.push_back(present.truth ? 1 : 0);
-    origin = copied(location(present), column, mode);
+  case Kind::String:
+  case Kind::BigInt:
+    copy_scalar(value, column);
     break;
-  case Kind::String: {
-    // The text may be in a column that grows; copy it first
-    const String text(text_of(present));
-    columns_.columns[column].push_text(text);
-    origin = copied(location(present), column, mode);
+  case Kind::Variant:
+    copy_arm(value, column, mode, range);
     break;
-  }
-  case Kind::BigInt: {
-    const String text(bigint_of(present));
-    columns_.columns[column].push_text(text);
-    origin = copied(location(present), column, mode);
-    break;
-  }
-  case Kind::Variant: {
-    // The selected arm and a copy of its record
-    const Cell from = present.cell();
-    const std::size_t arm = columns_.columns[from.column].tags[from.row];
-    const Cell arm_record{.column = columns_.node(from.column).children[arm],
-                          .row = columns_.columns[from.column].rows[from.row]};
-    const std::size_t record = node.children[arm];
-    Column &target = columns_.columns[column];
-    const std::size_t row = target.tags.size();
-    target.tags.push_back(arm);
-    target.rows.push_back(columns_.columns[record].records);
-    columns_.columns[record].owners.push_back(row);
-    copy(resolve(arm_record), record, mode, range);
-    origin = copied(location(present), column, mode);
-    break;
-  }
   case Kind::Record:
     for (std::size_t index = 0; index < node.children.size(); index++)
-      copy(field(present, index), node.children[index], mode, range);
+      copy_field(value, index, node.children[index], mode, range);
     columns_.columns[column].records++;
-    origin = copied(location(present), column, mode);
     break;
-  case Kind::Array: {
-    const std::size_t element = node.children.front();
-    const std::size_t first = columns_.size(element);
-    const std::size_t size = size_of(present);
-    for (std::size_t index = 0; index < size; index++)
-      copy(element_of(present, index), element, mode, range);
-    columns_.columns[column].offsets.push_back(columns_.size(element));
-    // A copy of a whole stored array keeps its location; a computed one
-    // starts at its first element, or at its record without one
-    if (present.stored && (present.element == no_node) &&
-        present.fields.empty()) {
-      origin = copied(location(present), column, mode);
-    } else if (size == 0) {
-      origin = copied(std::nullopt, column, mode);
-    } else if (const std::optional<std::size_t> at =
-                   start({.column = element, .row = first})) {
-      origin = {.kind = OriginKind::Start, .bytes = {.start = *at, .end = *at}};
-    }
+  case Kind::Array:
+    copy_array(value, column, mode, range);
+    return;
+  case Kind::Matrix:
+    copy_matrix(value, column, mode, range);
     break;
   }
-  case Kind::Matrix: {
-    // A matrix is only ever stored whole
-    const Cell from = present.cell();
-    const std::size_t cells = columns_.node(from.column).children.front();
-    const std::size_t element = node.children.front();
-    for (std::size_t at = columns_.columns[from.column].offsets[from.row];
-         at < columns_.columns[from.column].offsets[from.row + 1]; at++)
-      copy(resolve({.column = cells, .row = at}), element, mode, range);
-    Column &target = columns_.columns[column];
-    target.shapes.push_back(columns_.columns[from.column].shapes[from.row]);
-    target.offsets.push_back(columns_.size(element));
-    origin = copied(location(present), column, mode);
+  locate_copy(value, column, mode);
+}
+
+void Executor::copy_scalar(const Evaluated &value, std::size_t column) {
+  Column &target = columns_.columns[column];
+  switch (columns_.node(column).kind) {
+  case Kind::Int:
+    target.ints.push_back(value.integer);
+    break;
+  case Kind::Float:
+    target.floats.push_back(value.number);
+    break;
+  case Kind::Bool:
+    target.ints.push_back(value.truth ? 1 : 0);
+    break;
+  case Kind::String:
+    // The text may be in a column that grows; copy it first
+    target.push_text(String(text_of(value)));
+    break;
+  default:
+    target.push_text(String(bigint_of(value)));
     break;
   }
+}
+
+/// Copy the selected arm and its record
+void Executor::copy_arm(const Evaluated &value, std::size_t column,
+                        CopyMode mode, Bytes range) {
+  const Cell from = value.cell();
+  const std::size_t arm = columns_.columns[from.column].tags[from.row];
+  const std::size_t record = columns_.node(column).children[arm];
+  Column &target = columns_.columns[column];
+  const std::size_t row = target.tags.size();
+  target.tags.push_back(arm);
+  target.rows.push_back(columns_.columns[record].records);
+  columns_.columns[record].owners.push_back(row);
+  copy_cell({.column = columns_.node(from.column).children[arm],
+             .row = columns_.columns[from.column].rows[from.row]},
+            record, mode, range);
+}
+
+void Executor::copy_cell(Cell cell, std::size_t column, CopyMode mode,
+                         Bytes range) {
+  const Evaluated value = resolve(cell);
+  copy(value, column, mode, range);
+}
+
+void Executor::copy_field(const Evaluated &value, std::size_t field,
+                          std::size_t column, CopyMode mode, Bytes range) {
+  Evaluated selected = value;
+  select_field(selected, field);
+  copy(selected, column, mode, range);
+}
+
+void Executor::copy_array(const Evaluated &value, std::size_t column,
+                          CopyMode mode, Bytes range) {
+  const std::size_t element = columns_.node(column).children.front();
+  const std::size_t first = columns_.size(element);
+  const std::size_t size = size_of(value);
+  for (std::size_t index = 0; index < size; index++)
+    copy_element(value, index, element, mode, range);
+  columns_.columns[column].offsets.push_back(columns_.size(element));
+  // A copy of a whole stored array keeps its location; a computed one
+  // starts at its first element, or at its record without one
+  if (value.stored && (value.element == no_node) && value.fields.empty()) {
+    locate_copy(value, column, mode);
+  } else if (size == 0) {
+    added(column, copied(std::nullopt, column, mode));
+  } else {
+    const std::optional<std::size_t> at =
+        start({.column = element, .row = first});
+    added(column, at ? Origin{.kind = OriginKind::Start,
+                              .bytes = {.start = *at, .end = *at}}
+                     : Origin{});
   }
-  added(column, origin);
+}
+
+void Executor::copy_element(const Evaluated &array, std::size_t index,
+                            std::size_t column, CopyMode mode, Bytes range) {
+  const Evaluated value = element_of(array, index);
+  copy(value, column, mode, range);
+}
+
+/// A matrix is only ever stored whole
+void Executor::copy_matrix(const Evaluated &value, std::size_t column,
+                           CopyMode mode, Bytes range) {
+  const Cell from = value.cell();
+  const std::size_t cells = columns_.node(from.column).children.front();
+  const std::size_t element = columns_.node(column).children.front();
+  for (std::size_t at = columns_.columns[from.column].offsets[from.row];
+       at < columns_.columns[from.column].offsets[from.row + 1]; at++)
+    copy_cell({.column = cells, .row = at}, element, mode, range);
+  Column &target = columns_.columns[column];
+  target.shapes.push_back(columns_.columns[from.column].shapes[from.row]);
+  target.offsets.push_back(columns_.size(element));
+}
+
+void Executor::locate_copy(const Evaluated &value, std::size_t column,
+                           CopyMode mode) {
+  added(column, copied(location(value), column, mode));
 }
 
 Origin Executor::copied(std::optional<Cell> location, std::size_t column,

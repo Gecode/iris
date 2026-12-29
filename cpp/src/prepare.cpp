@@ -426,7 +426,10 @@ PlanInstances Preparer::instances(const InstanceBlock &block,
   const Target target{.record = root, .enclosing = level(), .fresh = true};
   push_scope();
   in_instance_ = true;
-  plan.body = statements(block.body, target, LineContext::Unbounded);
+  {
+    const Depth depth(depth_);
+    plan.body = statements(block.body, target, LineContext::Unbounded);
+  }
   // The key belongs to the completed record
   reach(block.close);
   if (block.key) {
@@ -674,6 +677,16 @@ void Preparer::define(const Stmt &stmt, const Target &target) {
     fail(ErrorCode::SourceName, "only a read can discard its result",
          stmt.name.range);
   declarable(stmt.name, target);
+  const std::size_t index = add_definition(stmt);
+  // The check makes nodes that no field has
+  const std::size_t nodes = schema_.nodes.size();
+  static_cast<void>(expand(index, LineContext::Unknown));
+  drop_nodes(nodes);
+}
+
+/// Bind the named reader of `stmt` in the innermost scope, and return its
+/// definition
+std::size_t Preparer::add_definition(const Stmt &stmt) {
   Definition definition{.reader = stmt.reader.get()};
   for (const Scope &scope : scopes_) {
     definition.snapshot.push_back(
@@ -687,10 +700,7 @@ void Preparer::define(const Stmt &stmt, const Target &target) {
   definitions_.push_back(std::move(definition));
   static_cast<void>(
       scopes_.back().add({.name = stmt.name.text, .definition = index}));
-  // The check makes nodes that no field has
-  const std::size_t nodes = schema_.nodes.size();
-  static_cast<void>(expand(index, LineContext::Unknown));
-  drop_nodes(nodes);
+  return index;
 }
 
 /// Prepare `line { ... }` or `line "pattern"`, which add their fields to
@@ -714,6 +724,7 @@ Node<PlanStmt> Preparer::line_statement(const Stmt &stmt, const Target &target,
       made.column = target.record;
     });
   } else {
+    const Depth depth(depth_);
     plan->kind = PlanStmtKind::LineBlock;
     plan->body = statements(line.element->body, inner, LineContext::Bounded);
   }
@@ -743,7 +754,7 @@ void Preparer::line_boundary(Bytes keyword, LineContext context) const {
 
 Node<PlanReader> Preparer::reader(const Reader &reader, LineContext context) {
   // A named reader is prepared as its definition at each use, so the plan
-  // can nest deeper than the syntax: bound it the same way
+  // can nest deeper than the syntax: count the levels as the parser does
   const Depth depth(depth_);
   size_++;
   switch (reader.kind) {
@@ -1041,13 +1052,9 @@ Node<PlanReader> Preparer::repeat(const Reader &reader, LineContext context) {
     made.range = reader.range;
     made.form = reader.form;
   });
-  if (reader.count) {
-    Typed count = expression(*reader.count);
-    if (!is_integer(count.type))
-      fail(ErrorCode::SourceType, "a count must be an integer",
-           reader.count->range);
-    plan->count = std::move(count.expr);
-  }
+  if (reader.count)
+    plan->count = integer(*reader.count, reader.count->range,
+                          "a count must be an integer");
   if (reader.count_reader) {
     plan->count_reader = scalar(*reader.count_reader, context, false);
     if (plan->count_reader->scalar != ScalarKind::Int)
@@ -1066,13 +1073,20 @@ Node<PlanReader> Preparer::repeat(const Reader &reader, LineContext context) {
     pop_scope();
   schema_.nodes[plan->column].children.push_back(plan->element->column);
   schema_.nodes[plan->element->column].parent = plan->column;
-  const PlanReader &element = *plan->element;
+  finish_repeat(reader, *plan, context);
+  return plan;
+}
+
+/// Prepare what ends the repetition `plan`, whose element is prepared
+void Preparer::finish_repeat(const Reader &reader, PlanReader &plan,
+                             LineContext context) const {
+  const PlanReader &element = *plan.element;
   switch (reader.form) {
   case RepeatForm::Count:
   case RepeatForm::CountRange:
     break;
   case RepeatForm::Open: {
-    plan->delimiter = reader.range;
+    plan.delimiter = reader.range;
     if ((element.kind == PlanReaderKind::Chars) ||
         ((element.kind == PlanReaderKind::Scalar) &&
          ((element.scalar == ScalarKind::Rest) ||
@@ -1087,17 +1101,16 @@ Node<PlanReader> Preparer::repeat(const Reader &reader, LineContext context) {
       fail(ErrorCode::SourceContext,
            "an open repetition needs an element that reads input",
            reader.range);
-    plan->start = start->mode;
-    plan->start_keyword = start->keyword;
+    plan.start = start->mode;
+    plan.start_keyword = start->keyword;
     break;
   }
   case RepeatForm::UntilBlank:
   case RepeatForm::UntilBlankOrEof:
   case RepeatForm::UntilSentinel:
-    until(reader, *plan, context);
+    until(reader, plan, context);
     break;
   }
-  return plan;
 }
 
 /// Prepare `matrix[r, c] T`, whose cells T reads as ints, decimals or
