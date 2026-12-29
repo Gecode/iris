@@ -24,7 +24,8 @@ mod round_trip;
 use client_cargo::cargo;
 use gecode_iris::Spec;
 use gecode_iris_cli::{CheckedSpec, check_spec_with_libraries};
-use gecode_iris_conformance::case::Case;
+use gecode_iris_conformance::canonical::Outcome;
+use gecode_iris_conformance::case::{Case, Operation, OutputFormat};
 use gecode_iris_conformance::compare::compare_manifest_1_0;
 use gecode_iris_gen::view::{HandleSpec, handles, view};
 use gecode_iris_gen::{Language, builder_code, view_code};
@@ -113,10 +114,15 @@ fn round_trip_every_spec() {
         fs::write(&path, &text).unwrap();
         let checked = check_spec_with_libraries(text.as_bytes(), &module, &[])
             .unwrap_or_else(|error| panic!("extra spec {module}: {error}\n{text}"));
+        let cases = if module == "deep_arm" {
+            deep_reads(&path)
+        } else {
+            Vec::new()
+        };
         let source = Source {
             path: &path,
             libraries: &[],
-            cases: &[],
+            cases: &cases,
             text: None,
         };
         generated.push(project.generate(&checked, &module, &source, at_limit));
@@ -170,7 +176,8 @@ const LAYOUT_LENGTHS: &[usize] = &[1, 16, 33, 56, 72, 96];
 
 /// Specs beyond the corpus: every layout form at a few widths, the operands
 /// of `clippy::eq_op`, names that a program uses itself, escapes in the
-/// blanks of patterns and `!` on boolean literals.
+/// blanks of patterns, `!` on boolean literals and fields with dynamic
+/// handles.
 fn extra_specs() -> Vec<(String, String)> {
     let mut specs = Vec::new();
     for (title, form) in layout_forms::FORMS {
@@ -200,7 +207,39 @@ fn extra_specs() -> Vec<(String, String)> {
         "negated_literals".into(),
         round_trip::NEGATED_LITERALS.into(),
     ));
+    specs.push(("deep_arm".into(), DEEP_ARM.into()));
     specs
+}
+
+/// A field below nine arrays, which therefore has a dynamic handle, in one
+/// arm of a choice, so that it can be absent. No corpus spec has one.
+const DEEP_ARM: &str = "m: choice {\n  \"a\" => a { z: [2] [1] [1] [1] [1] [1] [1] [1] [1] int }\n  \
+                        \"b\" => b { w: int }\n}\n";
+
+/// Reads of an input for each arm of [`DEEP_ARM`], whose spec is at `spec`.
+fn deep_reads(spec: &Path) -> Vec<Case> {
+    ["a 1 2\n", "b 3\n"]
+        .iter()
+        .enumerate()
+        .map(|(number, text)| {
+            let input = spec.with_extension(format!("{number}.txt"));
+            fs::write(&input, text).unwrap();
+            Case {
+                path: spec.to_owned(),
+                display_path: format!("deep_arm/{number}"),
+                operation: Operation::Read,
+                output: OutputFormat::Json,
+                spec: spec.to_owned(),
+                input: Some(input),
+                params: None,
+                selector: None,
+                libraries: Vec::new(),
+                requested_version: None,
+                expected: Outcome::Parse,
+                known_failures: Vec::new(),
+            }
+        })
+        .collect()
 }
 
 /// Fields, locals and binders named like Rust keywords, the builder API and

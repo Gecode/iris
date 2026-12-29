@@ -76,8 +76,15 @@ static_assert(
     std::same_as<decltype(wcnf::formula_top),
                  const iris::Field<iris::BigInt, 0, iris::Presence::Maybe>>);
 static_assert(std::same_as<decltype(wcnf::formula_clauses),
-                           const iris::Field<iris::Dynamic, iris::dynamic_depth,
-                                             iris::Presence::Maybe>>);
+                           const iris::Field<iris::Record, 1>>);
+static_assert(
+    std::same_as<decltype(wcnf::formula_clauses_weight),
+                 const iris::Field<iris::BigInt, 1, iris::Presence::Maybe>>);
+static_assert(std::same_as<decltype(wcnf::formula_clauses_literals),
+                           const iris::Field<std::int64_t, 2>>);
+static_assert(
+    std::same_as<decltype(wcnf::formula_clauses_cost_weight),
+                 const iris::Field<iris::BigInt, 1, iris::Presence::Maybe>>);
 
 // The handles of the QAPLIB reader: matrices keep their shape.
 static_assert(std::same_as<decltype(qaplib::a),
@@ -101,8 +108,13 @@ static_assert(std::same_as<decltype(wcnf::formula_top)::View,
                            std::optional<std::string_view>>);
 static_assert(std::same_as<decltype(wcnf::formula_vars)::View,
                            std::optional<std::int64_t>>);
-static_assert(std::same_as<decltype(wcnf::formula_clauses)::View,
-                           iris::Values<iris::Dynamic>>);
+static_assert(
+    std::same_as<decltype(wcnf::formula_clauses)::View,
+                 iris::Column<iris::Record, iris::Presence::Required>>);
+static_assert(
+    std::same_as<
+        decltype(wcnf::formula_clauses_weight)::View,
+        std::optional<iris::Column<iris::BigInt, iris::Presence::Maybe>>>);
 static_assert(std::same_as<decltype(qaplib::a)::View, iris::IntMatrix>);
 static_assert(std::same_as<decltype(qaplib::b)::View, iris::IntMatrix>);
 
@@ -521,13 +533,20 @@ void choices() {
   check(top == "18446744073709551615", "the exact top");
   check(legacy.get(wcnf::formula_vars) == 2, "a field of one arm");
   check(legacy.get(wcnf::formula).tag() == "legacy", "the arm by its tag");
-  const iris::Values<iris::Dynamic> clauses = legacy.get(wcnf::formula_clauses);
-  const std::optional<iris::Values<iris::Dynamic>> first = clauses[0];
-  const std::optional<iris::Value> clause =
-      first ? first->value() : std::nullopt;
-  check(!clauses.absent() && (clauses.size() == 2) && clause &&
-            ((*clause)["weight"].bigint() == "9223372036854775807"),
+  const auto clauses = legacy.get(wcnf::formula_clauses);
+  check((clauses.size() == 2) &&
+            (clauses[0]["weight"].bigint() == "9223372036854775807"),
         "the clauses of the legacy arm");
+  // A handle reads through both arms, and a field that only the other arm
+  // has is absent.
+  const auto weights = legacy.get(wcnf::formula_clauses_weight);
+  check(weights && (weights->size() == 2) &&
+            ((*weights)[1] == "9223372036854775807"),
+        "the weights of the legacy arm");
+  const auto absent = legacy.get(wcnf::formula_clauses_cost_weight);
+  check(absent && !(*absent)[0], "the weights that the other arm has");
+  check(legacy.get(wcnf::formula_clauses_literals)[1][0] == -2,
+        "the literals of the legacy arm");
   check(legacy["formula"]["clauses"][1]["weight"].bigint() ==
             "9223372036854775807",
         "a bigint through the records");
@@ -537,6 +556,11 @@ void choices() {
   check(!current.get(wcnf::formula_top) &&
             (current.get(wcnf::formula).tag() == "current"),
         "a field that the other arm lacks");
+  check(current.get(wcnf::formula_clauses_literals)[0][1] == 2,
+        "the literals of the current arm");
+  const auto costs = current.get(wcnf::formula_clauses_cost_weight);
+  check(costs && !(*costs)[0] && ((*costs)[1] == "5"),
+        "the weights of the soft clauses");
   check(current["formula"]["clauses"][1]["cost"]["weight"].bigint() == "5",
         "a soft clause of the current arm");
 }

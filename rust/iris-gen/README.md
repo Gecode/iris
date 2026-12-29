@@ -30,8 +30,13 @@ of a result. A handle is named by its result path, joined with `_` in Rust, so
 `jobs.steps.duration` is `jobs_steps_duration`. Its depth is the number of
 arrays the path crosses, and it is maybe when the schema marks it absent in
 some result, as an optional section field is unless a `check present` or
-`required` says otherwise. A field whose arms or definitions disagree on its
-value type or depth gets a dynamic handle, and so does a depth above 8. Locals,
+`required` says otherwise. Records and variant arms that one path reaches are
+merged: a member below them has one handle, which is maybe when an arm lacks
+the member. In `formats/wcnf`, both forms of the file have `formula.clauses`,
+so `formula_clauses_literals` reads the literals of either, and
+`formula_clauses_weight`, which only the older form has, is maybe. A field
+whose arms or definitions disagree on its value type or depth gets a dynamic
+handle, and so does a depth above 8. Locals,
 parameters and binders are not in results and get no handle. The builder
 program, the view and the `iris!` macro of gecode-iris take their handles from
 here, so they cannot differ.
@@ -129,17 +134,19 @@ running the module prints the spec. Statements read like the text, as in Rust:
 jobs:`. The program targets Python 3.10, so line patterns are tuples, never
 t-strings. The output passes, unchanged, `ruff format --check`, `ruff check`
 with ruff's defaults and the B, I and UP rules (88 columns,
-`--target-version py310`), and `ty check`. It writes ruff's layout itself, so
-nothing has to run ruff on it.
+`--target-version py310`), `ty check`, and pyright and mypy in strict mode. It
+writes ruff's layout itself, so nothing has to run ruff on it.
 
 - Nested blocks with one statement each join into one `with` of several items,
   as ruff's SIM117 asks. A merged `with` moves its statements out by one level,
   so the program is laid out again until the merges stop changing.
 - Python allows 20 nested blocks in one function, and each item of a `with`
   counts. A block deeper than 10 indentation levels becomes a function of its
-  own, such as `def block_1(s_9):`, beside the others in `builder`, which
-  takes the block's scope. The arms of an `if` and the body of a `type` are functions too,
-  as the builder takes them.
+  own, such as `def block_1(s_9: ib.Scope0[ib.Required]) -> None:`, beside the
+  others in `builder`, which takes the block's scope. The arms of an `if` and
+  the body of a `type` are functions too, as the builder takes them. Each of
+  these functions has the types of what it takes and returns, which also select
+  the overloads of `define_type` and `if_`.
 - A comprehension body is a lambda when it needs no statement and fits on its
   line, and otherwise a local function that takes the comprehension variable
   and the binders it uses, so lambdas never nest.
@@ -191,7 +198,8 @@ IRIS_PYTHON="$PWD/../python/.venv/bin/python" cargo test --locked -p gecode-iris
 `python_round_trip` generates a builder for every distinct spec of
 `conformance/cases/1.0` and `formats` that `iris check` accepts, with its
 libraries, and for the layout and lint specs of `iris-gen/tests`, checks them
-with ruff and ty, and runs them in one Python process with the spec's view,
+with ruff and ty and with pyright and mypy in strict mode, and runs them in one
+Python process with the spec's view,
 whose handles must agree. It compares what they print with the original through
 `compare --version 1.0`, which needs uv, and reads every case through the built
 spec as the case expects, comparing every builder and view handle with untyped

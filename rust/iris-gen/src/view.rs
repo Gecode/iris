@@ -6,6 +6,7 @@ use gecode_iris_sema::{
     Analysis,
     prepare::{Field, Schema},
 };
+use std::collections::HashMap;
 
 pub struct View<'a> {
     pub schema: &'a Schema,
@@ -35,8 +36,8 @@ pub struct HandleSpec {
     pub name: String,
     /// The field names from the root record.
     pub path: Vec<String>,
-    /// The value type; [`Value::Dyn`] when variant arms disagree or the
-    /// depth is not static.
+    /// The value type; [`Value::Dyn`] when variant arms disagree about
+    /// it or the depth is not static.
     pub value: Value,
     /// The arrays the path crosses, or `None` when that is not static.
     pub depth: Option<usize>,
@@ -44,49 +45,82 @@ pub struct HandleSpec {
     pub maybe: bool,
 }
 
-/// One field of a record, or the fields of one name across variant arms.
+/// The fields of one name in the records that one path reaches.
 struct Member<'a> {
     name: &'a str,
-    /// The field's schema, or `None` when variant arms disagree about it.
-    schema: Option<&'a Schema>,
-    /// Whether some arm lacks the field.
+    /// The field's schemas, one for each record that has the field.
+    schemas: Vec<&'a Schema>,
+    /// Whether some record lacks the field.
     partial: bool,
 }
 
-/// The members of a record or a variant, in order of first appearance.
-fn members(schema: &Schema) -> Vec<Member<'_>> {
-    match schema {
-        Schema::Record(fields) => fields
-            .iter()
-            .map(|field| Member {
-                name: &field.name,
-                schema: Some(&field.schema),
-                partial: false,
-            })
-            .collect(),
-        Schema::Variant(arms) => {
-            let mut members: Vec<Member<'_>> = Vec::new();
-            let all: Vec<&Field> = arms.iter().flat_map(|arm| &arm.fields).collect();
-            for field in all {
-                if members.iter().any(|member| member.name == field.name) {
-                    continue;
-                }
-                let found: Vec<&Schema> = arms
-                    .iter()
-                    .filter_map(|arm| arm.fields.iter().find(|f| f.name == field.name))
-                    .map(|f| &f.schema)
-                    .collect();
-                let agree = found.iter().all(|schema| **schema == field.schema);
-                members.push(Member {
-                    name: &field.name,
-                    schema: agree.then_some(&field.schema),
-                    partial: found.len() < arms.len(),
-                });
-            }
-            members
+/// The members of the records and variant arms in `schemas`, in order of
+/// first appearance. Several schemas are those of one path through different
+/// arms of a variant above it.
+fn members<'a>(schemas: &[&'a Schema]) -> Vec<Member<'a>> {
+    let mut records: Vec<&'a [Field]> = Vec::new();
+    for schema in schemas {
+        match schema {
+            Schema::Record(fields) => records.push(fields),
+            Schema::Variant(arms) => records.extend(arms.iter().map(|arm| arm.fields.as_slice())),
+            _ => {}
         }
-        _ => Vec::new(),
     }
+    let mut members: Vec<Member<'a>> = Vec::new();
+    let mut positions: HashMap<&str, usize> = HashMap::new();
+    for field in records.iter().copied().flatten() {
+        let position = *positions.entry(&field.name).or_insert(members.len());
+        if position == members.len() {
+            members.push(Member {
+                name: &field.name,
+                schemas: Vec::new(),
+                partial: false,
+            });
+        }
+        members[position].schemas.push(&field.schema);
+    }
+    for member in &mut members {
+        member.partial = member.schemas.len() < records.len();
+    }
+    members
+}
+
+/// What the schemas of one member agree on.
+struct Shape<'a> {
+    /// The schemas below arrays and optional wrappers.
+    leaves: Vec<&'a Schema>,
+    value: Value,
+    arrays: usize,
+    /// Whether one of the wrappers is optional.
+    maybe: bool,
+}
+
+/// The shape of `schemas`, or `None` when they disagree about the value type
+/// or the arrays. Records agree whatever their fields are, since a record
+/// view reads the fields of the arm that was selected.
+fn shape<'a>(schemas: &[&'a Schema]) -> Option<Shape<'a>> {
+    let mut shape: Option<Shape<'a>> = None;
+    for schema in schemas {
+        let (inner, value, arrays, maybe) = leaf(schema);
+        let Some(shape) = &mut shape else {
+            shape = Some(Shape {
+                leaves: vec![inner],
+                value,
+                arrays,
+                maybe,
+            });
+            continue;
+        };
+        let agree = value == shape.value
+            && arrays == shape.arrays
+            && (value == Value::Record || *inner == *shape.leaves[0]);
+        if !agree {
+            return None;
+        }
+        shape.leaves.push(inner);
+        shape.maybe |= maybe;
+    }
+    shape
 }
 
 /// The value type below arrays and optional wrappers, the arrays crossed
@@ -125,20 +159,21 @@ fn leaf(mut schema: &Schema) -> (&Schema, Value, usize, bool) {
 }
 
 /// Every field of the success schema as a handle: the fields of a record in
-/// order, then the fields of each of its records in the same way.
+/// order, then the fields of each of its records in the same way. Records
+/// that one path reaches through different arms of a variant are merged.
 pub fn handles(schema: &Schema) -> Vec<HandleSpec> {
     let mut handles = Vec::new();
-    // Records still to visit, last first: the schema, its path, the arrays
-    // above it and whether it can be absent.
-    let mut pending: Vec<(&Schema, Vec<String>, usize, bool)> =
-        vec![(schema, Vec::new(), 0, false)];
-    while let Some((record, path, arrays, maybe)) = pending.pop() {
+    // Records still to visit, last first: the schemas, their path, the
+    // arrays above them and whether they can be absent.
+    let mut pending: Vec<(Vec<&Schema>, Vec<String>, usize, bool)> =
+        vec![(vec![schema], Vec::new(), 0, false)];
+    while let Some((records, path, arrays, maybe)) = pending.pop() {
         let mut children = Vec::new();
-        for member in members(record) {
+        for member in members(&records) {
             let mut path = path.clone();
             path.push(member.name.to_owned());
             let name = path.join("_");
-            let Some(schema) = member.schema else {
+            let Some(shape) = shape(&member.schemas) else {
                 handles.push(HandleSpec {
                     name,
                     path,
@@ -148,19 +183,18 @@ pub fn handles(schema: &Schema) -> Vec<HandleSpec> {
                 });
                 continue;
             };
-            let (inner, value, own, optional) = leaf(schema);
-            let depth = arrays + own;
-            let maybe = maybe || member.partial || optional;
+            let depth = arrays + shape.arrays;
+            let maybe = maybe || member.partial || shape.maybe;
             let fixed = depth <= DEEPEST_STATIC;
             handles.push(HandleSpec {
                 name,
                 path: path.clone(),
-                value: if fixed { value } else { Value::Dyn },
+                value: if fixed { shape.value } else { Value::Dyn },
                 depth: fixed.then_some(depth),
                 maybe,
             });
-            if value == Value::Record {
-                children.push((inner, path, depth, maybe));
+            if shape.value == Value::Record {
+                children.push((shape.leaves, path, depth, maybe));
             }
         }
         pending.extend(children.into_iter().rev());

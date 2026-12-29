@@ -278,7 +278,7 @@ fn choices_and_conditionals() {
         (
             "n: int\nc: if n > 1 then int else 0..\n",
             &[
-                "def read_1(r):",
+                "def read_1(r: ib.Read0[ib.Required]) -> ib.IntField[int]:",
                 "    return r.read(ib.int_)",
                 "",
                 "c, _ = b.field(\"c\").if_(n > 1, read_1, lambda r: r.read(ib.int_range(0)))",
@@ -439,7 +439,7 @@ fn a_long_value_moves_into_a_function_or_a_temporary() {
     assert_statements(&[(
         "type Order = layouts { \"L\" => lower by rows }\norder: Order\n",
         &[
-            "def read_1(r):",
+            "def read_1(r: ib.Read0[ib.Required]) -> ib.StrField[str]:",
             "    return r.read(ib.layouts({\"L\": ib.Packing.LOWER_BY_ROWS}))",
             "",
             "order = b.define_type(\"Order\", read_1)",
@@ -465,7 +465,7 @@ fn deep_blocks_move_into_functions() {
     let source = format!("{open}v: int\n{}", "}\n".repeat(depth));
     let code = code(&source);
     assert!(
-        code.contains("    def block_1(s_9):\n        with (\n"),
+        code.contains("    def block_1(s_9: ib.Scope0[ib.Required]) -> None:\n        with (\n"),
         "{code}"
     );
     assert!(code.contains("    ):\n        block_2(b9)\n"), "{code}");
@@ -492,4 +492,51 @@ fn an_annotation_breaks_as_ruff_breaks_one() {
             "]",
         ],
     )]);
+}
+
+/// The helper functions' annotations name the class of the block or reader
+/// they take, with its depth and presence, and what they return.
+#[test]
+fn helper_functions_have_the_types_of_what_they_take_and_return() {
+    assert_statements(&[
+        (
+            "type Pair = { a: int }\ntype M = [2] matrix[2, 2] bigint\n",
+            &[
+                "def read_1(r: ib.Read0[ib.Required]) -> ib.RecordField[ib.Record]:",
+                "    with r.block() as s:",
+                "        s.field(\"a\").read(ib.int_)",
+                "    return s.record",
+            ],
+        ),
+        // The arms of an `if` stand below the arrays before it, and inside a
+        // choice their handles may be absent.
+        (
+            "n: int\nv: choice {\n  \"p\" => p { q: [n] if n > 1 then { a: int } else { a: 0.. } }\n}\n",
+            &[
+                "def read_1(",
+                "    r: ib.Read1[ib.Maybe],",
+                ") -> ib.RecordField[list[ib.Record | None] | None]:",
+                "    with r.block() as s_2:",
+            ],
+        ),
+        // A conditional whose value is not kept has no depth.
+        (
+            "n: int\n_: if n > 1 then { a: int } else { a: 0.. }\n",
+            &["def read_1(r: ib.ReadN[ib.Maybe]) -> ib.DynField:"],
+        ),
+        // A nested conditional returns the handles of its arms.
+        (
+            "n: int\nd: if n > 1 then [1] int else if n > 2 then [2] int else [3] int\n",
+            &[
+                "def read_2(",
+                "    r: ib.Read0[ib.Required],",
+                ") -> tuple[ib.IntField[list[int]], ib.IntField[list[int]]]:",
+            ],
+        ),
+        // The functions of a comprehension take its binders.
+        (
+            "xs: [2] { ys: [2] { v: int } }\ncheck all(x in xs: all(y in x.ys: y.v > 0)) \"m\"\n",
+            &["def body_1(x: ib.RecordExpr) -> ib.BoolExpr:"],
+        ),
+    ]);
 }

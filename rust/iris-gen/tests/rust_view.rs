@@ -117,6 +117,37 @@ fn a_field_of_some_variant_arms_is_maybe_and_disagreeing_arms_are_dynamic() {
     assert_eq!(shape(partial, &["m", "x"]), (Value::Int, Some(0), true));
 }
 
+/// Records under one name in several arms have one handle at one depth, and
+/// their fields are merged below it, as the fields of the arms are.
+#[test]
+fn records_of_several_arms_are_merged_below_one_handle() {
+    let source = "m: choice {\n  \"a\" => a { rows: [2] { x: int, y: int, z: word } }\n  \
+                  \"b\" => b { rows: [] { x: 0.., y: float } }\n}";
+    assert_eq!(
+        shape(source, &["m", "rows"]),
+        (Value::Record, Some(1), false)
+    );
+    assert_eq!(
+        shape(source, &["m", "rows", "x"]),
+        (Value::Int, Some(1), false)
+    );
+    assert_eq!(shape(source, &["m", "rows", "y"]), (Value::Dyn, None, true));
+    assert_eq!(
+        shape(source, &["m", "rows", "z"]),
+        (Value::Str, Some(1), true)
+    );
+    // Records at different depths, and a record beside a scalar, are left to
+    // the data, with nothing below them.
+    for other in ["{ x: int }", "[2] [2] { x: int }", "[2] int"] {
+        let source = format!(
+            "m: choice {{\n  \"a\" => a {{ rows: [2] {{ x: int }} }}\n  \
+             \"b\" => b {{ rows: {other} }}\n}}"
+        );
+        assert_eq!(shape(&source, &["m", "rows"]), (Value::Dyn, None, true));
+        assert_eq!(all_handles(&source).len(), 2, "{source}");
+    }
+}
+
 #[test]
 fn locals_parameters_and_binders_have_no_handle() {
     let source =

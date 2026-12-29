@@ -5,6 +5,10 @@
 - The CMake package accepts, from version 1.0, a request for any earlier
   minor version of the same major version. Within 0.x it still accepts only
   the same minor version.
+- A view and a builder program have one handle for a field that several arms
+  of a choice reach by one path, also below an array that each arm has: the
+  WCNF view reads the clauses of either form with precise handles, where
+  `formula_clauses` was one dynamic handle.
 - Bound nesting without crashing. Every recursive form, including flat
   chains of `+`, `*`, `&&` or `||` and named readers expanded inside one
   another, counts against the nesting maximum of 256, and a reader spec

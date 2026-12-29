@@ -188,6 +188,16 @@
 
 ### Library
 
+- A view merges the records that one path reaches through several arms of a
+  choice, in every language and in `iris!` and builder programs: the WCNF
+  reader's `formula_clauses` is a list of records with handles for its
+  weights, literals, costs and marks of hard clauses, where it was one dynamic
+  handle. To migrate, regenerate the view and read `formula_clauses` as
+  records. Only a field whose arms disagree on its value type or depth keeps a
+  dynamic handle.
+- The helper functions of a generated Python builder program have parameter
+  and return annotations, so pyright and mypy accept the program in strict
+  mode.
 - The spans of an error document name their origin, the name that the reader
   spec, library or input was given; `origin` used to be null.
 - gecode-iris-conformance compares the message of a failed check in Iris 1.0,

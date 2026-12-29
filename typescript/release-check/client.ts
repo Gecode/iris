@@ -18,11 +18,9 @@ import {
   NarrowingError,
   Spec,
   type BigIntRecordValue,
-  type BigIntValue,
   type BigIntViewOf,
   type Handle,
   type RecordValue,
-  type Value,
   type ViewOf,
 } from "gecode-iris";
 import * as jobshop from "./jobshop.ts";
@@ -65,13 +63,20 @@ export type WcnfPins = [
   Pin<Equal<typeof wcnf.formula_vars, Handle<"int", 0, "maybe">>>,
   Pin<Equal<typeof wcnf.formula_n, Handle<"int", 0, "maybe">>>,
   Pin<Equal<typeof wcnf.formula_top, Handle<"bigint", 0, "maybe">>>,
-  Pin<Equal<typeof wcnf.formula_clauses, Handle<"dyn", null, "maybe">>>,
+  Pin<Equal<typeof wcnf.formula_clauses, Handle<"record", 1, "required">>>,
+  Pin<Equal<typeof wcnf.formula_clauses_weight, Handle<"bigint", 1, "maybe">>>,
+  Pin<Equal<typeof wcnf.formula_clauses_literals, Handle<"int", 2, "required">>>,
+  Pin<Equal<typeof wcnf.formula_clauses_hard, Handle<"bool", 1, "maybe">>>,
+  Pin<Equal<typeof wcnf.formula_clauses_cost, Handle<"record", 1, "maybe">>>,
+  Pin<Equal<typeof wcnf.formula_clauses_cost_weight, Handle<"bigint", 1, "maybe">>>,
   Pin<Equal<ViewOf<typeof wcnf.formula>, RecordValue>>,
   Pin<Equal<ViewOf<typeof wcnf.formula_vars>, number | undefined>>,
   Pin<Equal<ViewOf<typeof wcnf.formula_top>, number | undefined>>,
   Pin<Equal<BigIntViewOf<typeof wcnf.formula_top>, bigint | undefined>>,
-  Pin<Equal<ViewOf<typeof wcnf.formula_clauses>, Value | undefined>>,
-  Pin<Equal<BigIntViewOf<typeof wcnf.formula_clauses>, BigIntValue | undefined>>,
+  Pin<Equal<ViewOf<typeof wcnf.formula_clauses>, RecordValue[]>>,
+  Pin<Equal<BigIntViewOf<typeof wcnf.formula_clauses>, BigIntRecordValue[]>>,
+  Pin<Equal<ViewOf<typeof wcnf.formula_clauses_literals>, number[][]>>,
+  Pin<Equal<BigIntViewOf<typeof wcnf.formula_clauses_cost_weight>, (bigint | null)[] | undefined>>,
   Pin<Equal<BigIntRecordValue["$tag"], string | undefined>>,
 ];
 
@@ -117,8 +122,38 @@ checkView(wcnf, {
   formula_top: { path: ["formula", "top"], valueType: "bigint", depth: 0, presence: "maybe" },
   formula_clauses: {
     path: ["formula", "clauses"],
-    valueType: "dyn",
-    depth: null,
+    valueType: "record",
+    depth: 1,
+    presence: "required",
+  },
+  formula_clauses_weight: {
+    path: ["formula", "clauses", "weight"],
+    valueType: "bigint",
+    depth: 1,
+    presence: "maybe",
+  },
+  formula_clauses_literals: {
+    path: ["formula", "clauses", "literals"],
+    valueType: "int",
+    depth: 2,
+    presence: "required",
+  },
+  formula_clauses_hard: {
+    path: ["formula", "clauses", "hard"],
+    valueType: "bool",
+    depth: 1,
+    presence: "maybe",
+  },
+  formula_clauses_cost: {
+    path: ["formula", "clauses", "cost"],
+    valueType: "record",
+    depth: 1,
+    presence: "maybe",
+  },
+  formula_clauses_cost_weight: {
+    path: ["formula", "clauses", "cost", "weight"],
+    valueType: "bigint",
+    depth: 1,
     presence: "maybe",
   },
 });
@@ -244,10 +279,20 @@ assert.deepEqual(legacy.get(wcnf.formula_clauses, { bigint: true }), [
   { weight: 2n ** 63n - 1n, literals: [-2n], hard: false },
 ]);
 
-// The current form has no legacy fields, and its weights come through paths.
+// Handles read through both arms, and a field that only the other arm has is
+// null at each clause.
+const heavy = 2n ** 63n - 1n;
+assert.deepEqual(legacy.get(wcnf.formula_clauses_weight, { bigint: true }), [heavy, heavy]);
+assert.deepEqual(legacy.get(wcnf.formula_clauses_literals), [[-1], [-2]]);
+assert.deepEqual(legacy.get(wcnf.formula_clauses_hard), [false, false]);
+assert.deepEqual(legacy.get(wcnf.formula_clauses_cost_weight), [null, null]);
+
+// The current form has no legacy fields.
 const current = maxsat.read("h 1 2 -3 0\n5 -1 0\n", "current.wcnf");
 assert.equal(current.get(wcnf.formula_top), undefined);
 assert.equal(current.get(wcnf.formula, { bigint: true }).$tag, "current");
+assert.deepEqual(current.get(wcnf.formula_clauses_literals), [[1, 2, -3], [-1]]);
+assert.deepEqual(current.get(wcnf.formula_clauses_cost_weight), [null, 5]);
 assert.equal(current.get(["formula", "clauses", 0, "cost", "$tag"]), "hard");
 assert.equal(current.get(["formula", "clauses", 1, "cost", "weight"], { bigint: true }), 5n);
 assert.deepEqual(JSON.parse(JSON.stringify(current)).formula.clauses[1], {

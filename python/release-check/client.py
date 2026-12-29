@@ -18,7 +18,6 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
-from typing import Any
 
 import numpy as np
 import view_jobshop as jobshop
@@ -64,7 +63,18 @@ def check_view_names() -> None:
     expect(handle_names(qaplib) == {"n", "a", "b"}, f"QAPLIB {sorted(handle_names(qaplib))}")
     expect(
         handle_names(wcnf)
-        == {"formula", "formula_vars", "formula_n", "formula_top", "formula_clauses"},
+        == {
+            "formula",
+            "formula_vars",
+            "formula_n",
+            "formula_top",
+            "formula_clauses",
+            "formula_clauses_weight",
+            "formula_clauses_literals",
+            "formula_clauses_hard",
+            "formula_clauses_cost",
+            "formula_clauses_cost_weight",
+        },
         f"WCNF handles {sorted(handle_names(wcnf))}",
     )
     paths = {
@@ -77,6 +87,7 @@ def check_view_names() -> None:
         qaplib.a: ("a",),
         wcnf.formula_top: ("formula", "top"),
         wcnf.formula_clauses: ("formula", "clauses"),
+        wcnf.formula_clauses_cost_weight: ("formula", "clauses", "cost", "weight"),
     }
     for handle, path in paths.items():
         expect(handle.path == path, f"path {handle.path} of {handle!r}")
@@ -98,14 +109,20 @@ def check_handle_types() -> None:
     assert_type(wcnf.formula_vars, iris.IntField[int | None])
     assert_type(wcnf.formula_n, iris.IntField[int | None])
     assert_type(wcnf.formula_top, iris.BigIntField[int | None])
-    assert_type(wcnf.formula_clauses, iris.DynField)
+    assert_type(wcnf.formula_clauses, iris.RecordField[list[iris.Record]])
+    assert_type(wcnf.formula_clauses_weight, iris.BigIntField[list[int | None] | None])
+    assert_type(wcnf.formula_clauses_literals, iris.IntField[list[list[int]]])
+    assert_type(wcnf.formula_clauses_hard, iris.BoolField[list[bool | None] | None])
+    assert_type(wcnf.formula_clauses_cost, iris.RecordField[list[iris.Record | None] | None])
+    assert_type(wcnf.formula_clauses_cost_weight, iris.BigIntField[list[int | None] | None])
     classes = {
         jobshop.n: iris.IntField,
         jobshop.jobs: iris.RecordField,
         jobshop.jobs_steps_machine: iris.IntField,
         qaplib.a: iris.MatrixField,
         wcnf.formula_top: iris.BigIntField,
-        wcnf.formula_clauses: iris.DynField,
+        wcnf.formula_clauses: iris.RecordField,
+        wcnf.formula_clauses_hard: iris.BoolField,
     }
     for handle, cls in classes.items():
         expect(type(handle) is cls, f"class {type(handle).__name__} of {handle!r}")
@@ -266,9 +283,22 @@ def check_wcnf(specs: Path) -> None:
     expect(legacy[wcnf.formula_vars] == 2 and legacy[wcnf.formula_n] == 2, "the p line")
     expect(iris.tag(legacy[wcnf.formula]) == "legacy", "the legacy arm")
     clauses = legacy[wcnf.formula_clauses]
-    assert_type(clauses, Any)
-    # Projections and columns stop at a variant of several arms; a column of
-    # the selected arm's array reads the weights.
+    assert_type(clauses, list[iris.Record])
+    expect(clauses[1]["weight"] == heavy, "a legacy clause")
+    # Handles read through both arms, and a field that only the other arm
+    # has is absent.
+    exact = legacy[wcnf.formula_clauses_weight]
+    assert_type(exact, list[int | None] | None)
+    expect(exact == [heavy, heavy], f"weights {exact}")
+    expect(legacy[wcnf.formula_clauses_literals] == [[-1], [-2]], "the legacy literals")
+    expect(legacy[wcnf.formula_clauses_hard] == [False, False], "the soft clauses")
+    expect(legacy[wcnf.formula_clauses_cost_weight] == [None, None], "the other arm's weights")
+    current = spec.read(b"h 1 2 -3 0\n5 -1 0\n")
+    expect(current[wcnf.formula_clauses_literals] == [[1, 2, -3], [-1]], "the current literals")
+    expect(current[wcnf.formula_clauses_cost_weight] == [None, 5], "the current weights")
+    expect(current[wcnf.formula_clauses_weight] == [None, None], "the legacy arm's weights")
+    # Projections and columns of paths stop at a variant of several arms; a
+    # column of the selected arm's array reads the weights as one buffer.
     selected = legacy["formula", "clauses"]
     assert isinstance(selected, iris.Array)
     weights = selected.column("weight")

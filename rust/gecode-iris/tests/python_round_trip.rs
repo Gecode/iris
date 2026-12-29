@@ -1,7 +1,8 @@
 //! Round-trips every spec of the corpus roots that `iris check` accepts,
 //! with its libraries, through the Python builder. Each builder program and the
 //! spec's view are generated, checked with `ruff format --check`, `ruff
-//! check` and `ty`, and run in one Python process, which builds each spec
+//! check`, `ty`, and pyright and mypy in strict mode, and run in one Python
+//! process, which builds each spec
 //! (checking every handle the builder made against the schema), records what
 //! it prints, gives each view handle the type and path of the builder's
 //! handle of that name, and reads each case through the built spec, comparing
@@ -11,8 +12,9 @@
 //! of the backend go the same way, and specs at the nesting limits of the
 //! syntax have only their builder programs checked and run.
 //!
-//! `IRIS_PYTHON` names an interpreter that has `gecode_iris`, ruff and ty,
-//! such as `python/.venv/bin/python` after the `python/` setup in AGENTS.md.
+//! `IRIS_PYTHON` names an interpreter that has `gecode_iris`, ruff, ty,
+//! pyright and mypy, such as `python/.venv/bin/python` after the `python/`
+//! setup in AGENTS.md.
 #[path = "../../iris-gen/tests/equal_operands/mod.rs"]
 mod equal_operands;
 #[path = "../../iris-gen/tests/layout_forms/mod.rs"]
@@ -115,7 +117,7 @@ struct Generated {
 }
 
 #[test]
-#[ignore = "needs IRIS_PYTHON, an interpreter with gecode_iris, ruff and ty"]
+#[ignore = "needs IRIS_PYTHON, an interpreter with gecode_iris, ruff, ty, pyright and mypy"]
 fn accepted_specs_round_trip_through_the_python_builder() {
     std::thread::Builder::new()
         .stack_size(STACK)
@@ -127,7 +129,7 @@ fn accepted_specs_round_trip_through_the_python_builder() {
 
 fn round_trip_every_spec() {
     let python = std::env::var_os("IRIS_PYTHON")
-        .expect("IRIS_PYTHON names an interpreter with gecode_iris, ruff and ty");
+        .expect("IRIS_PYTHON names an interpreter with gecode_iris, ruff, ty, pyright and mypy");
     let specs = corpus();
     let project = Project::new(python);
     let mut generated = Vec::new();
@@ -339,6 +341,11 @@ impl Project {
             }
             fs::create_dir_all(path).unwrap();
         }
+        fs::write(
+            root.join("pyrightconfig.json"),
+            r#"{"include": ["src"], "typeCheckingMode": "strict", "pythonVersion": "3.10"}"#,
+        )
+        .unwrap();
         fs::write(root.join("run_all.py"), format!("{HELPERS}{RUNNER}")).unwrap();
         Self { root, python }
     }
@@ -366,7 +373,8 @@ impl Project {
 
     /// Format, lint and type-check every module with the settings that the
     /// generated code promises: ruff's defaults for Python 3.10 with the
-    /// repository's extra rules, and ty for Python 3.10.
+    /// repository's extra rules, and ty, pyright in strict mode and mypy with
+    /// `--strict`, each for Python 3.10.
     fn check(&self) {
         let ruff = ["-m", "ruff"];
         let target = ["--isolated", "--target-version", "py310"];
@@ -385,6 +393,13 @@ impl Project {
         types.args(["-m", "ty", "check", "--python-version", "3.10", "--python"]);
         types.arg(&self.python).arg("src");
         expect_success(types, "ty check");
+        let mut pyright = self.python();
+        pyright.args(["-m", "pyright", "--pythonpath"]);
+        pyright.arg(&self.python).arg("-p").arg(&self.root);
+        expect_success(pyright, "pyright");
+        let mut mypy = self.python();
+        mypy.args(["-m", "mypy", "--strict", "--python-version", "3.10", "src"]);
+        expect_success(mypy, "mypy");
     }
 
     /// Run every builder in one process, and return the number of handle

@@ -169,6 +169,10 @@
   so a spec of 256 nested blocks reads instead of trapping.
 - The conformance driver's message for `catalog --format dzn` is the Rust
   driver's.
+- A view and a builder program have one handle for a field that several arms
+  of a choice reach by one path, also below an array that each arm has: the
+  WCNF view reads the clauses of either form with precise handles, where
+  `formula_clauses` was one dynamic handle.
 - The spans of an error document name their origin, the name that the reader
   spec, library or input was given; `origin` used to be null.
 

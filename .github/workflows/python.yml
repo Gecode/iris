@@ -354,7 +354,7 @@ jobs:
         with:
           name: wheel-manylinux-x86_64
           path: dist
-      - name: Install wheel with ruff and ty
+      - name: Install wheel with ruff, ty, pyright and mypy
         working-directory: python
         run: |
           uv venv --python "${{ matrix.python }}" "$RUNNER_TEMP/iris-env"

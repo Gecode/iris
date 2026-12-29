@@ -167,6 +167,42 @@ fn handle_type(value: Value, depth: Option<usize>, maybe: bool, handles: Handles
     Doc::Subscript(format!("{alias}.{class}"), Box::new(doc))
 }
 
+/// The class of an expression of `value` in `gecode_iris.build`. A matrix is
+/// an expression whose type is left to the reader spec.
+fn expr_type(value: Value) -> Doc {
+    let class = match value {
+        Value::Int => "IntExpr",
+        Value::BigInt => "BigIntExpr",
+        Value::Float => "FloatExpr",
+        Value::Bool => "BoolExpr",
+        Value::Str => "StrExpr",
+        Value::Record => "RecordExpr",
+        Value::Matrix(_) | Value::Dyn => "DynExpr",
+    };
+    Doc::Atom(format!("ib.{class}"))
+}
+
+/// The class of a named reader of `value` that adds `arrays` arrays:
+/// `ib.DynReader` for more than two arrays or a value that no reader class
+/// names.
+fn reader_type(value: Value, arrays: usize) -> Doc {
+    let reader = match value {
+        Value::Int => "ib.IntReader",
+        Value::BigInt => "ib.BigIntReader",
+        Value::Float => "ib.FloatReader",
+        Value::Str => "ib.StrReader",
+        Value::Record => "ib.RecordReader",
+        Value::Matrix(Cell::Float) => "ib.MatrixReader[float]",
+        Value::Matrix(_) => "ib.MatrixReader[int]",
+        Value::Bool | Value::Dyn => return Doc::Atom("ib.DynReader".into()),
+    };
+    Doc::Atom(match arrays {
+        0 => reader.into(),
+        1 | 2 => format!("ib.Array{arrays}[{reader}]"),
+        _ => "ib.DynReader".into(),
+    })
+}
+
 /// The handle type of `spec`, with the classes of `handles`.
 fn spec_type(spec: &HandleSpec, handles: Handles) -> Doc {
     handle_type(spec.value, spec.depth, spec.maybe, handles)
@@ -199,6 +235,8 @@ enum Doc {
     Dict(Vec<(Doc, Doc)>),
     /// `head[inner]`.
     Subscript(String, Box<Doc>),
+    /// `tuple[items]`, the type of several values.
+    Types(Vec<Doc>),
     /// `a | b`, only inside brackets.
     Union(Vec<Doc>),
     /// `name=value`, a keyword argument.
@@ -221,6 +259,7 @@ impl Doc {
                 format!("{{{}}}", items.join(", "))
             }
             Doc::Subscript(head, inner) => format!("{head}[{}]", inner.flat()),
+            Doc::Types(items) => format!("tuple[{}]", joined(items)),
             Doc::Union(items) => items.iter().map(Doc::flat).collect::<Vec<_>>().join(" | "),
             Doc::Keyword(name, value) if name.is_empty() || name.ends_with(' ') => {
                 format!("{name}{}", value.flat())
@@ -271,6 +310,8 @@ impl Doc {
             Doc::Subscript(name, inner) => {
                 bracketed(&format!("{name}["), vec![(**inner).clone()], true, "]")
             }
+            // The comma after the last item keeps the items one to a line.
+            Doc::Types(items) => bracketed("tuple[", items.clone(), false, "]"),
             Doc::Union(items) => {
                 let mut lines = items[0].lines(indent, head, "");
                 for (index, item) in items.iter().enumerate().skip(1) {

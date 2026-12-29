@@ -6,8 +6,9 @@
 //! `ib.over(domain).all(lambda v: body)`; a body that holds another
 //! comprehension or a long part becomes a function of its own beside the
 //! statement, taking the binders it uses, so lambdas never nest.
-use super::quoted;
+use super::{Doc, expr_type, quoted};
 use crate::program::{Binary, DefId, Definition, Expr, Function, Op, Quantifier, Value};
+use std::collections::HashMap;
 
 const ATOM: u8 = 10;
 const UNARY: u8 = 9;
@@ -120,6 +121,9 @@ pub(super) trait Scope {
     fn binder(&self, def: DefId) -> String;
     /// A new numbered name, such as `e3`.
     fn fresh(&mut self, prefix: &str) -> String;
+    /// The line that starts the function `name`, whose signature is laid out
+    /// where the function goes.
+    fn signature(&mut self, name: &str, parameters: Vec<(String, Doc)>, returns: Doc) -> String;
 }
 
 /// A comprehension's body or filter being rendered.
@@ -146,6 +150,8 @@ pub(super) struct Renderer<'a> {
     frames: Vec<Frame>,
     /// The Python type of each binder of the expression.
     binders: Vec<(DefId, Value)>,
+    /// The Python type of each name that a comprehension's function has.
+    locals: HashMap<String, Value>,
 }
 
 impl<'a> Renderer<'a> {
@@ -156,6 +162,7 @@ impl<'a> Renderer<'a> {
             preamble: Vec::new(),
             frames: Vec::new(),
             binders: Vec::new(),
+            locals: HashMap::new(),
         }
     }
 
@@ -182,6 +189,7 @@ impl<'a> Renderer<'a> {
                     }
                 }
                 frame.own.push(name.clone());
+                self.locals.insert(name.clone(), operand.value);
             }
         }
         let locals = if owner.is_some() {
@@ -206,6 +214,7 @@ impl<'a> Renderer<'a> {
                 if !self.binders.iter().any(|(known, _)| *known == binder) {
                     let value = stack.last().map_or(Value::Dyn, |domain| domain.value);
                     self.binders.push((binder, value));
+                    self.locals.insert(name.clone(), value);
                 }
                 self.frames.push(Frame {
                     binder: name,
@@ -500,10 +509,17 @@ impl<'a> Renderer<'a> {
     /// beside the statement that the lambda calls.
     fn function(&mut self, scope: &mut dyn Scope, body: Operand) -> Operand {
         let frame = self.frames.pop().expect("a frame");
-        let (text, value) = match frame.want {
-            Value::Bool => (body.argument(Value::Bool), Value::Bool),
-            _ if body.value.additive() => (body.expression(), body.value),
-            _ => (body.dynamic(), Value::Dyn),
+        let (text, value, returns) = match frame.want {
+            Value::Bool => {
+                let returns = match body.value {
+                    Value::Bool if body.bare => Doc::Atom("bool".into()),
+                    Value::Bool => expr_type(Value::Bool),
+                    _ => expr_type(Value::Dyn),
+                };
+                (body.argument(Value::Bool), Value::Bool, returns)
+            }
+            _ if body.value.additive() => (body.expression(), body.value, expr_type(body.value)),
+            _ => (body.dynamic(), Value::Dyn, expr_type(Value::Dyn)),
         };
         let body = Operand {
             text,
@@ -527,7 +543,14 @@ impl<'a> Renderer<'a> {
         let name = scope.fresh("body_");
         let mut parameters = vec![frame.binder.clone()];
         parameters.extend(captures.iter().cloned());
-        let mut lines = vec![(0, format!("def {name}({}):", parameters.join(", ")))];
+        let typed = parameters
+            .iter()
+            .map(|name| {
+                let value = self.locals.get(name).copied().unwrap_or(Value::Dyn);
+                (name.clone(), expr_type(value))
+            })
+            .collect();
+        let mut lines = vec![(0, scope.signature(&name, typed, returns))];
         lines.extend(
             frame
                 .lines

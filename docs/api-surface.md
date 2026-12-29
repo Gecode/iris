@@ -772,10 +772,11 @@ QAPLIB and WCNF. It names every handle and its type, pins what
 `data[handle]` returns with `assert_type`, passes mypy and pyright in strict
 mode, compares typed with dynamic access, and checks errors, narrowing,
 retained results and selection. CI runs it against the manylinux wheel on
-Python 3.10 and 3.15. It found that the WCNF view stops at the dynamic
-`formula_clauses`, since projections and columns cannot pass through a
-variant of several arms; a typed weight is a question for views and
-routing, not for Python.
+Python 3.10 and 3.15. It found that the WCNF view stopped at a dynamic
+`formula_clauses`. A view now merges the records that the arms of a choice
+have at one path, so the clauses, literals, weights and costs have precise
+handles, in every language. Projections and columns by path still stop at a
+variant of several arms.
 
 **The builder trial.**
 
@@ -784,14 +785,11 @@ routing, not for Python.
   `tests/test_format_builders.py` reads every format case through them.
 - Generated examples: `iris gen builder --lang python` prints a program
   for each of the 13 format specs; each runs, and what it prints compares
-  equal with the original as a syntax tree. In strict mode 6 programs do
-  not type-check: mypy reports 11 unannotated helper functions, such as
-  `def read_1(r):`, and pyright 142 errors. Without strict mode, mypy passes
-  and pyright still reports 15 errors in 3 programs: with an unannotated
-  reader function `define_type` falls to its first overload, so a named
-  type of floats or bigints reads as an `IntField`, and a string default of
-  `read_or` matches no overload. The round trip checks generated programs
-  with ruff and ty only.
+  equal with the original as a syntax tree. Their helper functions have
+  parameter and return annotations, such as
+  `def read_1(r: ib.Read0[ib.Required]) -> ib.IntField[int]:`, and the round
+  trip checks every generated program and view with pyright and mypy in
+  strict mode, as well as with ruff and ty.
 - Diagnostics, in scratch copies of the job shop and DIMACS CNF builders: a
   statement on an outer scope inside an open block is kind `"scope"` ("this
   statement goes to a block that is not the innermost open one"); a computed
@@ -880,9 +878,8 @@ with dynamic access and checks matrices, bigints, errors with their spans,
 narrowing, retained results and selection. CI runs it on Node 22 and 26.
 It found two things:
 
-- The WCNF view stops at the dynamic `formula_clauses`, since projections
-  cannot pass through a variant of several arms; the client reads the
-  weights through paths. Python found the same.
+- The WCNF view stopped at a dynamic `formula_clauses`. It now has precise
+  handles below it, as described for Python.
 - `$tag` on `RecordValue` and `BigIntRecordValue` was typed as a field
   value. It is now `string | undefined` through an intersection type,
   which also type-checks in the package check's consumer without
@@ -1088,9 +1085,9 @@ pins every handle's type and what `Data::get` returns for it with
 checks preparation errors, an input bound with its whole error document,
 selection, `read_all`, the catalog, the caller's limit, narrowing with its
 path, results that outlive their spec and later reads, and reads on
-threads. As in Python and TypeScript, the WCNF view stops at the dynamic
-`formula_clauses`, so its weights are read through `iris::Values` and
-paths.
+threads. As in Python and TypeScript, the clauses of the WCNF view have
+precise handles, through which the client reads the weights and literals of
+both forms.
 
 **Open questions.**
 

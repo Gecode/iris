@@ -148,6 +148,12 @@
   can be compared.
 - A `Spec` holds the parsed spec and shares it between threads, where it
   used to parse its source again for each read.
+- A view and a builder program have one handle for a field that several arms
+  of a choice reach by one path, also below an array that each arm has: the
+  WCNF view reads the clauses of either form with precise handles, where
+  `formula_clauses` was one dynamic handle.
+- The helper functions of a program from `iris gen builder --lang python` have
+  annotations, so pyright and mypy accept the program in strict mode.
 - The spans of an error document name their origin, the name that the reader
   spec, library or input was given; `origin` used to be null.
 

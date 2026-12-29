@@ -11,7 +11,7 @@ mod suite;
 mod view;
 
 use gecode_iris::handle::{
-    BigInt, Column, D0, D1, D2, DynDepth, Field, Int, Matrix, Maybe, Record, Required, Rows,
+    BigInt, Column, D0, D1, D2, Field, Int, Matrix, Maybe, Record, Required, Rows,
 };
 use gecode_iris::record::IntMatrix;
 use gecode_iris::{
@@ -375,7 +375,10 @@ fn wcnf() {
     let formula: Field<Record> = wcnf.formula;
     let top: Field<BigInt, D0, Maybe> = wcnf.formula_top;
     let vars: Field<Int, D0, Maybe> = wcnf.formula_vars;
-    let clauses: Field<gecode_iris::handle::Dyn, DynDepth, Maybe> = wcnf.formula_clauses;
+    let clauses: Field<Record, D1> = wcnf.formula_clauses;
+    let weights: Field<BigInt, D1, Maybe> = wcnf.formula_clauses_weight;
+    let literals: Field<Int, D2> = wcnf.formula_clauses_literals;
+    let costs: Field<BigInt, D1, Maybe> = wcnf.formula_clauses_cost_weight;
     let input = b"p wcnf 2 2 18446744073709551615\n\
                   9223372036854775807 -1 0\n9223372036854775807 -2 0\n";
     let data = wcnf.spec.read(input, "top.wcnf", &Params::new()).unwrap();
@@ -386,7 +389,23 @@ fn wcnf() {
     );
     assert_eq!(data.get(vars), Some(2));
     assert_eq!(data.get(formula).arm().unwrap().tag, "legacy");
-    assert!(!data.get(clauses).is_absent());
+    assert_eq!(data.get(clauses).iter().count(), 2);
+    // A handle reads through both arms, and a field that only the other arm
+    // has is absent.
+    let exact: Vec<Option<&str>> = data
+        .get(weights)
+        .unwrap()
+        .iter()
+        .map(|weight| weight.map(gecode_iris::BigInt::as_str))
+        .collect();
+    assert_eq!(exact, [Some("9223372036854775807"); 2]);
+    assert!(data.get(costs).unwrap().iter().all(|cost| cost.is_none()));
+    let rows: Vec<Vec<i64>> = data
+        .get(literals)
+        .iter()
+        .map(|row| row.iter().collect())
+        .collect();
+    assert_eq!(rows, [[-1], [-2]]);
     let narrowed: Option<u64> = data.narrow(top).unwrap();
     assert_eq!(narrowed, Some(u64::MAX));
     let error = data.narrow::<i64, _>(top).unwrap_err();
@@ -408,6 +427,13 @@ fn wcnf() {
     assert_eq!(current.get(top), None);
     assert_eq!(current.narrow::<u64, _>(top).unwrap(), None);
     assert_eq!(wcnf.root(&current).formula().tag(), "current");
+    let soft: Vec<Option<&str>> = current
+        .get(costs)
+        .unwrap()
+        .iter()
+        .map(|weight| weight.map(gecode_iris::BigInt::as_str))
+        .collect();
+    assert_eq!(soft, [None, Some("5")]);
     let clauses = current.record().unwrap().root().field("formula").unwrap();
     let soft = clauses.field("clauses").unwrap().index(1).unwrap();
     let weight = soft.field("cost").unwrap().field("weight").unwrap();

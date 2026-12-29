@@ -8,11 +8,15 @@
 //! the spec.
 use super::expr::{Operand, Renderer, Scope};
 use super::names::Identifiers;
-use super::{Doc, Handles, LINE_WIDTH, TAB, declared, handle_type, indented, quoted, spec_type};
+use super::{
+    Doc, Handles, LINE_WIDTH, TAB, declared, expr_type, handle_type, indented, quoted, reader_type,
+    spec_type,
+};
 use crate::program::{
-    Bound, BranchKind, DefId, DefKind, Event, Expr, Finish, HandleSource, Leaf, MatrixLayout,
+    Bound, BranchKind, Cell, DefId, DefKind, Event, Expr, Finish, HandleSource, Leaf, MatrixLayout,
     Modifier, Packing, Pattern, Payload, Piece, Prefix, Program, Range, Scalar, Value,
 };
+use crate::view::DEEPEST_STATIC;
 use std::collections::{HashMap, HashSet};
 
 /// The deepest indentation of a block's statements before the block moves
@@ -34,10 +38,62 @@ enum Bind {
     Tuple(Vec<Bind>),
 }
 
+/// Where a block, or the field that a chain writes, stands: the arrays above
+/// it, `None` when the builder's classes do not count them, and whether its
+/// handles may be absent. These are the depth and the type argument of the
+/// builder's classes, such as `ib.Scope1[ib.Maybe]`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Place {
+    depth: Option<usize>,
+    maybe: bool,
+}
+
+impl Place {
+    const ROOT: Self = Self {
+        depth: Some(0),
+        maybe: false,
+    };
+    /// Inside a reader whose value is not kept.
+    const DISCARDED: Self = Self {
+        depth: None,
+        maybe: true,
+    };
+
+    fn below(self, arrays: usize) -> Self {
+        Self {
+            depth: self
+                .depth
+                .map(|depth| depth + arrays)
+                .filter(|depth| *depth <= DEEPEST_STATIC),
+            ..self
+        }
+    }
+
+    fn absent(self) -> Self {
+        Self {
+            maybe: true,
+            ..self
+        }
+    }
+
+    /// The class `name` of this depth and presence.
+    fn class(self, name: &str) -> Doc {
+        let depth = match self.depth {
+            Some(depth) => depth.to_string(),
+            None => "N".into(),
+        };
+        let presence = if self.maybe { "Maybe" } else { "Required" };
+        Doc::Atom(format!("ib.{name}{depth}[ib.{presence}]"))
+    }
+}
+
 /// A variable that holds a definition.
 #[derive(Debug, Clone)]
 struct Var {
     name: String,
+    /// The type of the variable: a handle's, an expression's, a reader's or
+    /// a block's.
+    annotation: Doc,
     /// A block or a choice, whose handle is its `record`.
     record: bool,
     /// The function that defines it.
@@ -59,7 +115,7 @@ struct Function {
     parent: Option<usize>,
     /// The parameters of a helper: the block's scope first, then the
     /// variables it uses from the functions that call it.
-    parameters: Vec<String>,
+    parameters: Vec<(String, Doc)>,
     /// Lines with their indentation in the module.
     lines: Vec<(usize, String)>,
     /// The definitions its variables hold, in order.
@@ -73,6 +129,8 @@ struct Arg {
     keyword: Option<&'static str>,
     doc: Doc,
     movable: bool,
+    /// The parameter and return types of a lambda that finishes a reader.
+    signature: Option<(Doc, Doc)>,
 }
 
 impl Arg {
@@ -82,6 +140,7 @@ impl Arg {
             keyword: None,
             doc: Doc::Atom(text),
             movable,
+            signature: None,
         }
     }
 
@@ -90,6 +149,7 @@ impl Arg {
             keyword: None,
             doc,
             movable: true,
+            signature: None,
         }
     }
 
@@ -98,6 +158,18 @@ impl Arg {
             keyword: None,
             doc: Doc::Atom(text),
             movable: false,
+            signature: None,
+        }
+    }
+
+    /// A function that finishes a reader, with its parameter and return
+    /// types.
+    fn function(doc: Doc, signature: (Doc, Doc)) -> Self {
+        Self {
+            keyword: None,
+            doc,
+            movable: false,
+            signature: Some(signature),
         }
     }
 
@@ -119,16 +191,39 @@ struct Chain {
     /// Whether the chain is the value of its function, an `if` arm or a
     /// `type` body.
     value: bool,
+    /// Where the field that it writes stands so far.
+    place: Place,
+    /// Whether its value is not kept, so that it has no handle.
+    discarded: bool,
+    /// The presence of the block of an arm, which a default gives back.
+    block_maybe: bool,
 }
 
 impl Chain {
-    fn new(receiver: String, target: Option<DefId>) -> Self {
+    fn new(receiver: String, target: Option<DefId>, place: Place) -> Self {
         Self {
             receiver,
             calls: Vec::new(),
             target,
             value: false,
+            place,
+            discarded: false,
+            block_maybe: place.maybe,
         }
+    }
+
+    /// The value of its function: an arm of an `if` or the body of a `type`.
+    fn returned(target: Option<DefId>, place: Place) -> Self {
+        Self {
+            value: true,
+            ..Self::new("r".into(), target, place)
+        }
+    }
+
+    /// The chain with a value that is not kept.
+    fn discard(&mut self) {
+        self.discarded = true;
+        self.place = Place::DISCARDED;
     }
 
     fn call(&mut self, method: &str, arguments: Vec<Arg>) {
@@ -150,6 +245,8 @@ enum Kind {
     Root,
     /// A `with` block whose statements call its scope.
     Scope,
+    /// The block of `instances`.
+    Instances,
     Arms,
     Choice,
     /// The reader chain of an `after` arm.
@@ -164,18 +261,40 @@ enum Kind {
     },
 }
 
+impl Kind {
+    /// Whether it is a `with` block.
+    fn is_block(&self) -> bool {
+        matches!(
+            self,
+            Kind::Scope | Kind::Instances | Kind::Arms | Kind::Choice
+        )
+    }
+
+    /// The class of the variable of a `with` block at `place`.
+    fn block_type(&self, place: Place) -> Doc {
+        match self {
+            Kind::Instances => atom("ib.Instances"),
+            Kind::Arms => place.class("Arms"),
+            Kind::Choice => place.class("Choice"),
+            _ => place.class("Scope"),
+        }
+    }
+}
+
 struct IfArms {
     /// The chain that `if_` ends.
     chain: Chain,
     condition: Arg,
-    /// Each arm's function, as a lambda or a name, and its value.
-    arms: Vec<(Doc, Bind)>,
+    /// Each arm's function, as a lambda or a name, with what it returns.
+    arms: Vec<(Doc, Bind, Doc)>,
     /// Whether the `if` is the value of the enclosing function.
     value: bool,
 }
 
 struct Context {
     kind: Kind,
+    /// Where the block or the reader stands.
+    place: Place,
     /// The variable that its statements call.
     receiver: String,
     /// Whether a statement called the receiver.
@@ -193,8 +312,8 @@ struct Context {
     /// The lines of the function when it opened.
     start: usize,
     chain: Option<Chain>,
-    /// The value of a `Read` function and what it binds.
-    value: Option<(String, Bind)>,
+    /// The value of a `Read` function, what it binds and its type.
+    value: Option<(String, Bind, Doc)>,
     /// The levels its statements lose when `with` statements merge.
     saved: usize,
     /// The ordinal of a `with` that opened while its body was empty.
@@ -210,6 +329,10 @@ struct Writer<'a> {
     identifiers: Identifiers,
     numbers: HashMap<&'static str, usize>,
     vars: Vec<Option<Var>>,
+    /// The type of the variable of each definition, once it is known.
+    annotations: Vec<Option<Doc>>,
+    /// The functions' signatures, laid out when the program is complete.
+    signatures: Vec<Signature>,
     /// The Python type of each definition in an expression.
     values: Vec<Value>,
     /// The last event that uses each definition.
@@ -233,6 +356,43 @@ struct Writer<'a> {
     /// The ordinals of the `with` statements that this pass merged.
     merged: HashSet<usize>,
 }
+
+/// The first line of a function of the program.
+struct Signature {
+    name: String,
+    parameters: Vec<(String, Doc)>,
+    returns: Doc,
+}
+
+impl Signature {
+    /// The lines at `indent`: one when that fits, and otherwise a line for
+    /// each parameter, whose last comma ruff keeps.
+    fn lines(&self, indent: usize) -> Vec<(usize, String)> {
+        let parameters: Vec<String> = self
+            .parameters
+            .iter()
+            .map(|(name, annotation)| format!("{name}: {}", annotation.flat()))
+            .collect();
+        let line = format!(
+            "def {}({}) -> {}:",
+            self.name,
+            parameters.join(", "),
+            self.returns.flat()
+        );
+        if indent * TAB + line.len() <= LINE_WIDTH {
+            return vec![(indent, line)];
+        }
+        let mut lines = vec![(indent, format!("def {}(", self.name))];
+        for (name, annotation) in &self.parameters {
+            lines.extend(annotation.lines(indent + 1, &format!("{name}: "), ","));
+        }
+        lines.extend(self.returns.lines(indent, ") -> ", ":"));
+        lines
+    }
+}
+
+/// Starts the index of a signature in a function's first line.
+const SIGNATURE: &str = "def \u{2}";
 
 /// The most passes that lay out a program for its merged `with`
 /// statements: each pass merges at least those of the one before.
@@ -292,7 +452,7 @@ fn write_program(
         .iter()
         .map(|definition| match definition.kind {
             DefKind::Index => Value::Int,
-            _ if definition.arrays > crate::view::DEEPEST_STATIC => Value::Dyn,
+            _ if definition.arrays > DEEPEST_STATIC => Value::Dyn,
             _ => match definition.value {
                 Value::Matrix(_) => Value::Dyn,
                 value => value,
@@ -306,6 +466,8 @@ fn write_program(
         identifiers,
         numbers: HashMap::new(),
         vars: vec![None; count],
+        annotations: vec![None; count],
+        signatures: Vec::new(),
         values,
         last_use,
         referenced,
@@ -320,6 +482,7 @@ fn write_program(
         open: vec![0],
         contexts: vec![Context {
             kind: Kind::Root,
+            place: Place::ROOT,
             receiver: "b".into(),
             used: true,
             indent: 1,
@@ -385,11 +548,24 @@ impl Scope for Writer<'_> {
         let number = *number;
         self.identifiers.numbered(prefix, number)
     }
+
+    fn signature(&mut self, name: &str, parameters: Vec<(String, Doc)>, returns: Doc) -> String {
+        self.signatures.push(Signature {
+            name: name.to_owned(),
+            parameters,
+            returns,
+        });
+        format!("{SIGNATURE}{}", self.signatures.len() - 1)
+    }
 }
 
 impl Writer<'_> {
     fn context(&mut self) -> &mut Context {
         self.contexts.last_mut().expect("the root stays")
+    }
+
+    fn place(&self) -> Place {
+        self.contexts.last().expect("the root stays").place
     }
 
     fn indent(&self) -> usize {
@@ -472,8 +648,15 @@ impl Writer<'_> {
         let below = self.open.iter().position(|id| *id == current)?;
         for &id in &self.open[position + 1..=below] {
             let function = &mut self.functions[id];
-            if function.kind == FunctionKind::Helper && !function.parameters.contains(&var.name) {
-                function.parameters.push(var.name.clone());
+            if function.kind == FunctionKind::Helper
+                && !function
+                    .parameters
+                    .iter()
+                    .any(|(name, _)| *name == var.name)
+            {
+                function
+                    .parameters
+                    .push((var.name.clone(), var.annotation.clone()));
             }
         }
         Some(var)
@@ -493,11 +676,75 @@ impl Writer<'_> {
         let home = self.current();
         self.vars[def] = Some(Var {
             name: name.clone(),
+            annotation: self.annotations[def]
+                .clone()
+                .expect("a definition has its type when a variable holds it"),
             record,
             home,
         });
         self.functions[home].bound.push(def);
         name
+    }
+
+    /// The type of the handle of `def`, a `value` below `arrays` more arrays
+    /// than `place`, and that of its expressions.
+    fn handle_at(&mut self, def: Option<DefId>, place: Place, value: Value, arrays: usize) -> Doc {
+        let depth = place.below(arrays).depth;
+        if let Some(def) = def
+            && (depth.is_none() || value == Value::Dyn)
+        {
+            self.values[def] = Value::Dyn;
+        }
+        let annotation = handle_type(value, depth, place.maybe, Handles::Builder);
+        if let Some(def) = def {
+            self.annotations[def] = Some(annotation.clone());
+        }
+        annotation
+    }
+
+    /// The value type of a scalar reader.
+    fn scalar_value(&self, scalar: &Scalar) -> Value {
+        match scalar {
+            Scalar::Range(range) => match range.value(&self.program.definitions) {
+                value @ (Value::Float | Value::BigInt) => value,
+                _ => Value::Int,
+            },
+            Scalar::Int | Scalar::Subtract(..) | Scalar::Decimal { .. } => Value::Int,
+            Scalar::Float => Value::Float,
+            Scalar::BigInt => Value::BigInt,
+            Scalar::OneOf { base: Some(_), .. } => Value::Int,
+            Scalar::OneOf { base: None, .. } | Scalar::Word | Scalar::Rest | Scalar::Layouts(_) => {
+                Value::Str
+            }
+            Scalar::Named(def) => self.program.definitions[*def].value,
+        }
+    }
+
+    /// The value type of a reader without a block, and the arrays it adds;
+    /// [`Value::Dyn`] when its class is `ib.DynReader`.
+    fn leaf_value(&self, leaf: &Leaf) -> (Value, usize) {
+        match leaf {
+            Leaf::Scalar(scalar) => (self.scalar_value(scalar), 0),
+            Leaf::Matrix { cell, .. } => {
+                let cell = match self.scalar_value(cell) {
+                    Value::Float => Cell::Float,
+                    Value::BigInt => Cell::BigInt,
+                    _ => Cell::Int,
+                };
+                (Value::Matrix(cell), 0)
+            }
+            Leaf::Raw => (Value::Str, 0),
+            Leaf::Chars { base: Some(_), .. } => (Value::Int, 1),
+            Leaf::Chars { base: None, .. } => (Value::Str, 1),
+            Leaf::Named(def) => {
+                let definition = &self.program.definitions[*def];
+                match definition.value {
+                    Value::Bool => (Value::Dyn, 0),
+                    _ if definition.arrays > 2 => (Value::Dyn, 0),
+                    value => (value, definition.arrays),
+                }
+            }
+        }
     }
 
     fn render(&mut self, expr: &Expr) -> Operand {
@@ -623,6 +870,7 @@ impl Writer<'_> {
                 default,
             } => {
                 let name = Arg::new(quoted(&self.program.definitions[*def].name));
+                self.annotations[*def] = Some(expr_type(self.scalar_value(scalar)));
                 let reader = self.scalar(scalar);
                 let mut arguments = vec![name, reader];
                 let method = match default {
@@ -637,30 +885,30 @@ impl Writer<'_> {
             }
             Event::Field(target) => {
                 let receiver = self.receiver();
-                let mut chain = Chain::new(receiver, *target);
+                let mut chain = Chain::new(receiver, *target, self.place());
                 match target {
                     Some(def) => {
                         let name = quoted(&self.program.definitions[*def].name);
                         chain.call("field", vec![Arg::new(name)]);
                     }
-                    None => chain.call("discard", Vec::new()),
+                    None => {
+                        chain.call("discard", Vec::new());
+                        chain.discard();
+                    }
                 }
                 self.context().chain = Some(chain);
             }
             Event::Type(def) => {
-                self.open_read(Some(*def));
-                let mut chain = Chain::new("r".into(), Some(*def));
-                chain.value = true;
-                self.context().chain = Some(chain);
+                self.open_read(Some(*def), Place::ROOT);
+                self.context().chain = Some(Chain::returned(Some(*def), Place::ROOT));
             }
             Event::Prefix(prefix) => self.prefix(prefix),
             Event::Finish(finish) => self.finish_chain(finish),
             Event::Else(def) => {
                 self.close();
-                self.open_read(None);
-                let mut chain = Chain::new("r".into(), *def);
-                chain.value = true;
-                self.context().chain = Some(chain);
+                let place = self.place();
+                self.open_read(None, place);
+                self.context().chain = Some(Chain::returned(*def, place));
             }
             Event::Compute { def, expr, typed } => {
                 let name = Arg::new(quoted(&self.program.definitions[*def].name));
@@ -671,10 +919,10 @@ impl Writer<'_> {
                 match typed {
                     Some((depth, maybe)) => {
                         let doc = handle_type(definition.value, *depth, *maybe, Handles::Builder);
+                        self.annotations[*def] = Some(doc.clone());
                         arguments.push(Arg {
                             keyword: Some("as_"),
-                            doc,
-                            movable: true,
+                            ..Arg::doc(doc)
                         });
                         self.values[*def] = match depth {
                             Some(_) if !matches!(definition.value, Value::Matrix(_)) => {
@@ -683,7 +931,11 @@ impl Writer<'_> {
                             _ => Value::Dyn,
                         };
                     }
-                    None => self.values[*def] = operand.value,
+                    None => {
+                        self.values[*def] = operand.value;
+                        let place = self.place();
+                        self.handle_at(Some(*def), place, operand.value, 0);
+                    }
                 }
                 self.assign(Some(*def), "compute", arguments);
             }
@@ -691,6 +943,7 @@ impl Writer<'_> {
                 let name = Arg::new(quoted(&self.program.definitions[*def].name));
                 let operand = self.render(expr);
                 self.values[*def] = operand.value;
+                self.annotations[*def] = Some(expr_type(operand.value));
                 let value = operand.value_text();
                 self.assign(Some(*def), "let", vec![name, Arg::new(value)]);
             }
@@ -713,6 +966,8 @@ impl Writer<'_> {
             Event::SkipBlankLines => self.simple("skip_blank_lines", Vec::new()),
             Event::Capture { def, scalar } => {
                 let name = Arg::new(quoted(&self.program.definitions[*def].name));
+                let place = self.place();
+                self.handle_at(Some(*def), place, self.scalar_value(scalar), 0);
                 let reader = self.scalar(scalar);
                 self.assign(Some(*def), "capture", vec![name, reader]);
             }
@@ -727,9 +982,9 @@ impl Writer<'_> {
             }
             Event::LineBlock => {
                 let receiver = self.receiver();
-                let mut chain = Chain::new(receiver, None);
+                let mut chain = Chain::new(receiver, None, self.place());
                 chain.call("line_block", Vec::new());
-                self.open_with(chain, Kind::Scope, None, "s");
+                self.open_with(chain, Kind::Scope, "s");
             }
             Event::Sections { until, skip_other } => {
                 let until = match until {
@@ -740,17 +995,16 @@ impl Writer<'_> {
                     None => Arg::fixed("ib.eof()".into()),
                 };
                 let receiver = self.receiver();
-                let mut chain = Chain::new(receiver, None);
+                let mut chain = Chain::new(receiver, None, self.place());
                 let mut arguments = vec![until];
                 if *skip_other {
                     arguments.push(Arg {
                         keyword: Some("skip_other"),
-                        doc: Doc::Atom("True".into()),
-                        movable: false,
+                        ..Arg::fixed("True".into())
                     });
                 }
                 chain.call("sections", arguments);
-                self.open_with(chain, Kind::Arms, None, "arms");
+                self.open_with(chain, Kind::Arms, "arms");
             }
             Event::Arm {
                 def,
@@ -765,15 +1019,15 @@ impl Writer<'_> {
                     BranchKind::Otherwise => "otherwise",
                 };
                 let receiver = self.receiver();
-                let mut chain = Chain::new(receiver, None);
+                let mut chain = Chain::new(receiver, None, self.place().absent());
                 chain.call(method, vec![Arg::new(quoted(tag))]);
-                self.open_with(chain, Kind::Scope, None, "s");
+                self.open_with(chain, Kind::Scope, "s");
             }
             Event::Instances(count) => {
                 let receiver = self.receiver();
-                let mut chain = Chain::new(receiver, None);
+                let mut chain = Chain::new(receiver, None, self.place());
                 chain.call("instances", Vec::new());
-                self.open_with(chain, Kind::Scope, None, "instances");
+                self.open_with(chain, Kind::Instances, "instances");
                 if let Some(count) = count {
                     let count = self.argument(count, Value::Int);
                     self.simple("count", vec![count]);
@@ -790,7 +1044,7 @@ impl Writer<'_> {
     /// `receiver.method(arguments)` as a statement.
     fn simple(&mut self, method: &str, arguments: Vec<Arg>) {
         let receiver = self.receiver();
-        let mut chain = Chain::new(receiver, None);
+        let mut chain = Chain::new(receiver, None, self.place());
         chain.call(method, arguments);
         self.statement("", chain, "");
     }
@@ -799,7 +1053,7 @@ impl Writer<'_> {
     /// uses the definition.
     fn assign(&mut self, def: Option<DefId>, method: &str, arguments: Vec<Arg>) {
         let receiver = self.receiver();
-        let mut chain = Chain::new(receiver, None);
+        let mut chain = Chain::new(receiver, None, self.place());
         chain.call(method, arguments);
         let head = match def {
             Some(def) if self.named(def) => format!("{} = ", self.bind(def, false)),
@@ -815,6 +1069,8 @@ impl Writer<'_> {
                 let count = self.argument(count, Value::Int);
                 let mut chain = self.context().chain.take().expect("a reader chain");
                 chain.call("each_as", vec![count]);
+                chain.place = chain.place.below(1);
+                self.annotations[*index] = Some(expr_type(Value::Int));
                 let name = self.fresh("r");
                 let index = if !self.named(*index) {
                     "_".to_owned()
@@ -838,6 +1094,9 @@ impl Writer<'_> {
         };
         let chain = self.context().chain.as_mut().expect("a reader chain");
         chain.call(method, arguments);
+        if !matches!(prefix, Prefix::Line) {
+            chain.place = chain.place.below(1);
+        }
     }
 
     /// The arguments of a range of `value`s: `low, high` or `low,
@@ -1034,9 +1293,10 @@ impl Writer<'_> {
         let mut chain = self.context().chain.take().expect("a reader chain");
         match finish {
             Finish::Read(leaf) => {
+                let value = self.leaf_value(leaf);
                 let leaf = self.leaf(leaf);
                 chain.call("read", vec![leaf]);
-                self.finish_value(chain);
+                self.finish_value(chain, value);
             }
             Finish::Block => {
                 chain.call("block", Vec::new());
@@ -1052,6 +1312,7 @@ impl Writer<'_> {
                     "keyed",
                     vec![count, Arg::new(quoted(by)), Arg::new(base.to_string())],
                 );
+                chain.place = chain.place.below(1);
                 self.open_block(chain, Kind::Scope);
             }
             Finish::Choice => {
@@ -1062,6 +1323,7 @@ impl Writer<'_> {
                 let condition = self.argument(condition, Value::Bool);
                 let target = chain.target;
                 let value = chain.value;
+                let place = chain.place;
                 let indent = self.indent();
                 let function = self.current();
                 let start = self.functions[function].lines.len();
@@ -1072,6 +1334,7 @@ impl Writer<'_> {
                         arms: Vec::new(),
                         value,
                     })),
+                    place,
                     receiver: String::new(),
                     used: false,
                     indent,
@@ -1086,22 +1349,25 @@ impl Writer<'_> {
                     first_with: None,
                     ordinal: None,
                 });
-                self.open_read(None);
-                let mut arm = Chain::new("r".into(), target);
-                arm.value = true;
-                self.context().chain = Some(arm);
+                self.open_read(None, place);
+                self.context().chain = Some(Chain::returned(target, place));
             }
         }
     }
 
-    /// A chain that a reader finished: the value of its function, or a
-    /// statement.
-    fn finish_value(&mut self, mut chain: Chain) {
+    /// A chain that a reader of `value` below the arrays it adds finished:
+    /// the value of its function, or a statement.
+    fn finish_value(&mut self, mut chain: Chain, (value, arrays): (Value, usize)) {
+        let annotation = if chain.discarded {
+            atom("None")
+        } else {
+            self.handle_at(chain.target, chain.place, value, arrays)
+        };
         if chain.value {
             let text = self.fit("return ", &mut chain, "");
             let value = text.strip_prefix("return ").expect("a return").to_owned();
             let bind = self.chain_bind(chain.target);
-            self.context().value = Some((value, bind));
+            self.context().value = Some((value, bind, annotation));
             return;
         }
         let head = match chain.target {
@@ -1126,17 +1392,20 @@ impl Writer<'_> {
             // The function returns the record of its block.
             let name = self.fresh_name("s");
             let bind = self.chain_bind(target);
-            self.context().value = Some((format!("{name}.record"), bind));
+            let record = self.handle_at(target, chain.place, Value::Record, 0);
+            self.context().value = Some((format!("{name}.record"), bind, record));
             self.open_with_name(chain, kind, None, name);
             self.context().used = true;
             return;
         }
         match target {
             Some(def) if self.named(def) => {
+                self.handle_at(target, chain.place, Value::Record, 0);
+                self.annotations[def] = Some(kind.block_type(chain.place));
                 let name = self.bind(def, true);
                 self.open_with_name(chain, kind, Some(def), name);
             }
-            _ => self.open_with(chain, kind, None, "s"),
+            _ => self.open_with(chain, kind, "s"),
         }
     }
 
@@ -1144,9 +1413,9 @@ impl Writer<'_> {
         self.identifiers.fresh(base)
     }
 
-    fn open_with(&mut self, chain: Chain, kind: Kind, def: Option<DefId>, base: &str) {
+    fn open_with(&mut self, chain: Chain, kind: Kind, base: &str) {
         let name = self.fresh_name(base);
-        self.open_with_name(chain, kind, def, name);
+        self.open_with_name(chain, kind, None, name);
     }
 
     /// `with chain as name:`, its statements in a helper when they would
@@ -1160,10 +1429,7 @@ impl Writer<'_> {
         self.withs += 1;
         let lines = self.functions[function].lines.len();
         let parent = self.context();
-        if matches!(parent.kind, Kind::Scope | Kind::Arms | Kind::Choice)
-            && parent.function == function
-            && lines == parent.start + 1
-        {
+        if parent.kind.is_block() && parent.function == function && lines == parent.start + 1 {
             parent.first_with = Some(ordinal);
         }
         let saved = self.body_saved(ordinal);
@@ -1173,7 +1439,7 @@ impl Writer<'_> {
             self.functions.push(Function {
                 kind: FunctionKind::Helper,
                 parent: Some(0),
-                parameters: vec![name.clone()],
+                parameters: vec![(name.clone(), kind.block_type(chain.place))],
                 lines: Vec::new(),
                 bound: Vec::new(),
             });
@@ -1185,6 +1451,7 @@ impl Writer<'_> {
         let start = self.functions[function].lines.len();
         self.contexts.push(Context {
             kind,
+            place: chain.place,
             receiver: name,
             used: false,
             indent,
@@ -1207,14 +1474,15 @@ impl Writer<'_> {
         self.saved() + usize::from(self.merges.contains(&ordinal))
     }
 
-    /// A function whose value is a reader chain on its parameter `r`.
-    fn open_read(&mut self, type_def: Option<DefId>) {
+    /// A function whose value is a reader chain on its parameter `r`, which
+    /// stands at `place`.
+    fn open_read(&mut self, type_def: Option<DefId>, place: Place) {
         let id = self.functions.len();
         let parent = self.current();
         self.functions.push(Function {
             kind: FunctionKind::Read,
             parent: Some(parent),
-            parameters: vec!["r".into()],
+            parameters: vec![("r".into(), place.class("Read"))],
             lines: Vec::new(),
             bound: Vec::new(),
         });
@@ -1222,6 +1490,7 @@ impl Writer<'_> {
         let indent = self.indent() + 1;
         self.contexts.push(Context {
             kind: Kind::Read { type_def },
+            place,
             receiver: "r".into(),
             used: true,
             indent,
@@ -1242,9 +1511,10 @@ impl Writer<'_> {
         let name = &self.program.definitions[def].name;
         let labels: Vec<Arg> = labels.iter().map(|label| Arg::new(quoted(label))).collect();
         let receiver = self.receiver();
-        let mut chain = Chain::new(receiver, Some(def));
+        let mut chain = Chain::new(receiver, Some(def), self.place());
         if name == "_" {
             chain.target = None;
+            chain.discard();
             chain.call("discard", labels);
         } else {
             let mut arguments = vec![Arg::new(quoted(name))];
@@ -1253,11 +1523,18 @@ impl Writer<'_> {
         }
         match modifier {
             Modifier::None => {}
-            Modifier::Optional => chain.call("optional", Vec::new()),
-            Modifier::Many => chain.call("many", Vec::new()),
+            Modifier::Optional => {
+                chain.call("optional", Vec::new());
+                chain.place = chain.place.absent();
+            }
+            Modifier::Many => {
+                chain.call("many", Vec::new());
+                chain.place = chain.place.below(1);
+            }
             Modifier::RequiredWhen(condition) => {
                 let condition = self.argument(condition, Value::Bool);
                 chain.call("required_when", vec![condition]);
+                chain.place = chain.place.absent();
             }
         }
         let value = self.program.definitions[def].value;
@@ -1265,15 +1542,18 @@ impl Writer<'_> {
         loop {
             match payload {
                 Payload::Read(leaf) => {
+                    let value = self.leaf_value(leaf);
                     let leaf = self.leaf(leaf);
                     chain.call("read", vec![leaf]);
-                    self.finish_value(chain);
+                    self.finish_value(chain, value);
                 }
                 Payload::ReadOr(scalar, default) => {
+                    let read = self.scalar_value(scalar);
                     let reader = self.scalar(scalar);
                     let default = self.argument(default, value);
                     chain.call("read_or", vec![reader, default]);
-                    self.finish_value(chain);
+                    chain.place.maybe = chain.block_maybe;
+                    self.finish_value(chain, (read, 0));
                 }
                 Payload::Block => {
                     chain.call("block", Vec::new());
@@ -1285,6 +1565,7 @@ impl Writer<'_> {
                     let function = self.current();
                     self.contexts.push(Context {
                         kind: Kind::After,
+                        place: chain.place,
                         receiver: String::new(),
                         used: true,
                         indent,
@@ -1308,6 +1589,9 @@ impl Writer<'_> {
                     let low = self.argument(low, Value::Int);
                     let high = self.argument(high, Value::Int);
                     chain.call("keyed", vec![low, high]);
+                    // A key without a section is absent, unless the arm has
+                    // a default.
+                    chain.place = chain.place.below(1).absent();
                     payload = inner;
                     continue;
                 }
@@ -1324,7 +1608,7 @@ impl Writer<'_> {
             Kind::After => {}
             Kind::Read { type_def } => self.close_read(context, type_def),
             Kind::If(_) => self.close_if(context),
-            Kind::Scope | Kind::Arms | Kind::Choice => self.close_with(context),
+            Kind::Scope | Kind::Instances | Kind::Arms | Kind::Choice => self.close_with(context),
         }
     }
 
@@ -1399,6 +1683,14 @@ impl Writer<'_> {
         exports
     }
 
+    /// The variables of `exports` and their types.
+    fn exported(&self, exports: &[DefId]) -> impl Iterator<Item = (String, Doc)> {
+        exports.iter().map(|def| {
+            let var = self.vars[*def].as_ref().expect("a variable");
+            (var.name.clone(), var.annotation.clone())
+        })
+    }
+
     fn rehome(&mut self, exports: &[DefId]) {
         let home = self.current();
         for def in exports {
@@ -1420,12 +1712,11 @@ impl Writer<'_> {
             function.lines.push((2, "pass".into()));
         }
         let parameters = function.parameters.clone();
-        let mut lines = vec![(1, format!("def {name}({}):", parameters.join(", ")))];
-        lines.append(&mut function.lines);
-        let returned: Vec<String> = exports
-            .iter()
-            .map(|def| self.vars[*def].as_ref().expect("a variable").name.clone())
-            .collect();
+        let mut body = std::mem::take(&mut function.lines);
+        let (returned, types): (Vec<String>, Vec<Doc>) = self.exported(&exports).unzip();
+        let first = self.signature(&name, parameters.clone(), returned_type(types));
+        let mut lines = vec![(1, first)];
+        lines.append(&mut body);
         if !returned.is_empty() {
             lines.push((2, format!("return {}", returned.join(", "))));
         }
@@ -1435,7 +1726,7 @@ impl Writer<'_> {
         let indent = self.contexts.last().expect("the root stays").indent + 1;
         let arguments = parameters
             .iter()
-            .map(|parameter| Doc::Atom(parameter.clone()))
+            .map(|(parameter, _)| Doc::Atom(parameter.clone()))
             .collect();
         let call = Doc::Call(name, arguments);
         let head = if returned.is_empty() {
@@ -1448,7 +1739,7 @@ impl Writer<'_> {
         self.rehome(&exports);
         // A parameter that a helper takes from its caller is one that the
         // caller may take from its own.
-        for parameter in parameters.iter().skip(1) {
+        for (parameter, _) in parameters.iter().skip(1) {
             if let Some(def) = self.bound_named(parameter) {
                 self.visible(def);
             }
@@ -1464,18 +1755,20 @@ impl Writer<'_> {
     fn close_read(&mut self, context: Context, type_def: Option<DefId>) {
         self.open.pop();
         let id = context.function;
-        let (value, bind) = context.value.expect("a reader chain finishes the function");
+        let (value, bind, annotation) =
+            context.value.expect("a reader chain finishes the function");
         let exports = if type_def.is_none() {
             self.exports(id)
         } else {
             Vec::new()
         };
         let mut returned = vec![value.clone()];
-        returned.extend(
-            exports
-                .iter()
-                .map(|def| self.vars[*def].as_ref().expect("a variable").name.clone()),
-        );
+        let mut types = vec![annotation.clone()];
+        for (name, annotation) in self.exported(&exports) {
+            returned.push(name);
+            types.push(annotation);
+        }
+        let returns = returned_type(types);
         let bind = if exports.is_empty() {
             bind
         } else {
@@ -1489,7 +1782,8 @@ impl Writer<'_> {
         } else {
             let name = self.fresh("read_");
             let indent = self.indent();
-            let mut lines = vec![(indent, format!("def {name}(r):"))];
+            let parameters = self.functions[id].parameters.clone();
+            let mut lines = vec![(indent, self.signature(&name, parameters, returns.clone()))];
             lines.append(&mut self.functions[id].lines);
             lines.push((indent + 1, format!("return {}", returned.join(", "))));
             self.lines(lines);
@@ -1498,19 +1792,15 @@ impl Writer<'_> {
         self.rehome(&exports);
         match type_def {
             Some(def) => {
-                let name = quoted(&self.program.definitions[def].name);
+                let definition = &self.program.definitions[def];
+                self.annotations[def] = Some(reader_type(definition.value, definition.arrays));
+                let name = quoted(&definition.name);
                 let receiver = self.receiver();
-                let mut chain = Chain::new(receiver, None);
+                let mut chain = Chain::new(receiver, None, Place::ROOT);
+                let signature = (context.place.class("Read"), returns);
                 chain.call(
                     "define_type",
-                    vec![
-                        Arg::new(name),
-                        Arg {
-                            keyword: None,
-                            doc: function,
-                            movable: false,
-                        },
-                    ],
+                    vec![Arg::new(name), Arg::function(function, signature)],
                 );
                 let head = if self.names[def].is_empty() {
                     String::new()
@@ -1528,7 +1818,7 @@ impl Writer<'_> {
                 else {
                     unreachable!("an if arm closes into its if");
                 };
-                arms.arms.push((function, bind));
+                arms.arms.push((function, bind, returns));
                 // The `End` of the second arm ends the `if`.
                 if arms.arms.len() == 2 {
                     let context = self.contexts.pop().expect("an if");
@@ -1562,9 +1852,11 @@ impl Writer<'_> {
             let value = text["lambda r: ".len()..].to_owned();
             let name = self.fresh("read_");
             argument.doc = Doc::Atom(name.clone());
+            let (parameter, returns) = argument.signature.clone().expect("a reader's lambda");
+            let first = self.signature(&name, vec![("r".into(), parameter)], returns);
             let indent = self.indent();
             self.lines(vec![
-                (indent, format!("def {name}(r):")),
+                (indent, first),
                 (indent + 1, format!("return {value}")),
             ]);
         }
@@ -1580,19 +1872,20 @@ impl Writer<'_> {
             arms,
             value,
         } = *arms;
-        let bind = Bind::Tuple(arms.iter().map(|(_, bind)| bind.clone()).collect());
+        let bind = Bind::Tuple(arms.iter().map(|(_, bind, _)| bind.clone()).collect());
+        let annotation = Doc::Types(arms.iter().map(|(_, _, returns)| returns.clone()).collect());
+        let reader = context.place.class("Read");
         let mut arguments = vec![condition];
-        arguments.extend(arms.into_iter().map(|(doc, _)| Arg {
-            keyword: None,
-            doc,
-            movable: false,
-        }));
+        arguments.extend(
+            arms.into_iter()
+                .map(|(doc, _, returns)| Arg::function(doc, (reader.clone(), returns))),
+        );
         chain.call("if_", arguments);
         if value {
             self.function_statement("return ", &mut chain, "");
             let text = self.fit("return ", &mut chain, "");
             let text = text.strip_prefix("return ").expect("a return").to_owned();
-            self.context().value = Some((text, bind));
+            self.context().value = Some((text, bind, annotation));
             return;
         }
         let pattern = self.pattern_text(&bind, true);
@@ -1673,7 +1966,7 @@ impl Writer<'_> {
                     let definition = &program.definitions[*def];
                     self.values[*def] == definition.value
                         || matches!(definition.value, Value::Matrix(_))
-                        || definition.arrays > crate::view::DEEPEST_STATIC
+                        || definition.arrays > DEEPEST_STATIC
                 }
                 HandleSource::Declared => true,
             };
@@ -1699,7 +1992,7 @@ impl Writer<'_> {
         for (anchor, lines) in self.helpers.into_iter().rev() {
             body.splice(anchor..anchor, lines);
         }
-        let body = blank_lines(with_items(body));
+        let body = signature_lines(blank_lines(with_items(body)), &self.signatures);
         let mut structure = String::from("@dataclass(frozen=True)\nclass Handles:\n");
         if fields.is_empty() {
             structure.push_str("    pass\n");
@@ -1748,6 +2041,30 @@ fn with_items(lines: Vec<(usize, String)>) -> Vec<(usize, String)> {
         out.push((indent, "):".into()));
     }
     out
+}
+
+/// `lines` with the signatures that their first lines name.
+fn signature_lines(lines: Vec<(usize, String)>, signatures: &[Signature]) -> Vec<(usize, String)> {
+    let mut out = Vec::with_capacity(lines.len());
+    for (indent, text) in lines {
+        match text.strip_prefix(SIGNATURE) {
+            Some(index) => {
+                let index: usize = index.parse().expect("the index of a signature");
+                out.extend(signatures[index].lines(indent));
+            }
+            None => out.push((indent, text)),
+        }
+    }
+    out
+}
+
+/// The type of a function that returns values of `types`.
+fn returned_type(mut types: Vec<Doc>) -> Doc {
+    match types.len() {
+        0 => atom("None"),
+        1 => types.remove(0),
+        _ => Doc::Types(types),
+    }
 }
 
 /// The definitions that `bind` names.
