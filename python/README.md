@@ -332,6 +332,9 @@ data[right]  # [2, 5], typed list[int]
 - `required(handle)` asserts presence, and `compute(name, expr,
   as_=ib.IntField[list[int]])` gives a computed field a handle type of its
   own. `build()` checks every handle against the success schema.
+- The arms of a choice may give one field different value types or depths.
+  Each arm's handle has the types of its own arm, and `data[y.dynamic()]`
+  reads the field of whichever arm the input selected.
 - Handles are expressions, and Python operators build Iris expressions.
   Iris `/` and `%` are `ib.div` and `ib.rem`, and `/`, `//`, `%` and `**`
   raise `TypeError`. `and`, `or` and `not` cannot build expressions; use

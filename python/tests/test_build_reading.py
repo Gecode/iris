@@ -105,6 +105,85 @@ def test_a_field_of_some_arms_reads_through_a_handle_that_fits_each_of_them() ->
         data[iris.declared(("shape", "r"), iris.FloatField[float | None])]
 
 
+def test_arms_that_give_a_field_different_value_types_read_through_a_dynamic_handle() -> None:
+    b = ib.SpecBuilder()
+    with b.field("t").choice() as t:
+        with t.token("a") as s:
+            s.pattern("a")
+            of_a = s.field("y").read(ib.int_)
+            # The handle keeps the type of its own arm in expressions.
+            s.check(of_a > 0, "positive")
+        with t.token("b") as s:
+            s.pattern("b")
+            of_b = s.field("y").read(ib.float_)
+            s.check(of_b > 0.0, "positive")
+    assert isinstance(of_a, ib.IntField)
+    assert isinstance(of_b, ib.FloatField)
+    assert b.source() == (
+        't: choice {\n  "a" => a {\n    y: int\n    check y > 0 "positive"\n  }\n'
+        '  "b" => b {\n    y: float\n    check y > 0.0 "positive"\n  }\n}\n'
+    )
+    first = read(b, "a 3")
+    second = read(b, "b 2.5")
+    for y in (of_a.dynamic(), of_b.dynamic()):
+        assert first[y] == 3
+        assert second[y] == 2.5
+    # Neither static type holds for both arms.
+    with pytest.raises(TypeError, match="value type"):
+        first[of_a]
+    with pytest.raises(TypeError, match="value type"):
+        second[of_b]
+
+
+def test_arms_that_give_a_field_different_depths_read_through_a_handle_of_any_depth() -> None:
+    b = ib.SpecBuilder()
+    with b.field("t").each(2).choice() as t:
+        with t.token("a") as s:
+            s.pattern("a")
+            of_a = s.field("y").read(ib.int_)
+        with t.token("b") as s:
+            s.pattern("b")
+            of_b = s.field("y").each(2).read(ib.int_)
+    assert (of_a._depth, of_b._depth) == (1, 2)
+    data = read(b, "b 5 6 a 3")
+    for y in (of_a.dynamic(), of_b.dynamic()):
+        assert data[y] == [[5, 6], 3]
+    with pytest.raises(TypeError, match="depth"):
+        data[of_a]
+
+
+def test_a_field_below_a_record_of_one_arm_is_absent_where_the_other_arm_has_a_value() -> None:
+    b = ib.SpecBuilder()
+    with b.field("t").choice() as t:
+        with t.token("a") as s:
+            s.pattern("a")
+            s.field("y").read(ib.int_)
+        with t.token("b") as s:
+            s.pattern("b")
+            with s.field("y").block() as y:
+                z = y.field("z").read(ib.int_)
+    first = read(b, "a 3")
+    second = read(b, "b 4")
+    assert first[z] is None
+    assert second[z] == 4
+    assert first[y.record.dynamic()] == 3
+    assert second[y.record.dynamic()].z == 4
+
+
+def test_a_field_of_an_arm_that_a_check_rules_out_builds_and_reads() -> None:
+    b = ib.SpecBuilder()
+    with b.field("t").choice() as t:
+        with t.token("a") as s:
+            s.pattern("a")
+            s.field("y").read(ib.float_)
+        with t.token("b") as s:
+            s.pattern("b")
+            y = s.field("y").read(ib.int_)
+    b.check(t.record.is_("b"), "only b")
+    data = read(b, "b 4")
+    assert data[b.required(y)] == 4
+
+
 def test_a_mismatched_handle_is_an_access_error() -> None:
     b = ib.SpecBuilder()
     n = b.field("n").read(ib.int_)

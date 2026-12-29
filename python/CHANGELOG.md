@@ -153,6 +153,13 @@
   can be compared.
 - A `Spec` holds the parsed spec and shares it between threads, where it
   used to parse its source again for each read.
+- `gecode_iris.build` accepts a choice whose arms give one field different
+  value types or depths: `build()` checks a handle against the arm it was made
+  in, where it refused the handle of every such field. `dynamic()` of a handle
+  now returns a `DynField`, which `data[handle]` takes, and which reads the
+  field of whichever arm was selected; it returned an expression. A field below
+  a record of one arm is absent where the selected arm has another value in its
+  place.
 - A view and a builder program have one handle for a field that several arms
   of a choice reach by one path, also below an array that each arm has: the
   WCNF view reads the clauses of either form with precise handles, where

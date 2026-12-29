@@ -270,14 +270,17 @@ def _accepts(value: str, schema: Schema) -> bool:
     return kind == value
 
 
-def _reach(schema: Schema, path: tuple[str, ...]) -> list[tuple[Schema, int]]:
+def _reach(schema: Schema, path: tuple[str, ...], own: tuple[str, ...]) -> list[tuple[Schema, int]]:
     """The schemas at the end of ``path``, each with the arrays the path
     crosses to it: one for each arm of a variant that has the next field.
-    Below an arm, a field that the arm lacks reaches nothing."""
+    Below an arm, a field that the arm lacks, or one below a value that is
+    not a record, reaches nothing. The variants on the path enter only the
+    arms with the tags ``own``, outermost first, and every arm once ``own``
+    is used up."""
     leaves: list[tuple[Schema, int]] = []
-    pending: list[tuple[Schema, int, int, bool]] = [(schema, 0, 0, False)]
+    pending: list[tuple[Schema, int, int, int]] = [(schema, 0, 0, 0)]
     while pending:
-        current, at, arrays, in_arm = pending.pop()
+        current, at, arrays, variants = pending.pop()
         while current.kind in ("optional", "array"):
             if current.kind == "array":
                 arrays += 1
@@ -290,25 +293,33 @@ def _reach(schema: Schema, path: tuple[str, ...]) -> list[tuple[Schema, int]]:
         if current.kind == "record":
             found = [child for field, child in current.fields if field == name]
             if found:
-                pending.append((found[0], at + 1, arrays, in_arm))
-            elif not in_arm:
+                pending.append((found[0], at + 1, arrays, variants))
+            elif not variants:
                 raise AccessError("unknown_entry", f"unknown entry '{name}'")
         elif current.kind == "variant":
-            for _, arm in reversed(current.arms):
+            for tag, arm in reversed(current.arms):
+                if variants < len(own) and tag != own[variants]:
+                    continue
                 for field, child in arm.fields:
                     if field == name:
-                        pending.append((child, at + 1, arrays, True))
+                        pending.append((child, at + 1, arrays, variants + 1))
                         break
-        else:
+        elif not variants:
             raise AccessError("expected_record")
     return leaves
 
 
-def fits(schema: Schema, path: tuple[str, ...], value: str, depth: int | None) -> None:
+def fits(
+    schema: Schema,
+    path: tuple[str, ...],
+    value: str,
+    depth: int | None,
+    own: tuple[str, ...] = (),
+) -> None:
     """Raise ``AccessError`` unless the field at ``path`` has value type
     ``value`` and, when it is static, ``depth``, in every arm of a variant
-    that has it."""
-    for leaf, arrays in _reach(schema, path):
+    that has it, or in the arms with the tags ``own``."""
+    for leaf, arrays in _reach(schema, path, own):
         if not _accepts(value, leaf):
             raise AccessError("value_type")
         if depth is not None and depth != arrays:
@@ -351,12 +362,19 @@ def always_present(schema: Schema, path: tuple[str, ...]) -> bool:
 
 
 def check(
-    schema: Schema, path: tuple[str, ...], value: str, depth: int | None, maybe: bool
+    schema: Schema,
+    path: tuple[str, ...],
+    value: str,
+    depth: int | None,
+    maybe: bool,
+    own: tuple[str, ...],
 ) -> None:
     """What ``data[handle]`` checks before any data, and for a handle that
     is not ``Maybe`` that every successful read gives the field a value at
-    each of its positions."""
-    fits(schema, path, value, depth)
+    each of its positions. ``own`` has the tags of the choice arms that
+    define the field, outermost first: the handle's value type and depth are
+    those of its own arm, whatever other arms give the field."""
+    fits(schema, path, value, depth, own)
     if not maybe and not always_present(schema, path):
         raise AccessError("absent")
 

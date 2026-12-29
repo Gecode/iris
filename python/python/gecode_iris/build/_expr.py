@@ -61,7 +61,7 @@ class Expr:
     def __repr__(self) -> str:
         return f"<{type(self).__name__}>"
 
-    def dynamic(self) -> DynExpr:
+    def dynamic(self) -> Expr:
         """This expression with its value type left to the reader spec."""
         return DynExpr(self._ops)
 

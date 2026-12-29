@@ -397,31 +397,52 @@ class Field(_data.Field[_T_co]):
     ``gecode_iris.declared`` makes comes from no builder, so no builder takes
     it."""
 
+    def dynamic(self) -> DynField:
+        """The same field, with its value type and depth left to the data. It
+        reads a field whose choice arms give it different value types or
+        depths."""
+
 class IntField(IntExpr, _data.IntField[_T_co], Field[_T_co]):
     """A handle of an ``int`` or decimal field."""
+
+    def dynamic(self) -> DynField: ...
 
 class BigIntField(BigIntExpr, _data.BigIntField[_T_co], Field[_T_co]):
     """A handle of a ``bigint`` field."""
 
+    def dynamic(self) -> DynField: ...
+
 class FloatField(FloatExpr, _data.FloatField[_T_co], Field[_T_co]):
     """A handle of a ``float`` field."""
+
+    def dynamic(self) -> DynField: ...
 
 class BoolField(BoolExpr, _data.BoolField[_T_co], Field[_T_co]):
     """A handle of a ``bool`` field."""
 
+    def dynamic(self) -> DynField: ...
+
 class StrField(StrExpr, _data.StrField[_T_co], Field[_T_co]):
     """A handle of a ``string`` field."""
 
+    def dynamic(self) -> DynField: ...
+
 class RecordField(RecordExpr, _data.RecordField[_T_co], Field[_T_co]):
     """A handle of a record or variant field, which reads ``Record`` views."""
+
+    def dynamic(self) -> DynField: ...
 
 class MatrixField(DynExpr, _data.MatrixField[_T_co], Field[_T_co]):
     """A handle of a matrix field, which reads ``Matrix`` views. In an
     expression its value type is left to the reader spec."""
 
+    def dynamic(self) -> DynField: ...
+
 class DynField(DynExpr, _data.DynField, Field[Any]):
     """A handle whose value type or depth is left to the data: variant arms
     that disagree, or more than eight arrays."""
+
+    def dynamic(self) -> DynField: ...
 
 @overload
 def maybe(

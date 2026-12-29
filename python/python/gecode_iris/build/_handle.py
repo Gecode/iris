@@ -34,6 +34,12 @@ class Field(data.Field[_T_co]):
         self._ops = (("ref", origin),)
         self._origin = origin
 
+    def dynamic(self) -> DynField:
+        """The same field, with its value type and depth left to the data. It
+        reads a field whose choice arms give it different value types or
+        depths."""
+        return DynField(self._path, self._origin, "dyn", None, True)
+
 
 class IntField(data.IntField[_T_co], Field[_T_co], Expr):
     """A handle of an ``int`` or decimal field."""

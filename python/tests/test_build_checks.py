@@ -296,3 +296,20 @@ def test_text_the_language_rejects_is_a_language_error_with_its_line() -> None:
     assert error.emitted_line == (2, "x: 0..")
     assert line_of(error) == line
     assert error.text == "x: int\nx: 0..\n"
+
+
+def test_a_handle_that_does_not_fit_its_own_arm_is_a_handle_error() -> None:
+    # The other arm has the depth that the handle claims.
+    b = ib.SpecBuilder()
+    with b.field("t").choice() as t:
+        with t.token("a") as s:
+            s.pattern("a")
+            s.field("y").read(ib.int_)
+        with t.token("b") as s:
+            s.pattern("b")
+            xs = s.field("xs").each(2).read(ib.int_)
+            line = here() + 1
+            s.compute("y", xs, as_=ib.IntField[int | None])
+    error = build_error(b)
+    assert error.kind == "handle"
+    assert line_of(error) == line

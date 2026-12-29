@@ -64,6 +64,8 @@ class LexicalScope:
     parent: int | None
     record: int
     names: list[tuple[str, int]] = field(default_factory=list[tuple[str, int]])
+    tag: str | None = None
+    """The tag of the choice arm that the scope is the block of."""
 
 
 @dataclass
@@ -76,6 +78,9 @@ class Returned:
     value: str
     depth: int | None
     maybe: bool
+    arms: tuple[str, ...]
+    """The tags of the choice arms the field is defined in, outermost
+    first."""
 
 
 class State:
@@ -157,9 +162,24 @@ class State:
         self.records[record].detached = True
         return record
 
-    def scope(self, parent: int, record: int) -> int:
-        self.scopes.append(LexicalScope(parent, record))
+    def scope(self, parent: int, record: int, tag: str | None = None) -> int:
+        """The scope of a block, or of the choice arm ``tag``."""
+        self.scopes.append(LexicalScope(parent, record, tag=tag))
         return len(self.scopes) - 1
+
+    def _arms(self, origin: Any) -> tuple[str, ...]:
+        """The tags of the choice arms that ``origin`` is defined in,
+        outermost first."""
+        tags: list[str] = []
+        scope: int | None = None
+        if origin[0] == "definition" and origin[1] == self.id:
+            scope = self.definitions[origin[2]].scope
+        while scope is not None:
+            tag = self.scopes[scope].tag
+            if tag is not None:
+                tags.append(tag)
+            scope = self.scopes[scope].parent
+        return tuple(reversed(tags))
 
     def define(self, scope: int, name: str | None, kind: str, site: CallSite) -> int:
         record = self.scopes[scope].record
@@ -193,6 +213,7 @@ class State:
         self,
         record: int,
         path: tuple[str, ...],
+        origin: Any,
         site: CallSite,
         value: str,
         depth: int | None,
@@ -201,7 +222,7 @@ class State:
         """Keep the handle of the field at ``path``, defined in ``record``,
         for ``build()`` to check when the field is part of the result."""
         if self.in_result(record):
-            self.returned.append(Returned(path, site, value, depth, maybe))
+            self.returned.append(Returned(path, site, value, depth, maybe, self._arms(origin)))
 
     def path(self, record: int, name: str) -> tuple[str, ...]:
         """The result path of a field defined in ``record``."""

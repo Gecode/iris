@@ -199,3 +199,17 @@ def builder_handles_are_data_handles(data: iris.Data) -> None:
     keyed: iris.Field[int] = n
     assert_type(data[as_data], int)
     assert_type(data[keyed], int)
+
+
+def arms_that_disagree(data: iris.Data) -> None:
+    b = ib.SpecBuilder()
+    with b.field("t").choice() as c:
+        with c.token("a") as s:
+            of_a = s.field("y").read(ib.int_)
+        with c.token("b") as s:
+            of_b = s.field("y").read(ib.float_)
+    assert_type(of_a, ib.IntField[int | None])
+    assert_type(of_b, ib.FloatField[float | None])
+    assert_type(of_a.dynamic(), ib.DynField)
+    either: Any = data[of_b.dynamic()]
+    del either

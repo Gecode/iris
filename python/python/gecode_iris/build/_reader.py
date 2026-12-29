@@ -394,7 +394,7 @@ def handle(
     """The handle of a field defined in ``record``, kept for ``build()`` to
     check when it is part of the result."""
     field = make(path, origin, value, depth, maybe)
-    state.returned_handle(record, path, site, field._value, field._depth, field._maybe)
+    state.returned_handle(record, path, origin, site, field._value, field._depth, field._maybe)
     return field
 
 

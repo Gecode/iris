@@ -349,7 +349,9 @@ class Scope(Generic[_O]):
         record = 0
         if origin[0] == "definition" and origin[1] == state.id:
             record = state.definitions[origin[2]].record
-        state.returned_handle(record, field._path, caller(), field._value, field._depth, False)
+        state.returned_handle(
+            record, field._path, origin, caller(), field._value, field._depth, False
+        )
         return make(field._path, origin, field._value, field._depth, False)
 
     def sections(self, until: Until, *, skip_other: bool = False) -> Any:
@@ -1040,7 +1042,7 @@ class Choice(Generic[_O]):
                 state.tokens.append(("slot", scope._pattern))
             state.tokens.append(("text", f" => {tag}"))
             state.tokens.append(("open",))
-            scope._id = state.scope(choice, self._record_id)
+            scope._id = state.scope(choice, self._record_id, tag)
 
         def exit(scope: Scope[Any]) -> None:
             scope._state.tokens.append(("close",))
@@ -1263,7 +1265,14 @@ class SpecBuilder(Scope0[Any]):
         schema = spec.schema
         for returned in state.returned:
             try:
-                check(schema, returned.path, returned.value, returned.depth, returned.maybe)
+                check(
+                    schema,
+                    returned.path,
+                    returned.value,
+                    returned.depth,
+                    returned.maybe,
+                    returned.arms,
+                )
             except AccessError as error:
                 raise BuildError.from_issue(
                     _mismatch(returned.path, error, returned.site), text
