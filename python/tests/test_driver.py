@@ -171,7 +171,8 @@ def test_a_stop_writes_its_document(spec: str, instance: str, tmp_path: Path) ->
     message = document["stop"]["message"]
     assert document == {"iris": "1.0", "stop": {"kind": "io", "message": message}}
     assert "missing.txt" in message
-    assert missing.stderr.decode() == f"conformance-driver: {message}\n"
+    # Standard error is text, whose line ends in \r\n on Windows.
+    assert missing.stderr.decode().splitlines() == [f"conformance-driver: {message}"]
 
     nested = tmp_path / "nested.iris"
     nested.write_text("x = " + "(" * 100_000 + "1" + ")" * 100_000 + "\n", newline="\n")
