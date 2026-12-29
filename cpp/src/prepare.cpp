@@ -385,13 +385,15 @@ const Entry *Preparer::entry_at(std::size_t level, std::size_t slot) const {
 }
 
 void Preparer::bindable(const Name &name) const {
-  if ((name.text == "_") || is_reserved(name.text))
+  if (name.text == "_")
+    fail(ErrorCode::SourceName, "only a read can discard its result",
+         name.range);
+  if (is_reserved(name.text))
     fail(ErrorCode::SourceName, "this name is reserved", name.range);
 }
 
 void Preparer::declarable(const Name &name, const Target &target) {
-  if (is_reserved(name.text))
-    fail(ErrorCode::SourceName, "this name is reserved", name.range);
+  bindable(name);
   const auto declares = [&](std::size_t level) {
     return scopes_[level].names.contains(std::string_view(name.text));
   };
@@ -592,9 +594,6 @@ Node<PlanStmt> Preparer::read(const Stmt &stmt, const Target &target,
 /// A computed field copies its value, an array of scalars included, into
 /// columns of its own; a binding of a boolean keeps what it establishes.
 Node<PlanStmt> Preparer::computed(const Stmt &stmt, const Target &target) {
-  if (stmt.name.text == "_")
-    fail(ErrorCode::SourceName, "only a read can discard its result",
-         stmt.name.range);
   declarable(stmt.name, target);
   const bool field = stmt.kind == StmtKind::Compute;
   auto plan = make_filled<PlanStmt>([&](PlanStmt &made) {
@@ -673,9 +672,6 @@ Node<PlanExpr> Preparer::check_location(const Expr &expr) {
 /// Define the named reader `type Name = reader`, which sees what is visible
 /// here and not itself, and check it where it is defined
 void Preparer::define(const Stmt &stmt, const Target &target) {
-  if (stmt.name.text == "_")
-    fail(ErrorCode::SourceName, "only a read can discard its result",
-         stmt.name.range);
   declarable(stmt.name, target);
   const std::size_t index = add_definition(stmt);
   // The check makes nodes that no field has

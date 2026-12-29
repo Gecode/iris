@@ -1,0 +1,6 @@
+# Derivation: The parameter cannot have the discard name, an error at [6,7). The key path `name` of
+#   the statement after it is unbound, an error too, but the first statement with an error gives
+#   the error.
+operation = "parse"
+section = "spec/1.0/errors.md#errors-and-stops"
+source = "spec:spec/1.0/errors.md#errors-and-stops"

@@ -4,6 +4,9 @@
 
 - The first forbidden character of a reader spec is reported, where NUL used
   to win, and a vertical tab, form feed or lone CR in a string is one too.
+- `param _` is an `E-SOURCE-NAME` error at the `_`, as Rust and Java report:
+  only a read can discard its result. It used to be accepted, so the first
+  error of such a reader spec was a later one or none.
 - Without `after` a section arm takes a scalar reader or a block, as the
   payload of a keyed arm does. A matrix element and a parameter take a scalar
   reader. Another reader there is a syntax error at its first token, and so is
