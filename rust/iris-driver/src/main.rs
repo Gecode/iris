@@ -1,11 +1,12 @@
 use gecode_iris_cli::{CheckFailure, check_spec_with_libraries, protocol};
 use gecode_iris_core::{
-    Error, Failure, HostError, LanguageVersion, Library, Params, ReadOptions, Selector, Spec,
+    Error, Failure as ReadFailure, HostError, LanguageVersion, Library, Params, ReadOptions,
+    Selector, Spec,
 };
 use std::{
     ffi::OsString,
     io::{self, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::ExitCode,
 };
 
@@ -25,6 +26,40 @@ struct Request {
     params: Params,
     selector: Option<Selector>,
     dzn: bool,
+}
+/// Why the driver gives no outcome.
+enum Failure {
+    /// A request that breaks the protocol or that the driver declines.
+    Misuse(String),
+    /// A resource stop or an I/O failure of the host, which the driver
+    /// reports in a stop document (spec/1.0/errors.md).
+    Stop { kind: StopKind, message: String },
+    /// A failure to write the answer itself.
+    Output(String),
+}
+enum StopKind {
+    Resource,
+    Io,
+}
+impl Failure {
+    fn file(path: &Path, error: &io::Error) -> Self {
+        Self::Stop {
+            kind: StopKind::Io,
+            message: format!("{}: {error}", path.display()),
+        }
+    }
+    fn host(error: &HostError) -> Self {
+        Self::Stop {
+            kind: match error {
+                HostError::Io(_) | HostError::File { .. } => StopKind::Io,
+                _ => StopKind::Resource,
+            },
+            message: error.to_string(),
+        }
+    }
+    fn output(error: impl std::fmt::Display) -> Self {
+        Self::Output(error.to_string())
+    }
 }
 fn parse_request() -> Result<Request, String> {
     let mut args = std::env::args_os().skip(1);
@@ -137,10 +172,10 @@ fn required_path(
         .ok_or_else(|| format!("operation requires {description}"))
 }
 /// The libraries of `request`, parsed in order, or the first failure.
-fn libraries(request: &Request) -> Result<Result<Vec<Library>, Error>, (u8, String)> {
+fn libraries(request: &Request) -> Result<Result<Vec<Library>, Error>, Failure> {
     let mut libraries = Vec::new();
     for path in &request.libraries {
-        let bytes = std::fs::read(path).map_err(|e| (3, format!("{}: {e}", path.display())))?;
+        let bytes = std::fs::read(path).map_err(|error| Failure::file(path, &error))?;
         match Library::parse(&bytes, &path.to_string_lossy()) {
             Ok(library) => libraries.push(library),
             Err(error) => return Ok(Err(Error::from_spec(&error))),
@@ -152,10 +187,9 @@ fn read_document(
     request: &Request,
     bytes: &[u8],
     libraries: &[Library],
-) -> Result<(u8, Vec<u8>), (u8, String)> {
+) -> Result<(u8, Vec<u8>), Failure> {
     if matches!(request.operation, Operation::Catalog { .. }) && request.dzn {
-        return Err((
-            2,
+        return Err(Failure::Misuse(
             "catalog data has no dzn form in Iris 1.0 (spec/1.0/data.md)".into(),
         ));
     }
@@ -201,25 +235,25 @@ fn read_document(
         })
     });
     match document {
-        Ok(json) => Ok((0, json.map_err(|e| (3, e.to_string()))?)),
-        Err(Failure::Language(error)) => Ok((1, error.to_json().map_err(|e| (3, e.to_string()))?)),
-        Err(Failure::Host(error)) => Err((3, error.to_string())),
-        Err(Failure::Unsupported(error)) => Err((2, error.to_string())),
-        Err(error) => Err((3, error.to_string())),
+        Ok(json) => Ok((0, json.map_err(Failure::output)?)),
+        Err(ReadFailure::Language(error)) => Ok((1, error.to_json().map_err(Failure::output)?)),
+        Err(ReadFailure::Host(error)) => Err(Failure::host(&error)),
+        Err(ReadFailure::Unsupported(error)) => Err(Failure::Misuse(error.to_string())),
+        Err(error) => Err(Failure::Output(error.to_string())),
     }
 }
-fn run() -> Result<u8, (u8, String)> {
-    let request = parse_request().map_err(|e| (2, e))?;
+fn run() -> Result<u8, Failure> {
+    let request = parse_request().map_err(Failure::Misuse)?;
     if request.unsupported_version {
-        io::stdout().lock().write_all(b"{\"iris\":\"1.0\",\"code\":\"E-CALL-VERSION\",\"class\":\"caller\",\"message\":\"unsupported language version\",\"spec_span\":null,\"input_span\":null,\"path\":null,\"instance\":null,\"context\":[]}\n").map_err(|e| (3, e.to_string()))?;
+        io::stdout().lock().write_all(b"{\"iris\":\"1.0\",\"code\":\"E-CALL-VERSION\",\"class\":\"caller\",\"message\":\"unsupported language version\",\"spec_span\":null,\"input_span\":null,\"path\":null,\"instance\":null,\"context\":[]}\n").map_err(Failure::output)?;
         return Ok(1);
     }
-    let bytes = std::fs::read(&request.spec)
-        .map_err(|e| (3, format!("{}: {e}", request.spec.display())))?;
+    let bytes =
+        std::fs::read(&request.spec).map_err(|error| Failure::file(&request.spec, &error))?;
     let libraries = match libraries(&request)? {
         Ok(libraries) => libraries,
         Err(error) => {
-            let document = error.to_json().map_err(|e| (3, e.to_string()))?;
+            let document = error.to_json().map_err(Failure::output)?;
             return write_document(1, &document);
         }
     };
@@ -227,11 +261,15 @@ fn run() -> Result<u8, (u8, String)> {
         Operation::Parse => {
             match check_spec_with_libraries(&bytes, &request.spec.to_string_lossy(), &libraries) {
                 Ok(_) => (0, protocol::parse_success()),
-                Err(CheckFailure::Language(error)) => (
-                    1,
-                    protocol::error_json(&error).map_err(|e| (3, e.to_string()))?,
-                ),
-                Err(error) => return Err((3, error.to_string())),
+                Err(CheckFailure::Language(error)) => {
+                    (1, protocol::error_json(&error).map_err(Failure::output)?)
+                }
+                Err(error) => {
+                    return Err(Failure::Stop {
+                        kind: StopKind::Resource,
+                        message: error.to_string(),
+                    });
+                }
             }
         }
         Operation::Read { .. }
@@ -241,19 +279,37 @@ fn run() -> Result<u8, (u8, String)> {
     };
     write_document(status, &document)
 }
-fn write_document(status: u8, document: &[u8]) -> Result<u8, (u8, String)> {
+fn write_document(status: u8, document: &[u8]) -> Result<u8, Failure> {
     io::stdout()
         .lock()
         .write_all(document)
-        .map_err(|e| (3, e.to_string()))?;
+        .map_err(Failure::output)?;
     Ok(status)
 }
+/// The document of a stop, which is neither a success nor a language error.
+fn write_stop(kind: &StopKind, message: &str) -> io::Result<()> {
+    let kind = match kind {
+        StopKind::Resource => "resource",
+        StopKind::Io => "io",
+    };
+    let document = serde_json::json!({
+        "iris": "1.0",
+        "stop": {"kind": kind, "message": message},
+    });
+    writeln!(io::stdout().lock(), "{document}")
+}
 fn main() -> ExitCode {
-    match run() {
-        Ok(status) => ExitCode::from(status),
-        Err((status, message)) => {
-            eprintln!("iris-driver: {message}");
-            ExitCode::from(status)
+    let (status, message) = match run() {
+        Ok(status) => return ExitCode::from(status),
+        Err(Failure::Misuse(message)) => (2, message),
+        Err(Failure::Output(message)) => (3, message),
+        Err(Failure::Stop { kind, message }) => {
+            if let Err(error) = write_stop(&kind, &message) {
+                eprintln!("iris-driver: {error}");
+            }
+            (3, message)
         }
-    }
+    };
+    eprintln!("iris-driver: {message}");
+    ExitCode::from(status)
 }

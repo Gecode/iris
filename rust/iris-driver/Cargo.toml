@@ -27,11 +27,11 @@ path = "src/bin/iris-cli-under-test.rs"
 [dependencies]
 gecode-iris-cli = { path = "../iris-cli" }
 gecode-iris-core = { path = "../iris-core" }
+serde_json = "1.0"
 
 [dev-dependencies]
 gecode-iris-conformance = { path = "../iris-conformance" }
 gecode-iris-syntax = { path = "../iris-syntax" }
-serde_json = "1.0"
 tempfile = "3"
 
 [[test]]

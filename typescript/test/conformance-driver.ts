@@ -11,7 +11,14 @@
 // its answer. test/format-builder-driver.ts calls `respond` twice, with a
 // format builder's spec and with the case's own, to compare the answers.
 import { readFileSync } from "node:fs";
-import { IrisError, languageVersion, Library, Spec, type Selector } from "gecode-iris";
+import {
+  IrisError,
+  languageVersion,
+  Library,
+  ResourceStop,
+  Spec,
+  type Selector,
+} from "gecode-iris";
 
 const SUPPORTED_VERSION = languageVersion();
 const PARSE_SUCCESS = `{"iris":"${SUPPORTED_VERSION}","parsed":true}\n`;
@@ -80,6 +87,17 @@ export function failure(status: number, message: string): Answer {
   return { status, stdout: "", stderr: `conformance-driver: ${message}\n`, errors: [] };
 }
 
+/** The answer to a resource stop or an I/O failure of the host, with its stop document. */
+function stop(kind: "resource" | "io", message: string): Answer {
+  const document = { iris: SUPPORTED_VERSION, stop: { kind, message } };
+  return { ...failure(EXIT_HOST_FAILURE, message), stdout: `${JSON.stringify(document)}\n` };
+}
+
+/** Whether `error` is a failed system call, as node:fs throws it. */
+function isIoError(error: unknown): error is Error {
+  return error instanceof Error && "syscall" in error;
+}
+
 /** Answers one request, reading its reader spec with `load`, and writes nothing. */
 export function respond(args: readonly string[], load: SpecLoader = parseFile): Answer {
   let request: Request;
@@ -109,6 +127,12 @@ export function respond(args: readonly string[], load: SpecLoader = parseFile): 
     if (error instanceof DOMException && error.name === "NotSupportedError") {
       // An operation that a later task implements is a transport gap.
       return failure(EXIT_MISUSE, error.message);
+    }
+    if (error instanceof ResourceStop) {
+      return stop("resource", error.message);
+    }
+    if (isIoError(error)) {
+      return stop("io", error.message);
     }
     return failure(
       EXIT_HOST_FAILURE,

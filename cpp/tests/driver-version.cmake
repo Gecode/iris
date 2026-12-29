@@ -81,7 +81,7 @@ check_run(1 "{\"iris\":\"1.0\",\"code\":\"E-EXPORT-NAME\",\"class\":\"export\",\
   "E-EXPORT-NAME" dzn "${keyword}" "${input}")
 
 # Each --library declaration binds its namespace, in order; a malformed one
-# is an error document, an unreadable one a host failure.
+# is an error document.
 set(library "${WORK}/g.lib")
 set(constant "${WORK}/constant.iris")
 set(empty "${WORK}/empty.txt")
@@ -95,7 +95,23 @@ check_error(E-SOURCE-LIBRARY parse "${constant}")
 check_error(E-SOURCE-LIBRARY
   parse "${constant}" --library "${library}" --library "${library}")
 check_error(E-LIBRARY-SYNTAX parse "${constant}" --library "${spec}")
-check_run(3 "" "missing.lib" parse "${constant}" --library "${WORK}/missing.lib")
+# An unreadable file and a resource stop give a stop document.
+set(io_stop "{\"iris\":\"1.0\",\"stop\":{\"kind\":\"io\",\"message\":\"not a regular file: ${WORK}/")
+check_run(3 "${io_stop}missing.lib\"}}\n" "missing.lib"
+  parse "${constant}" --library "${WORK}/missing.lib")
+check_run(3 "${io_stop}missing.txt\"}}\n" "missing.txt" read "${spec}" "${WORK}/missing.txt")
+string(REPEAT "(" 100000 opening)
+string(REPEAT ")" 100000 closing)
+set(nested "${WORK}/nested.iris")
+file(WRITE "${nested}" "x = ${opening}1${closing}\n")
+execute_process(COMMAND "${DRIVER}" parse "${nested}"
+  RESULT_VARIABLE status OUTPUT_VARIABLE output ERROR_VARIABLE errors)
+string(JSON kind ERROR_VARIABLE problem GET "${output}" stop kind)
+string(JSON message ERROR_VARIABLE problem GET "${output}" stop message)
+if(NOT status STREQUAL "3" OR NOT kind STREQUAL "resource" OR
+   NOT errors STREQUAL "iris-driver: ${message}\n")
+  message(FATAL_ERROR "nested: status ${status}, stdout '${output}', stderr '${errors}'")
+endif()
 check_run(2 "" "--library" parse "${constant}" --library)
 
 # Catalog data has no dzn form in Iris 1.0, so asking for it is misuse.

@@ -365,8 +365,38 @@ fn normalize_error(document: &mut Value) -> Result<(), String> {
         validate_path(&witness["path"])?;
         normalize_span(&mut witness["input_span"])?;
     }
-    document["message"] = json!("");
+    // The message of a failed check is the reader spec's own text; every
+    // other message is the implementation's wording.
+    if class != "check" {
+        document["message"] = json!("");
+    }
     Ok(())
+}
+
+/// Validate the document that a JSON tool writes for a resource stop or an
+/// I/O failure, and return its kind and message. The host may add members.
+pub(crate) fn decode_stop(bytes: &[u8]) -> Result<(String, String), String> {
+    let document = decode_json(bytes)?;
+    require(document["iris"] == "1.0", "expected Iris 1.0")?;
+    let stop = document["stop"]
+        .as_object()
+        .ok_or("expected a stop object")?;
+    let kind = stop
+        .get("kind")
+        .and_then(Value::as_str)
+        .filter(|kind| matches!(*kind, "resource" | "io"))
+        .ok_or("expected stop kind \"resource\" or \"io\"")?;
+    let message = stop
+        .get("message")
+        .and_then(Value::as_str)
+        .ok_or("expected a stop message")?;
+    for member in ["code", "schema", "data", "catalog", "parsed"] {
+        require(
+            document.get(member).is_none(),
+            "a stop is neither a success nor a language error",
+        )?;
+    }
+    Ok((kind.into(), message.into()))
 }
 
 fn validate_path(value: &Value) -> Result<(), String> {

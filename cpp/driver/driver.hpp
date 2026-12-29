@@ -7,6 +7,7 @@
 #include <expected>
 #include <functional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -28,8 +29,14 @@ struct Answer {
 using PrepareSpec = std::function<std::expected<Spec, Error>(
     const std::string &spec_path, std::span<const Library> libraries)>;
 
-/// Return the bytes of the regular file at `path`. Throws
-/// std::runtime_error if it cannot be read.
+/// A file that cannot be read
+class FileError : public std::runtime_error {
+public:
+  using std::runtime_error::runtime_error;
+};
+
+/// Return the bytes of the regular file at `path`. Throws FileError if it
+/// cannot be read.
 std::string read_binary_file(const std::string &path);
 
 /// Answer the request of the conformance runner in `argv` with the reader
@@ -44,7 +51,8 @@ Answer answer(int argc, char **argv);
 /// Write the answer that `respond` gives to the request in `argv`, and the
 /// diagnostics of its errors when it fails, and return its exit status: the
 /// protocol's status for misuse or a failure of the host that `respond`
-/// throws
+/// throws. A ResourceStop or FileError also gives a stop document on standard
+/// output.
 int run(int argc, char **argv,
         const std::function<Answer(int argc, char **argv)> &respond);
 

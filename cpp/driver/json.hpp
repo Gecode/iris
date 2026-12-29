@@ -16,6 +16,9 @@ public:
   using std::runtime_error::runtime_error;
 };
 
+/// Return `text`, which must be UTF-8, as a JSON string
+std::string json_string(std::string_view text);
+
 /// Parameters as name and value pairs, in the order given
 using ParamPairs = std::vector<std::pair<std::string, std::string>>;
 

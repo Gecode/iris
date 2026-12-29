@@ -77,7 +77,7 @@ unique `known_failure` drivers, unique `params.json` names, an empty parameter m
 | Key | Type and default | Rules |
 |---|---|---|
 | `operation` | `"parse"`, `"read"`, `"catalog"`, `"dzn"`; default `"read"` | Selects the language operation. |
-| `output` | `"json"` or `"dzn"`; default JSON except for operation dzn | Only catalog may override its default to dzn. Parse/read require JSON; dzn requires dzn. |
+| `output` | `"json"` or `"dzn"`; default JSON except for operation dzn | In 0.1, catalog may override its default to dzn; in 1.0, catalog data has no dzn form. Parse/read/read_all require JSON; dzn requires dzn. |
 | `title` | optional nonempty string | Human description. |
 | `section` | optional nonempty string | Repository-relative Specification link including an anchor when available. |
 | `source` | optional nonempty string | E.g. `gecode:test/instance.cpp:Read::Scalars`, or `spec:spec/0.1/03-data-model.md#data-definition-order`. |
@@ -86,12 +86,12 @@ unique `known_failure` drivers, unique `params.json` names, an empty parameter m
 
 Read/catalog JSON success uses `expected.json` with the existing canonical data
 document. Parse JSON success uses the protocol document below in `expected.json`. dzn
-success, including catalog with `output = "dzn"`, uses `expected.dzn`. Every
+success, including a 0.1 catalog with `output = "dzn"`, uses `expected.dzn`. Every
 operation/output combination can instead use `error.json`. Reject incompatible
 combinations during loading. In particular, a read case with expected.dzn is invalid,
-and a catalog dzn case must say `output = "dzn"` even when its expectation is an error.
+and a 0.1 catalog dzn case must say `output = "dzn"` even when its expectation is an error.
 
-Example metadata:
+Example metadata, of a 0.1 case:
 
 ```toml
 operation = "catalog"
@@ -213,7 +213,7 @@ continues to mean read-then-render. No fifth command is needed.
 | `0` | Exactly one operation-success JSON document, or the complete dzn byte sequence | Successful parse/read/catalog/dzn. JSON may have trailing JSON whitespace, with no other text. Empty dzn is valid. |
 | `1` | Exactly one canonical error document | A language error, including a parse error during any operation. |
 | `2` | Empty; diagnostic on stderr | Driver misuse. Never a language outcome or known failure. |
-| `3` | Empty; diagnostic on stderr | Host/adapter failure, including inability to serialize non-Unicode reference data. Never a language outcome; only the exact `unrepresentable` exception below may be exempted. |
+| `3` | Empty, or in 1.0 a stop document; diagnostic on stderr | Host/adapter failure, including inability to serialize non-Unicode reference data. Never a language outcome; only the exact `unrepresentable` exception below may be exempted. |
 
 Other exit statuses, signal termination, timeout, stdout/stderr read failure, and
 violations of these output rules are hard driver failures. stderr is diagnostic only and
@@ -465,7 +465,8 @@ drafted. `--spec-dir` also accepts a 0.1 directory with `grammar.ebnf`.
 The 1.0 boundary checks recursive schemas and values, matrix dimensions,
 canonical bigint strings, optional positions, tagged arms and catalog entries.
 It compares binary64 floats by value including the sign of zero, ordered
-schema pairs, and every diagnostic member except message and origin strings.
+schema pairs, and every diagnostic member except origin strings and the
+messages of errors other than failed checks.
 The grammar-negative 1.0 codes are E-SPEC-UTF8, E-SOURCE-CHARACTER,
 E-SOURCE-STRING and E-SOURCE-SYNTAX. Type, context, pattern and preparation
 errors still require acceptance by the outer grammar. Library files use
@@ -659,6 +660,21 @@ changing the selected suite or expectation schema. Catalog takes no selector.
 data no dzn form; `iris read --index N`, `--key K`, `--all` and `--library
 FILE` and `iris list --json` pose the same requests from the command line.
 The existing 0.1 argv protocol and comparison remain unchanged.
+
+A resource stop and a file that the driver cannot read exit with status 3 and
+write the stop document `{"iris":"1.0","stop":{"kind":K,"message":M}}`, where
+`K` is `"resource"` or `"io"`, to stdout. The runner checks the document,
+reports its kind and message, and fails the case: a stop is never an outcome
+that a case can expect or a known failure. Empty stdout stays valid at exit 3,
+for a failure that is neither.
+
+The message of a failed check is the string that ends the check statement, so
+drivers must agree on it. A case leaves the `message` of an expected
+`E-CHECK-FAILED` error empty, and the runner takes the message from the
+statement whose `check` keyword `spec_span` selects, also for the rejections of
+an expected catalog. It refuses to load a case whose span selects no such
+statement. A message in the case that is not empty is compared as it is. The
+wording of every other error stays open.
 
 Document validation rejects duplicate JSON members, wrong versions, unknown
 schema constructors, wrong value types, field/arm duplicates, malformed

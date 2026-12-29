@@ -5,6 +5,7 @@
 //! its items can change in any release.
 pub mod canonical;
 pub mod case;
+mod check_messages;
 pub mod compare;
 pub mod conversion;
 pub mod counts;
@@ -192,13 +193,8 @@ fn run_case(command: &DriverCommand, case: &Case, options: &RunOptions) -> CaseR
                 }
                 (status, details)
             }
-            Err(error) => {
-                driver_failure = Some(match output.status.code() {
-                    Some(0 | 1) => DriverFailureKind::Protocol,
-                    Some(2) => DriverFailureKind::Misuse,
-                    Some(3) => DriverFailureKind::Host,
-                    _ => DriverFailureKind::Exit,
-                });
+            Err((kind, error)) => {
+                driver_failure = Some(kind);
                 (
                     CaseStatus::Fail,
                     vec![format!(
@@ -247,15 +243,56 @@ fn validate_options(options: &RunOptions) -> Result<(), String> {
     Ok(())
 }
 
-fn decode_output(case: &Case, output: &DriverOutput, version: &str) -> Result<Outcome, String> {
+/// The outcome of a driver's answer, or how the driver failed.
+fn decode_output(
+    case: &Case,
+    output: &DriverOutput,
+    version: &str,
+) -> Result<Outcome, (DriverFailureKind, String)> {
     let kind = match output.status.code() {
         Some(0) => case.success_kind(),
         Some(1) => OutcomeKind::Error,
-        Some(2) => return Err("driver misuse (exit 2)".into()),
-        Some(3) => return Err("host/adapter failure (exit 3)".into()),
-        Some(code) => return Err(format!("unsupported driver exit {code}")),
-        None => return Err("driver terminated by signal".into()),
+        Some(2) => return Err((DriverFailureKind::Misuse, "driver misuse (exit 2)".into())),
+        Some(3) => return Err(decode_stop(&output.stdout, version)),
+        Some(code) => {
+            return Err((
+                DriverFailureKind::Exit,
+                format!("unsupported driver exit {code}"),
+            ));
+        }
+        None => {
+            return Err((
+                DriverFailureKind::Exit,
+                "driver terminated by signal".into(),
+            ));
+        }
     };
-    Outcome::decode(kind, &output.stdout, version)
-        .map_err(|error| format!("invalid {:?} output: {error}", kind))
+    Outcome::decode(kind, &output.stdout, version).map_err(|error| {
+        (
+            DriverFailureKind::Protocol,
+            format!("invalid {kind:?} output: {error}"),
+        )
+    })
+}
+
+/// How a driver that exits with 3 failed. In 1.0 it writes a stop document
+/// for a resource stop or an I/O failure, and nothing for a failure of the
+/// adapter itself. No case expects a stop, so each of these fails its case.
+fn decode_stop(stdout: &[u8], version: &str) -> (DriverFailureKind, String) {
+    if version != "1.0" || stdout.is_empty() {
+        return (
+            DriverFailureKind::Host,
+            "host/adapter failure (exit 3)".into(),
+        );
+    }
+    match canonical::draft::decode_stop(stdout) {
+        Ok((kind, message)) => (
+            DriverFailureKind::Host,
+            format!("{kind} stop (exit 3): {message}"),
+        ),
+        Err(error) => (
+            DriverFailureKind::Protocol,
+            format!("invalid stop output: {error}"),
+        ),
+    }
 }

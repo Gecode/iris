@@ -147,3 +147,26 @@ test("libraries are registered in the order given", () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("a stop writes its document", () => {
+  const dir = mkdtempSync(join(tmpdir(), "iris-stop-"));
+  try {
+    const spec = join(dir, "spec.iris");
+    writeFileSync(spec, "n: int\n");
+    const missing = spawnSync(process.execPath, [driver, "read", spec, join(dir, "missing.txt")]);
+    assert.equal(missing.status, 3);
+    const { iris, stop } = JSON.parse(missing.stdout.toString());
+    assert.equal(iris, "1.0");
+    assert.equal(stop.kind, "io");
+    assert.match(stop.message, /missing\.txt/u);
+    assert.equal(missing.stderr.toString(), `conformance-driver: ${stop.message}\n`);
+
+    const nested = join(dir, "nested.iris");
+    writeFileSync(nested, `x = ${"(".repeat(100_000)}1${")".repeat(100_000)}\n`);
+    const stopped = spawnSync(process.execPath, [driver, "parse", nested]);
+    assert.equal(stopped.status, 3);
+    assert.equal(JSON.parse(stopped.stdout.toString()).stop.kind, "resource");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

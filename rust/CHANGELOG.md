@@ -190,6 +190,11 @@
 
 - The spans of an error document name their origin, the name that the reader
   spec, library or input was given; `origin` used to be null.
+- gecode-iris-conformance compares the message of a failed check in Iris 1.0,
+  which the reader spec states: a case may leave it empty, and the runner
+  takes it from the check statement. It validates the stop document of a
+  driver that exits with status 3 and shows its kind and message, and it
+  refuses a 1.0 catalog case with dzn output.
 - The front end follows the Specification where it did not. Only space,
   tab, LF and CRLF separate tokens: NUL anywhere, comments included, a lone
   CR, a vertical tab or a form feed is `E-SOURCE-CHARACTER`, and a raw

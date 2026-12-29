@@ -111,11 +111,26 @@ fn errors_compare_both_spans_paths_instance_and_ordered_context() {
         "spec_span":span,"input_span":span,"path":["xs",0],"instance":1,
         "context":[{"path":["x"],"input_span":span},{"path":["y"],"input_span":span}]});
     let mut b = a.clone();
-    b["message"] = json!("different");
     b["spec_span"]["origin"] = json!("test.iris");
     assert_eq!(
         decode(OutcomeKind::Error, &a),
         decode(OutcomeKind::Error, &b)
+    );
+    // The message of a check is the reader spec's own text; the wording of
+    // any other message is the implementation's.
+    b["message"] = json!("different");
+    assert_ne!(
+        decode(OutcomeKind::Error, &a),
+        decode(OutcomeKind::Error, &b)
+    );
+    let mut other = a.clone();
+    other["code"] = json!("E-INPUT-MISSING");
+    other["class"] = json!("input");
+    let mut reworded = other.clone();
+    reworded["message"] = json!("different");
+    assert_eq!(
+        decode(OutcomeKind::Error, &other).unwrap(),
+        decode(OutcomeKind::Error, &reworded).unwrap()
     );
     for pointer in [
         "/input_span/start",

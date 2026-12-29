@@ -1,5 +1,6 @@
-// The JSON options of the driver protocol: --params and --selector. The
-// documents the driver writes come from the library (canonical_json).
+// The JSON options of the driver protocol: --params and --selector, and the
+// message of a stop document. The other documents the driver writes come
+// from the library (canonical_json).
 
 #include "json.hpp"
 
@@ -287,6 +288,26 @@ private:
 };
 
 } // namespace
+
+std::string json_string(std::string_view text) {
+  constexpr std::string_view hexadecimal = "0123456789abcdef";
+  std::string out = "\"";
+  for (const char character : text) {
+    const auto byte = static_cast<unsigned char>(character);
+    if ((character == '"') || (character == '\\')) {
+      out += '\\';
+      out += character;
+    } else if (byte < 0x20) {
+      out += "\\u00";
+      out += hexadecimal[byte >> 4U];
+      out += hexadecimal[byte & 0x0fU];
+    } else {
+      out += character;
+    }
+  }
+  out += '"';
+  return out;
+}
 
 ParamPairs decode_params(std::string_view json) {
   return OptionParser(json, "params must be one JSON object with unique "

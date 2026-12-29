@@ -376,6 +376,31 @@ fn the_schema_accepts_and_rejects_metadata_as_the_loader_does() {
     }
 }
 
+/// The 1.0 schema and the loader agree on which operation has which output.
+#[test]
+fn the_draft_schema_allows_dzn_for_the_dzn_operation_alone() {
+    let schemas = Schemas::load_version("1.0");
+    for operation in ["parse", "read", "read_all", "catalog", "dzn"] {
+        for output in ["", "json", "dzn"] {
+            let mut text = format!("operation = \"{operation}\"\n");
+            if !output.is_empty() {
+                text += &format!("output = \"{output}\"\n");
+            }
+            let expected = output.is_empty() || (output == "dzn") == (operation == "dzn");
+            let scratch = fixture(&text);
+            let error = json!({"iris":"1.0","code":"E-INPUT-MISSING","class":"input",
+                "message":"","spec_span":null,"input_span":null,"path":null,
+                "instance":null,"context":[]});
+            fs::write(scratch.path().join("error.json"), error.to_string()).unwrap();
+            let loaded = Case::load(scratch.path(), "1.0");
+            let schema = metadata(scratch.path()).and_then(|value| schemas.metadata(&value));
+            assert_eq!(loaded.is_ok(), expected, "loader on {text:?}: {loaded:?}");
+            assert_eq!(schema.is_ok(), expected, "schema on {text:?}: {schema:?}");
+        }
+    }
+    assert!(schemas.metadata(&json!({"output":"dzn"})).is_err());
+}
+
 /// The schema is stricter than the loader where conformance/README.md states
 /// a rule that the loader does not check: a section is a Specification link.
 #[test]

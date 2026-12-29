@@ -162,3 +162,19 @@ def test_libraries_register_in_order(tmp_path: Path, instance: str) -> None:
     syntax = run_driver("parse", str(reader), "--library", str(broken))
     assert syntax.returncode == 1
     assert json.loads(syntax.stdout)["code"] == "E-LIBRARY-SYNTAX"
+
+
+def test_a_stop_writes_its_document(spec: str, instance: str, tmp_path: Path) -> None:
+    missing = run_driver("read", spec, str(tmp_path / "missing.txt"))
+    assert missing.returncode == 3
+    document = json.loads(missing.stdout)
+    message = document["stop"]["message"]
+    assert document == {"iris": "1.0", "stop": {"kind": "io", "message": message}}
+    assert "missing.txt" in message
+    assert missing.stderr.decode() == f"conformance-driver: {message}\n"
+
+    nested = tmp_path / "nested.iris"
+    nested.write_text("x = " + "(" * 100_000 + "1" + ")" * 100_000 + "\n", newline="\n")
+    stopped = run_driver("read", str(nested), instance)
+    assert stopped.returncode == 3
+    assert json.loads(stopped.stdout)["stop"]["kind"] == "resource"

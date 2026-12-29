@@ -5,6 +5,7 @@ use std::path::{Component, Path, PathBuf};
 use serde::Deserialize;
 
 use crate::canonical::{Outcome, OutcomeKind, validate_params};
+use crate::check_messages;
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -159,15 +160,22 @@ fn load_case(path: &Path, version: &str) -> Result<Case, String> {
         fs::read_to_string(&file).map_err(|error| format!("{}: {error}", file.display()))?;
         libraries.push(file);
     }
-    let output = output_format(metadata.operation, metadata.output)?;
+    let output = output_format(metadata.operation, metadata.output, version)?;
     let spec = spec_path(path)?;
     let input = input_path(path, metadata.operation)?;
     let params = load_params(path, metadata.operation)?;
     let success = success_kind(metadata.operation, output);
-    let expected = load_primary(path, success, version)?;
+    let mut expected = load_primary(path, success, version)?;
+    check_messages::fill(&spec, &mut expected)?;
     validate_envelope(metadata.operation, &expected)?;
-    let known_failures =
-        load_known_failures(path, metadata.known_failure, &expected, success, version)?;
+    let known_failures = load_known_failures(
+        path,
+        metadata.known_failure,
+        &expected,
+        success,
+        version,
+        &spec,
+    )?;
     Ok(Case {
         path: path.into(),
         display_path: display_path(path)?,
@@ -276,6 +284,7 @@ pub(crate) fn validate_case_id(id: &str) -> Result<(), String> {
 fn output_format(
     operation: Operation,
     requested: Option<OutputFormat>,
+    version: &str,
 ) -> Result<OutputFormat, String> {
     let output = requested.unwrap_or(if operation == Operation::Dzn {
         OutputFormat::Dzn
@@ -286,6 +295,9 @@ fn output_format(
         (Operation::Parse | Operation::Read | Operation::ReadAll, OutputFormat::Dzn)
         | (Operation::Dzn, OutputFormat::Json) => {
             return Err("incompatible operation and output".into());
+        }
+        (Operation::Catalog, OutputFormat::Dzn) if version == "1.0" => {
+            return Err("catalog data has no dzn form in Iris 1.0".into());
         }
         _ => {}
     }
@@ -363,6 +375,7 @@ fn load_known_failures(
     primary: &Outcome,
     success: OutcomeKind,
     version: &str,
+    spec: &Path,
 ) -> Result<Vec<KnownFailure>, String> {
     let mut drivers = BTreeSet::new();
     let mut known = Vec::new();
@@ -394,7 +407,7 @@ fn load_known_failures(
         {
             return Err("difference must be nonempty when supplied".into());
         }
-        let expected = load_known_outcome(path, &annotation, primary, success, version)?;
+        let expected = load_known_outcome(path, &annotation, primary, success, version, spec)?;
         known.push(KnownFailure {
             driver: annotation.driver,
             expected,
@@ -411,6 +424,7 @@ fn load_known_outcome(
     primary: &Outcome,
     success: OutcomeKind,
     version: &str,
+    spec: &Path,
 ) -> Result<KnownFailureOutcome, String> {
     let kind = match annotation.outcome {
         KnownFailureKind::Unrepresentable => {
@@ -448,7 +462,8 @@ fn load_known_outcome(
     if kind != OutcomeKind::Error && kind != success {
         return Err("known_failure outcome incompatible with operation/output".into());
     }
-    let expected = load_expectation(&path.join(file), kind, version)?;
+    let mut expected = load_expectation(&path.join(file), kind, version)?;
+    check_messages::fill(spec, &mut expected)?;
     if &expected == primary {
         return Err("known_failure alternate must differ from primary outcome".into());
     }

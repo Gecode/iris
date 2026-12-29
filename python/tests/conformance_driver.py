@@ -84,6 +84,10 @@ def main(args: list[str]) -> int:
         write(document)
     except NotImplementedError as error:
         return report(EXIT_MISUSE, str(error))
+    except iris.ResourceStop as error:
+        return report_stop("resource", str(error))
+    except OSError as error:
+        return report_stop("io", str(error))
     except Exception as error:  # noqa: BLE001 - the protocol maps every other failure to 3.
         return report(EXIT_HOST_FAILURE, f"{type(error).__name__}: {error}")
     return status
@@ -251,6 +255,15 @@ def write(document: str) -> None:
 def report(status: int, message: str) -> int:
     print(f"conformance-driver: {message}", file=sys.stderr)
     return status
+
+
+def report_stop(kind: str, message: str) -> int:
+    """Report a resource stop or an I/O failure of the host with a stop document."""
+    # JSON escapes keep a lone surrogate of a path out of the UTF-8 output.
+    write(
+        json.dumps({"iris": SUPPORTED_VERSION, "stop": {"kind": kind, "message": message}}) + "\n"
+    )
+    return report(EXIT_HOST_FAILURE, message)
 
 
 if __name__ == "__main__":

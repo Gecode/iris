@@ -37,8 +37,32 @@ fn version_refusal_and_unavailable_operations_have_distinct_statuses() {
         .output()
         .unwrap();
     assert_eq!(limited.status.code(), Some(3));
-    assert!(limited.stdout.is_empty());
-    assert!(String::from_utf8_lossy(&limited.stderr).contains("resource"));
+    let message = stop_message(&limited.stdout, "resource");
+    assert!(message.contains("resource"), "{message}");
+    assert!(String::from_utf8_lossy(&limited.stderr).contains(&message));
+
+    let missing = dir.path().join("missing.txt");
+    let unread = Command::new(env!("CARGO_BIN_EXE_iris-driver"))
+        .arg("read")
+        .arg(&reader)
+        .arg(&missing)
+        .args(["--version", "1.0"])
+        .output()
+        .unwrap();
+    assert_eq!(unread.status.code(), Some(3));
+    let message = stop_message(&unread.stdout, "io");
+    assert!(message.contains("missing.txt"), "{message}");
+}
+
+/// The message of the stop document in `stdout`, whose kind must be `kind`.
+fn stop_message(stdout: &[u8], kind: &str) -> String {
+    let document: serde_json::Value = serde_json::from_slice(stdout).unwrap();
+    let message = document["stop"]["message"].as_str().unwrap().to_owned();
+    assert_eq!(
+        document,
+        serde_json::json!({"iris": "1.0", "stop": {"kind": kind, "message": message}})
+    );
+    message
 }
 
 #[test]
@@ -61,10 +85,9 @@ fn nesting_beyond_the_maxima_stops_parse_and_read() {
         }
         let output = command.args(["--version", "1.0"]).output().unwrap();
         assert_eq!(output.status.code(), Some(3), "{operation}: {output:?}");
-        assert!(output.stdout.is_empty(), "{operation}");
-        let stderr = String::from_utf8_lossy(&output.stderr);
+        let message = stop_message(&output.stdout, "resource");
         let expected = "nested too deeply for this implementation";
-        assert!(stderr.contains(expected), "{operation}: {stderr}");
+        assert!(message.contains(expected), "{operation}: {message}");
     }
 }
 

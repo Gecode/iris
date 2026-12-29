@@ -828,6 +828,81 @@ fn hard_driver_failures_cannot_be_known_failures() {
     );
 }
 
+/// A 1.0 read whose check fails, with `stdout` and `exit` as the driver's
+/// answer.
+fn draft_check_case(stdout: &[u8], exit: i32) -> (TempDir, RunOptions) {
+    let dir = TempDir::new().unwrap();
+    let write = |name: &str, bytes: &[u8]| fs::write(dir.path().join(name), bytes).unwrap();
+    write(
+        "suite.toml",
+        b"language = '1.0'\nversion = '1.0.0-draft.1'\n",
+    );
+    write("spec.iris", b"x: int\ncheck x > 0 \"x is positive\"\n");
+    write("input.txt", b"0\n");
+    write("error.json", check_error("").to_string().as_bytes());
+    write("actual.bin", stdout);
+    let control =
+        json!({"operation":"read","version":"1.0","output_file":"actual.bin","exit":exit});
+    write("canned.json", control.to_string().as_bytes());
+    let mut opts = options(dir.path().into());
+    opts.version = "1.0".into();
+    (dir, opts)
+}
+
+fn check_error(message: &str) -> Value {
+    json!({"iris":"1.0","code":"E-CHECK-FAILED","class":"check","message":message,
+        "spec_span":{"origin":null,"start":7,"end":12,"line":2,"column":1},
+        "input_span":null,"path":null,"instance":null,"context":[]})
+}
+
+#[test]
+fn a_check_message_is_the_one_the_reader_spec_gives() {
+    let (_dir, opts) = draft_check_case(check_error("x is positive").to_string().as_bytes(), 1);
+    let report = run(&opts).unwrap();
+    assert_eq!(report.exit_code(), 0, "{}", report.render());
+
+    let (_dir, opts) = draft_check_case(check_error("check failed").to_string().as_bytes(), 1);
+    let report = run(&opts).unwrap();
+    assert_eq!(report.cases[0].status, CaseStatus::Fail);
+    let text = report.render();
+    assert!(
+        text.contains("x is positive") && text.contains("check failed"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_stop_fails_the_case_and_its_document_is_checked() {
+    let stop = |kind: &str| json!({"iris":"1.0","stop":{"kind":kind,"message":"out of work"}});
+    let mut mixed = stop("resource");
+    mixed["code"] = json!("E-CHECK-FAILED");
+    for (stdout, description) in [
+        (
+            stop("resource").to_string(),
+            "resource stop (exit 3): out of work",
+        ),
+        (stop("io").to_string(), "io stop (exit 3): out of work"),
+        (String::new(), "host/adapter failure (exit 3)"),
+        (stop("cancelled").to_string(), "invalid stop output"),
+        (mixed.to_string(), "invalid stop output"),
+        (
+            r#"{"iris":"0.1","stop":{"kind":"io","message":""}}"#.into(),
+            "invalid stop output",
+        ),
+        (
+            r#"{"iris":"1.0","stop":{"kind":"io"}}"#.into(),
+            "invalid stop output",
+        ),
+        ("not json".into(), "invalid stop output"),
+    ] {
+        let (_dir, opts) = draft_check_case(stdout.as_bytes(), 3);
+        let report = run(&opts).unwrap();
+        assert_eq!(report.cases[0].status, CaseStatus::Fail, "{stdout}");
+        let text = report.render();
+        assert!(text.contains(description), "{stdout}: {text}");
+    }
+}
+
 #[test]
 fn process_capture_drains_stderr_and_enforces_direct_child_deadline() {
     let dir = fixture_copy("failing/xpass");

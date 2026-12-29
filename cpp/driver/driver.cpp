@@ -142,6 +142,18 @@ Answer execute_request(const Request &request,
   return {.output = output_line(data->canonical_json()), .status = 0};
 }
 
+/// Report a stop of kind `kind`, "resource" or "io", with a stop document on
+/// standard output and `message` on standard error, and return its exit
+/// status
+int report_stop(std::string_view kind, std::string_view message) {
+  std::cout << R"({"iris":")" << iris::Spec::language_version()
+            << R"(","stop":{"kind":")" << kind << R"(","message":)"
+            << iris::driver::json_string(message) << "}}\n";
+  std::cout.flush();
+  std::cerr << "iris-driver: " << message << '\n';
+  return host_failure_status;
+}
+
 Operation parse_operation(std::string_view command) {
   if (command == "parse")
     return Operation::Parse;
@@ -226,13 +238,13 @@ namespace iris::driver {
 
 std::string read_binary_file(const std::string &path) {
   if (!std::filesystem::is_regular_file(path))
-    throw std::runtime_error("not a regular file: " + path);
+    throw FileError("not a regular file: " + path);
   std::ifstream file(path, std::ios::binary);
   if (!file)
-    throw std::runtime_error("cannot open file: " + path);
+    throw FileError("cannot open file: " + path);
   std::string bytes{std::istreambuf_iterator<char>(file), {}};
   if (file.bad())
-    throw std::runtime_error("cannot read file: " + path);
+    throw FileError("cannot read file: " + path);
   return bytes;
 }
 
@@ -273,6 +285,10 @@ int run(int argc, char **argv,
   } catch (const Misuse &error) {
     std::cerr << "iris-driver: " << error.what() << '\n';
     return misuse_status;
+  } catch (const ResourceStop &stop) {
+    return report_stop("resource", stop.what());
+  } catch (const FileError &error) {
+    return report_stop("io", error.what());
   } catch (const std::exception &error) {
     std::cerr << "iris-driver: " << error.what() << '\n';
     return host_failure_status;
