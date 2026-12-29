@@ -2,6 +2,9 @@ name: TextMate
 
 on:
   push:
+    # A Dependabot branch runs through its pull request alone.
+    branches: ['**', '!dependabot/**']
+    tags: ['**']
     paths: &paths
       - 'editors/textmate/**'
       # check-repo-specs tokenizes every tracked .iris file, and the

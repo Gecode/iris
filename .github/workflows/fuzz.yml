@@ -2,6 +2,9 @@ name: Fuzz
 
 on:
   push:
+    # A Dependabot branch runs through its pull request alone.
+    branches: ['**', '!dependabot/**']
+    tags: ['**']
     paths: &paths
       # The fuzz crate depends on gecode-iris-core and gecode-iris-syntax,
       # which depend on gecode-iris-sema and inherit from the workspace

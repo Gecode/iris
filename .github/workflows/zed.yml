@@ -2,6 +2,9 @@ name: Zed
 
 on:
   push:
+    # A Dependabot branch runs through its pull request alone.
+    branches: ['**', '!dependabot/**']
+    tags: ['**']
     paths: &paths
       - 'editors/zed/**'
       # The tests compile the queries against tree-sitter-iris, compare its

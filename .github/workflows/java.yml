@@ -6,6 +6,8 @@ on:
   push:
     branches:
       - '**'
+      # A Dependabot branch runs through its pull request alone.
+      - '!dependabot/**'
     paths: &paths
       - 'java/**'
       # ./gradlew conformance runs every draft case and the format library

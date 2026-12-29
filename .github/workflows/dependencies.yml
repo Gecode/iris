@@ -4,6 +4,9 @@ name: Dependencies
 # deny.toml: known advisories, licences, bans and sources. See RELEASING.md.
 on:
   push:
+    # A Dependabot branch runs through its pull request alone.
+    branches: ['**', '!dependabot/**']
+    tags: ['**']
     paths: &paths
       # cargo-deny reads the lock file and the manifests of each workspace.
       # python/Cargo.toml names crates in rust/ by path, so their manifests

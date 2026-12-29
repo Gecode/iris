@@ -6,6 +6,8 @@ on:
   push:
     branches:
       - '**'
+      # A Dependabot branch runs through its pull request alone.
+      - '!dependabot/**'
     paths: &paths
       - 'python/**'
       # The wheels compile gecode-iris and gecode-iris-cli, whose runner the

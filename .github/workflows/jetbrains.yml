@@ -2,6 +2,9 @@ name: JetBrains
 
 on:
   push:
+    # A Dependabot branch runs through its pull request alone.
+    branches: ['**', '!dependabot/**']
+    tags: ['**']
     paths: &paths
       - 'editors/jetbrains/**'
       # The plugin bundles the TextMate grammar.

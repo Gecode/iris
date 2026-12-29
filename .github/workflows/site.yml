@@ -2,6 +2,9 @@ name: Site
 
 on:
   push:
+    # A Dependabot branch runs through its pull request alone.
+    branches: ['**', '!dependabot/**']
+    tags: ['**']
     paths: &paths
       - 'site/**'
       # The logo, favicon and social images.

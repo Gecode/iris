@@ -2,6 +2,9 @@ name: Skill
 
 on:
   push:
+    # A Dependabot branch runs through its pull request alone.
+    branches: ['**', '!dependabot/**']
+    tags: ['**']
     paths: &paths
       - 'skill/**'
       # check-examples compares the skill's format readers with formats/

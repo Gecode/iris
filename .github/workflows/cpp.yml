@@ -6,6 +6,8 @@ on:
   push:
     branches:
       - '**'
+      # A Dependabot branch runs through its pull request alone.
+      - '!dependabot/**'
     paths: &paths
       - 'cpp/**'
       # ctest's conformance tests run every case in conformance/cases/1.0

@@ -6,6 +6,8 @@ on:
   push:
     branches:
       - '**'
+      # A Dependabot branch runs through its pull request alone.
+      - '!dependabot/**'
     paths: &paths
       - 'typescript/**'
       # The package compiles iris-js, npm test drives the conformance

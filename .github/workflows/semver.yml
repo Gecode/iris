@@ -14,6 +14,8 @@ on:
     # Branches only: rust-publish.yml calls this for a release tag.
     branches:
       - '**'
+      # A Dependabot branch runs through its pull request alone.
+      - '!dependabot/**'
     paths: &paths
       # The published crates. iris-driver, iris-wasm and iris-js are not
       # published, and the fuzz crate is a separate workspace.

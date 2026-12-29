@@ -2,6 +2,9 @@ name: Tree-sitter
 
 on:
   push:
+    # A Dependabot branch runs through its pull request alone.
+    branches: ['**', '!dependabot/**']
+    tags: ['**']
     paths: &paths
       - 'tree-sitter-iris/**'
       - 'spec/1.0/**'

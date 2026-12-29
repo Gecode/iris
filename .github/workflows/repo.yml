@@ -2,7 +2,12 @@ name: Repository
 
 # Unfiltered: check-repo.sh checks names, links and paths in every file, and
 # the notices depend on both Cargo workspaces and the npm package.
-on: [push, pull_request]
+on:
+  push:
+    # A Dependabot branch runs through its pull request alone.
+    branches: ['**', '!dependabot/**']
+    tags: ['**']
+  pull_request:
 
 permissions:
   contents: read

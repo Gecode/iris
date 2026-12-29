@@ -2,6 +2,9 @@ name: VS Code
 
 on:
   push:
+    # A Dependabot branch runs through its pull request alone.
+    branches: ['**', '!dependabot/**']
+    tags: ['**']
     paths: &paths
       - 'editors/vscode/**'
       # The extension packs the 1.0 TextMate grammar and the brand icons.
