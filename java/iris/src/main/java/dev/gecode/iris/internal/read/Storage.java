@@ -1,5 +1,6 @@
 package dev.gecode.iris.internal.read;
 
+import dev.gecode.iris.internal.prepare.Shape;
 import java.math.BigInteger;
 
 /**
@@ -11,16 +12,28 @@ import java.math.BigInteger;
  * threads can share it. The records of a file's instances share the columns of its prefix.
  */
 public final class Storage {
+  private final Shape.RecordShape root;
   private final Column[] values;
   private final Column[] offsets;
   private final Pool<String> strings;
   private final Pool<BigInteger> bigs;
 
-  Storage(Column[] values, Column[] offsets, Pool<String> strings, Pool<BigInteger> bigs) {
+  Storage(
+      Shape.RecordShape root,
+      Column[] values,
+      Column[] offsets,
+      Pool<String> strings,
+      Pool<BigInteger> bigs) {
+    this.root = root;
     this.values = values;
     this.offsets = offsets;
     this.strings = strings;
     this.bigs = bigs;
+  }
+
+  /** Returns the shape of the result record, which is at row 0. */
+  public Shape.RecordShape root() {
+    return root;
   }
 
   /** Returns the value of {@code column} at {@code row}. */

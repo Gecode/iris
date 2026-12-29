@@ -161,7 +161,13 @@ public final class Executor {
           0,
           null,
           null,
-          () -> new Storage(executor.values, executor.offsets, executor.strings, executor.bigs));
+          () ->
+              new Storage(
+                  prepared.shape(),
+                  executor.values,
+                  executor.offsets,
+                  executor.strings,
+                  executor.bigs));
     }
   }
 
@@ -673,7 +679,8 @@ public final class Executor {
 
   /** Takes the record of an instance with its columns, which the next one replaces. */
   private Storage take(Prepared.Counts prefix) {
-    Storage record = new Storage(values.clone(), offsets.clone(), strings.take(), bigs.take());
+    Storage record =
+        new Storage(prepared.shape(), values.clone(), offsets.clone(), strings.take(), bigs.take());
     for (int k = prefix.values(); k < values.length; k++) {
       values[k] = new Column();
     }

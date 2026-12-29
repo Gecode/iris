@@ -268,6 +268,20 @@ public sealed interface Value
     }
 
     /**
+     * Returns the int of field {@code name} as a Java {@code int}.
+     *
+     * @param name the field name
+     * @return the int
+     * @throws IllegalArgumentException if the record has no such field
+     * @throws IllegalStateException if the field is not an int, or is absent
+     * @throws NarrowingException if the int does not fit
+     */
+    public int getInt(String name) {
+      long value = getLong(name);
+      return (int) value == value ? (int) value : misfit(storage, select(shape, name), row);
+    }
+
+    /**
      * Returns the big integer of field {@code name}.
      *
      * @param name the field name
@@ -495,6 +509,22 @@ public sealed interface Value
     }
 
     /**
+     * Returns int element {@code index} as a Java {@code int}.
+     *
+     * @param index the zero-based index
+     * @return the int
+     * @throws IndexOutOfBoundsException if there is no such element
+     * @throws IllegalStateException if the elements are not ints, or one is absent
+     * @throws NarrowingException if the int does not fit
+     */
+    public int getInt(int index) {
+      long value = getLong(index);
+      return (int) value == value
+          ? (int) value
+          : misfit(storage, shape.element(), elementRow(index));
+    }
+
+    /**
      * Returns big integer element {@code index}.
      *
      * @param index the zero-based index
@@ -598,6 +628,17 @@ public sealed interface Value
      */
     public long[] toLongArray() {
       return ints(storage, shape.element(), start(), size());
+    }
+
+    /**
+     * Copies the elements of an array of ints, each as a Java {@code int}.
+     *
+     * @return the ints in order
+     * @throws IllegalStateException if the elements are not ints, or one is absent
+     * @throws NarrowingException for the first int that does not fit
+     */
+    public int[] toIntArray() {
+      return narrowInts(storage, shape.element(), start(), size());
     }
 
     /**
@@ -716,6 +757,20 @@ public sealed interface Value
     }
 
     /**
+     * Returns the int cell in row {@code row} and column {@code column} as a Java {@code int}.
+     *
+     * @param row the zero-based row
+     * @param column the zero-based column
+     * @return the int
+     * @throws IndexOutOfBoundsException if there is no such cell
+     * @throws IllegalStateException if the cells are not ints
+     * @throws NarrowingException if the int does not fit
+     */
+    public int getInt(int row, int column) {
+      return row(row).getInt(column);
+    }
+
+    /**
      * Returns the big integer cell in row {@code row} and column {@code column}.
      *
      * @param row the zero-based row
@@ -749,6 +804,17 @@ public sealed interface Value
      */
     public long[] toLongArray() {
       return ints(storage, shape.element().element(), firstCell(), cells());
+    }
+
+    /**
+     * Copies the cells of a matrix of ints, row by row, each as a Java {@code int}.
+     *
+     * @return the ints, {@code rows() * columns()} of them
+     * @throws IllegalStateException if the cells are not ints
+     * @throws NarrowingException for the first int that does not fit
+     */
+    public int[] toIntArray() {
+      return narrowInts(storage, shape.element().element(), firstCell(), cells());
     }
 
     /**
@@ -790,6 +856,33 @@ public sealed interface Value
       ints[k] = scalar(storage, shape, start + k);
     }
     return ints;
+  }
+
+  /** Copies {@code size} ints of {@code shape} from row {@code start}, each as an {@code int}. */
+  private static int[] narrowInts(Storage storage, Shape shape, int start, int size) {
+    requireElements(shape, Type.Scalar.INT);
+    int[] ints = new int[size];
+    for (int k = 0; k < size; k++) {
+      long value = scalar(storage, shape, start + k);
+      ints[k] = (int) value == value ? (int) value : misfit(storage, shape, start + k);
+    }
+    return ints;
+  }
+
+  /** Throws for the int of {@code shape} at {@code row}, which does not fit an {@code int}. */
+  private static int misfit(Storage storage, Shape shape, int row) {
+    return switch (shape) {
+      case Shape.ScalarShape scalar ->
+          throw new NarrowingException(
+              Locator.path(storage, scalar.column(), row), storage.value(scalar.column(), row));
+      case Shape.IndexedShape indexed ->
+          misfit(storage, indexed.element(), (int) storage.value(indexed.index(), row));
+      case Shape.ChosenShape chosen -> {
+        long entry = storage.value(chosen.index(), row);
+        yield misfit(storage, chosen.arms().get(Shape.ChosenShape.arm(entry)), (int) entry);
+      }
+      default -> throw new IllegalStateException("no scalar: " + shape);
+    };
   }
 
   /** Copies {@code size} big integers of {@code shape} from row {@code start}. */
