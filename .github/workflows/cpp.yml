@@ -121,7 +121,7 @@ jobs:
   # that the site's conformance page shows, which stay frozen in
   # conformance/results/cpp.json.
   historical:
-    name: Historical 0.1 (GCC 14)
+    name: Historical 0.1 (Clang 20)
     runs-on: ubuntu-24.04
     defaults:
       run:
@@ -132,7 +132,7 @@ jobs:
         with:
           ref: e32d9f308c9593116505843ef1f3cb432250cd56
       - name: Install compiler
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends g++-14
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang-20 libc++-20-dev libc++abi-20-dev
       - uses: ./.github/actions/rust-toolchain
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
       - name: Install CMake and Ninja
@@ -152,13 +152,13 @@ jobs:
             cpp-historical-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-
       - uses: ./.github/actions/ccache
         with:
-          build: historical-g++-14
+          build: historical-clang++-20
           sources-hash: ${{ hashFiles('cpp/**') }}
       - name: Configure
         env:
-          CXX: g++-14
-        # The saved sources predate some warnings of this compiler.
-        run: cmake --preset dev -DCMAKE_COMPILE_WARNING_AS_ERROR=OFF
+          CXX: clang++-20
+        # The saved example formats ranges, which GCC 14's library cannot.
+        run: cmake --preset dev -DCMAKE_CXX_FLAGS=-stdlib=libc++
       - name: Build
         run: cmake --build --preset dev
       - name: Test

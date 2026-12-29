@@ -187,13 +187,15 @@ jobs:
       # 1 MiB, too small for the deepest limit specs, and the round trip checks
       # generated code that does not depend on the platform; the
       # builder-round-trip job runs it. The saved compile-fail snapshot of a
-      # missing file quotes the message of a Unix system.
+      # missing file quotes the message of a Unix system, and the saved
+      # examples test expects its paths.
       - name: Test Rust workspace
         working-directory: rust
         run: >-
-          cargo test --workspace --locked --
+          cargo test --workspace --locked --no-fail-fast --
           --skip accepted_specs_round_trip_through_the_rust_builder
           --skip invalid_invocations_fail_to_compile
+          --skip fixture_extracts_exact_bytes_and_replaces_the_owned_tree
       - name: Test EditorConfig support
         working-directory: rust
         run: cargo test --locked -p gecode-iris-syntax --features editorconfig
