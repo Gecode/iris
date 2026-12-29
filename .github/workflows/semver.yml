@@ -3,7 +3,9 @@ name: Semver
 # Checks the public API of every published Rust library crate against its
 # latest release on crates.io with cargo-semver-checks. The procedural macro
 # crate, which the tool cannot compare, is covered by the declarative macros
-# of gecode-iris and gecode-iris-build that wrap it. On a push or pull request a
+# of gecode-iris and gecode-iris-build that wrap it. The tool does not follow a
+# re-export of another crate either, so scripts/rust-reexports.py compares the
+# names that a published crate re-exports. On a push or pull request a
 # semver-incompatible change is reported in the job summary and as a warning,
 # not as a failure: main collects breaking changes for the next release long
 # before the release sets its version. rust-publish.yml calls this workflow
@@ -25,6 +27,8 @@ on:
       - '!rust/iris-js/**'
       - '!rust/fuzz/**'
       - 'rust-toolchain.toml'
+      - 'scripts/rust-reexports.py'
+      - 'scripts/test-rust-reexports.py'
       - '.github/workflows/semver.yml'
       - '.github/actions/rust-toolchain/**'
   pull_request:
@@ -65,10 +69,13 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-cargo-semver-checks-${{ env.CARGO_SEMVER_CHECKS_VERSION }}
       - name: Install cargo-semver-checks
         run: command -v cargo-semver-checks || cargo install cargo-semver-checks --locked --version "$CARGO_SEMVER_CHECKS_VERSION"
+      - name: Test the comparison of re-exported names
+        run: python3 -I scripts/test-rust-reexports.py
       # --workspace selects the library crates that cargo would publish. The
       # first run enables every feature, the second only the default ones, so
       # an item moved behind a feature is reported too. cargo-semver-checks
-      # exits with 100 when a check fails and with 101 when it cannot finish.
+      # exits with 100 when a check fails and with 101 when it cannot finish;
+      # rust-reexports.py exits with 100 when a re-exported name is missing.
       - name: Check the published crates against crates.io
         working-directory: rust
         env:
@@ -94,6 +101,22 @@ jobs:
                   echo
                   echo '```'
                   awk '/^--- failure/ { shown = 1 } shown { print } /Finished \[/ { shown = 0 }' "$log"
+                  echo '```'
+                } >> "$GITHUB_STEP_SUMMARY"
+                ;;
+              *) exit "$status" ;;
+            esac
+            status=0
+            python3 -I ../scripts/rust-reexports.py --features "$features" | tee "$log" || status=${PIPESTATUS[0]}
+            case "$status" in
+              0) ;;
+              100)
+                incompatible=true
+                {
+                  echo "### Re-exported names that are missing, $features features"
+                  echo
+                  echo '```'
+                  cat "$log"
                   echo '```'
                 } >> "$GITHUB_STEP_SUMMARY"
                 ;;

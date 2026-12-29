@@ -192,6 +192,25 @@ test with Ruff 0.17.3 (`format --check --line-length 100` and
 `check --line-length 100 --select E,F,I,UP,B`) and ty 0.0.96
 (`check --python-version 3.11`).
 
+## Compare the re-exported names of the Rust crates
+
+`python3 -I scripts/rust-reexports.py` completes cargo-semver-checks, which
+does not follow a `pub use` of another crate. Through the rustdoc JSON of the
+published crates it reports each public path that a crate re-exports from
+another in its latest release and that this checkout no longer has, or has with
+another kind of item. `--features default` compares the default features in
+place of every feature, `--exclude NAME` leaves out a crate, and
+`--baseline Cargo.toml` compares with another workspace instead of crates.io.
+It exits with 100 when a name is missing and the version in `rust/Cargo.toml`
+does not allow it. The [semver workflow](../.github/workflows/semver.yml) runs
+it; see [RELEASING.md](../RELEASING.md#public-api-changes).
+
+`python3 -I scripts/test-rust-reexports.py` tests it on scratch workspaces with
+Cargo and without network access. Check both files with Ruff 0.17.3
+(`format --check --line-length 100` and
+`check --line-length 100 --select E,F,I,UP,B`) and ty 0.0.96
+(`check --python-version 3.11`).
+
 ## Write the third-party notices
 
 From any directory:

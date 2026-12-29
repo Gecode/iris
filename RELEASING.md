@@ -251,7 +251,7 @@ installer selection. There is no Homebrew tap, so releases ship no formula.
 
 The [semver workflow](.github/workflows/semver.yml) runs cargo-semver-checks
 0.51.0 on every branch push and pull request that touches a published crate in
-`rust/`, the toolchain pin or the workflow; for a release tag,
+`rust/`, the toolchain pin, the workflow or its script; for a release tag,
 `rust-publish.yml` calls it. It compares the public API of each crate that cargo publishes
 from `rust/` with the newest release of that crate on crates.io that is not
 newer than the version in `rust/Cargo.toml`. That version also sets what the
@@ -264,16 +264,25 @@ compare a procedural macro crate, so `gecode-iris-macros` is not checked
 directly: users reach its `iris` and `pattern` macros only through the
 declarative `iris!` of gecode-iris and `pattern!` of gecode-iris-build, which
 are checked with those crates, and its own items sit in their hidden
-`__private` modules. The crates that are not published (`iris-driver`, `iris-wasm`, `iris-js`, the Python crate and
+`__private` modules.
+
+The tool does not follow a `pub use` of another crate either, and most of
+gecode-iris's API is re-exported from gecode-iris-core and gecode-iris-build.
+The workflow therefore also runs
+[scripts/rust-reexports.py](scripts/rust-reexports.py), with the same releases,
+versions and features. It reports each public path that a published crate
+re-exported from another and that no longer names an item of the same kind;
+the item itself is compared by cargo-semver-checks in the crate that defines
+it. The crates that are not published (`iris-driver`, `iris-wasm`, `iris-js`, the Python crate and
 the fuzz crate) are not checked.
 
 On a push or pull request the workflow reports an incompatible change and does
 not fail: it lists the change in the job summary and adds a warning to the run.
 `main` collects breaking changes for the next release, and the version that
 allows them is set only when that release is prepared. The workflow fails only
-when cargo-semver-checks cannot finish, for example for a new crate with no
-release on crates.io yet; add `--exclude NAME` to both of the workflow's runs
-until its first version is published by hand.
+when a comparison cannot finish, for example for a new crate with no release on
+crates.io yet; add `--exclude NAME` to the workflow's runs of both tools until
+its first version is published by hand.
 
 The [crates.io workflow](.github/workflows/rust-publish.yml) runs the same
 check as a gate before it publishes, and fails when the tagged version is too
@@ -285,10 +294,13 @@ run the check on the release commit before tagging, from `rust/`:
 cargo install cargo-semver-checks --locked --version 0.51.0
 cargo semver-checks --workspace --all-features
 cargo semver-checks --workspace --default-features
+python3 -I ../scripts/rust-reexports.py --features all
+python3 -I ../scripts/rust-reexports.py --features default
 ```
 
-cargo-semver-checks exits with status 100 when it finds an incompatible change
-and 101 when it cannot finish.
+Both tools exit with status 100 when they find an incompatible change that the
+version does not allow. cargo-semver-checks exits with 101, and the script with
+another status, when it cannot finish.
 
 To make an intended break:
 
