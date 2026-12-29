@@ -397,10 +397,8 @@ has 44 public types in 62 files. Under `internal` are 38 files.
   but the exported API offers canonical JSON through `Data.toJson()`
   (`Data.java:87`) and `IrisError.toJson()` (`IrisError.java:29`).
 - Module encapsulation holds only on the module path. On the class path,
-  the public classes of `dev.gecode.iris.internal` are reachable, and the
-  annotation processor depends on exactly that: it "checks a spec and finds
-  its entries with the library, including its internal syntax packages, so
-  it has no module descriptor" (`java/iris-processor/build.gradle.kts`).
+  the public classes of `dev.gecode.iris.internal` are reachable. The 0.1
+  annotation processor depended on that; the 1.0 one uses the public API alone.
 - A `Spec` is immutable and shared between threads. Work runs on a bounded
   pool, and an interrupted caller gets `CancellationException`
   (`Spec.java:29`–`34`); the review's D6 no longer holds.
@@ -414,9 +412,13 @@ the sealed `Value` and `Schema`, `Selector`, `InstanceKey`, `Instances`,
 work of one read, in place of overloads that take `Params`, and a stop at a
 limit throws `ResourceStopException`, which is no `IrisException`
 ([ADR 0021](adr/0021-resource-limits.md)). `getInt` and `toIntArray` narrow to
-`int`, and throw `NarrowingException` with the value and its path from the root. `Entry`, `ValueType`, `Location` and
-`RecordReader` are gone, and typed handles return with the 1.0 views and
-builders. [The README](../java/README.md) describes the API.
+`int`, and throw `NarrowingException` with the value and its path from the
+root. `Entry`, `ValueType` and `Location` are gone. `Field` is a typed handle
+that `Data.get` reads, `Spec.reader` makes a `RecordReader` into nested records,
+whose components `@FieldPath` names, and `Param` is a typed parameter that
+`Params.with` binds. `dev.gecode.iris.build` holds the handle classes, which
+generated views name, beside the builder's statements, so the views need that
+package even if the builder gets a weaker tier. [The README](../java/README.md) describes the API.
 
 | Item | Where | Used by | Proposed tier | Marker or mechanism | Reason | Change needed before 1.0 (candidate) |
 |---|---|---|---|---|---|---|
@@ -454,6 +456,10 @@ them and names what callers use from Java directly. The table below is of 0.1.
 | `dev.gecode.iris.kotlin.build` | 6 files | hosts | Decide after Kotlin trials, see [section 5](#5-builders-and-generated-code) | `@RequiresOptIn` if unstable | It sits on the Java builder | — |
 
 ### 3.7 The annotation processor
+
+For Iris 1.0 the annotation has a second member, `libraries`, which names library
+declarations, the handles are named after result paths, and the record nests a
+record class for each record field. The text and table below are of 0.1.
 
 `dev.gecode:iris-processor` is an automatic module,
 `dev.gecode.iris.processor` (`java/iris-processor/build.gradle.kts:18`),

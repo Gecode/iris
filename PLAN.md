@@ -490,7 +490,7 @@ reported upstream. Gecode itself needs no changes.
     typed constants, and a scoped value holds the open block.
   - Data can be read into records: `spec.reader(Shop.class,
     MethodHandles.lookup())` checks the record's components against the
-    entries once, then reads through the canonical constructor.
+    schema once, then reads through the canonical constructor.
   - No preview features in the published API.
   - Collections are `List`, not arrays, wherever no primitives are
     involved.

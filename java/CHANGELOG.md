@@ -12,9 +12,22 @@
   and `Data.toJson()` writes the canonical document. `IrisException` carries
   an `IrisError` with the registered `ErrorCode`, its `ErrorClass`, the spec
   and input `Span`s, the result path, the instance and the context. The 0.1
-  data API, budgets and record readers are removed.
-  The spec builder still prints Iris 0.1 and refuses to build, and typed
-  handles refuse, until task v1-046.
+  data API and budgets are removed.
+- `dev.gecode.iris.build` writes Iris 1.0. Statements are static methods of
+  `Iris`, readers are values that nest, as in `read(xs, array(n, intType()))`,
+  and a handle names a field by its result path, as in
+  `int2("jobs.steps.machine")`. `build()` checks each handle's type, depth and
+  presence against the schema. Choices, sections, instances, matrices,
+  libraries, big integers and decimals are new. Typed parameters, such as
+  `intParam("k")`, bind through `Params.with`, and `Builder.build(libraries)`
+  takes library declarations. The 0.1 statements, `forward`, `undefined`,
+  record names and `num` handles are removed.
+- `Spec.reader` makes a `RecordReader` that reads into records, with nested
+  records for record fields. `@FieldPath` names the field of a component and
+  replaces `@Entry`.
+- `dev.gecode:iris-processor` reads Iris 1.0. Its handles are named after result
+  paths, its record nests a record class for each record field, and
+  `@IrisSpec(libraries = ...)` names library declarations.
 - `dev.gecode:iris` reads DIMACS CNF and PSPLIB: adjusted ranges, `word`,
   `rest` and `raw` strings, open arrays and arrays ended by a blank line or a
   sentinel, line patterns with captures, `expect`, `line of`,
@@ -120,8 +133,7 @@
   for every `Value`; `toIntArray`, `toLongArray`, `asSequence` and `leaves`
   take arrays of the 1.0 values, `asDouble` reads a float, `toDoubleArray`
   takes an array of floats, `asBigInteger` reads a bigint and `asVariant` the
-  value of a choice. The spec builder still prints
-  Iris 0.1 and refuses to build until builders write Iris 1.0.
+  value of a choice. Its spec builder is removed until it writes Iris 1.0.
 - `dev.gecode:iris-kotlin` covers all data and operations of the Java library.
   `asBoolean`, `asString` and `asMatrix` complete the kinds, `orNull` turns an
   absent value into null, and paths, projections, bulk conversions and `leaves`
@@ -132,7 +144,6 @@
   `CatalogEntry` can be destructured. `Data.asSequence` and `Value.fields` give
   pairs of names and values, `Schema.decimalPlaces` the places of a decimal, and
   `Library.with` takes an `Int`.
-- `dev.gecode:iris-processor` is left out of the build until its 1.0 port.
 
 ## 0.1.0 (unpublished)
 

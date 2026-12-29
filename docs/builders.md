@@ -92,7 +92,7 @@ encodes this as cheaply as it can:
 | Rust | Phantom depth types `D0`, `D1`, ... with a successor trait. Impls go up to a fixed depth, and deeper fields get a dynamic depth. |
 | C++ | A `std::size_t` template parameter: `Field<std::int64_t, 2>`. |
 | TypeScript | A depth parameter, `Field<"int", 2>`, mapped to the data type by conditional types. Keep the type-level arithmetic shallow for checker speed. |
-| Java, Kotlin | The data view type as the parameter, `IntField<List<long[]>>`, with one generic `get`. Java declares handles with factories that fix the depth (`int2`), and `build()` checks them. Kotlin scopes come in depth-specific receiver classes up to depth 3, and deeper fields read a `Value`. |
+| Java, Kotlin | The data view type as the parameter, `IntField<List<long[]>>`, with one generic `get`. Java declares handles with factories that fix the depth (`int2`), and `build()` checks them. Kotlin scopes come in depth-specific receiver classes up to depth 3, and deeper fields read `Values`. |
 | Python | The data view type as the parameter, `IntField[list[list[int]]]`, in the type stubs. Scopes come in depth-specific classes, `Scope0` to `Scope8`, and deeper fields get a dynamic handle. |
 
 A computed field takes the shape of its expression, which the block does
@@ -146,7 +146,7 @@ language:
   `build()`, as `E-SOURCE-TYPE` when the types disagree.
 - **A dynamic handle** reads a field whose choice arms disagree, or whose
   depth is beyond what the language encodes. It reads the language's
-  dynamic view (Rust's `Values`, Java's `Value`, and so on). A handle from
+  dynamic view (Rust's and Java's `Values`, and so on). A handle from
   an arm gives one: `.dynamic()` leaves its value type to the data, and
   `.any_depth()`, `.anyDepth()` in TypeScript, its depth. Python's
   `.dynamic()` leaves both.
@@ -238,7 +238,7 @@ users expect for nested structure:
 Settings such as an arm's `optional` and `many`, or an array's terminator,
 take the language's form for options: builder methods in Rust, chained
 methods in C++ that each return the arm with a new type, keyword arguments
-in Python, named arguments in Kotlin, option values as varargs in Java, and
+in Python, named arguments in Kotlin, option values such as `optional()` in Java, and
 an options object in TypeScript.
 
 ### 6. Operators only where they mean the same thing
@@ -254,7 +254,7 @@ there.
 | Iris | Rust | C++ | Python | Kotlin | Java | TypeScript |
 |---|---|---|---|---|---|---|
 | `+ - *`, unary `-` | operators | operators | operators | operators | methods | methods |
-| `/ %` | operators | operators | `div()`, `rem()` | operators | methods | `div()`, `rem()` |
+| `/ %` | operators | operators | `div()`, `rem()` | operators | `div()`, `rem()` | `div()`, `rem()` |
 | `< <= > >=` | `lt()` ... | operators | operators | infix `lt` ... | methods | methods |
 | `== !=` | `eq()`, `ne()` | operators | operators | infix `eq`, `ne` | methods | methods |
 | `&& \|\| !` | `& \| !` | operators | `& \| ~` | infix `and`, `or`, `!` | methods | methods |
@@ -297,7 +297,8 @@ has a way to put values into text:
 | C++ | `pattern("DIMENSION : {}", n)`, with placeholders checked against arguments at compile time, like `std::format_string` |
 | Python | `t"DIMENSION : {n}"` (template strings, PEP 750, Python 3.14+); a tuple `("DIMENSION : ", n)` on older Pythons |
 | TypeScript | A tagged template, `` p`DIMENSION : ${n}` `` |
-| Java, Kotlin | Varargs parts, `pattern("DIMENSION : ", n)`; Kotlin's string templates are eager, and Java's were withdrawn |
+| Java | `pattern("DIMENSION : {}", capture(n, intType()))`, with placeholders counted against the captures; Java's string templates were withdrawn |
+| Kotlin | Varargs parts, `pattern("DIMENSION : ", n)`; string templates are eager |
 
 An interpolated capture handle becomes a capture, `{n:2..46340}`. A capture
 handle is created before its pattern, with its reader, so that the pattern
@@ -344,9 +345,9 @@ diagnostics and generated examples, before choosing its stability tier and
 any opt-in mechanism. No language has a builder tier yet. Interfaces can
 change freely before publication. The published data and generated view guarantees
 apply independently of the builder, as [ADR 0025](adr/0025-public-contracts.md)
-specifies. The Rust, Python, TypeScript and C++ sections below describe the
-1.0 builders. The other sections describe the 0.1 builders until their tasks
-port them: Java v1-046 and Kotlin v1-049.
+specifies. The Rust, Python, TypeScript, C++ and Java sections below describe
+the 1.0 builders. The Kotlin section describes the 0.1 builder, at the saved
+revision, until task v1-049 ports it.
 
 ## The running example
 
@@ -384,8 +385,7 @@ The builder's text differs from this file in one way only: it names the
 records and the comprehension variable itself, and it omits `each step`
 and `as steps`, since nothing refers to them.
 
-For brevity the sketches shorten the two long check messages to `MSG_*`
-(`msg*` in Java).
+For brevity the sketches shorten the two long check messages to `MSG_*`.
 
 ### Rust
 
@@ -790,13 +790,13 @@ val end = forwardString("_")        // only a store binds it
 
 Java 27 is the baseline, so the builder can use every final feature up to
 it. Three of them shape the design, and the others are deliberately left
-out (see the end of this section).
+out (see the end of this section). `dev.gecode.iris.build` implements it.
 
 **The open block is a scoped value.** Scoped values (JEP 506, final in
 Java 25) let a caller share an immutable value with every callee for a
 bounded extent. That is exactly the "current block" of a builder. Each
-block statement binds a new scope while its body runs. The statements are
-static methods that add to whatever scope is bound, so the body lambdas
+block binds a new scope while its body runs. The statements are static
+methods of `Iris` that add to whatever scope is bound, so the body lambdas
 take no parameters, and the code reads like the Iris text it prints. This
 has three consequences:
 
@@ -804,183 +804,162 @@ has three consequences:
   discipline holds by construction, as `@DslMarker` makes it hold in
   Kotlin.
 - A helper is an ordinary static method that calls `read`, `check`, and so
-  on, and returns handles. It needs no scope parameter, which is what
-  Kotlin gets from context parameters.
+  on. It needs no scope parameter, which is what Kotlin gets from context
+  parameters.
 - A statement made outside any open block throws `IllegalStateException`,
   naming the statement. That happens when a body lambda is kept and run
-  later, or run on another thread.
-- A statement that its block does not take, such as an arm outside
-  `sections` or a setting inside a block, throws `BuildException` of kind
-  `SCOPE` at that call. Java cannot reject it at compile time without a
-  receiver per block, as Kotlin has.
+  later, or run on another thread. A statement that its block does not take,
+  such as an arm outside `sections`, throws `BuildException` of kind `SCOPE`
+  at that call. Java cannot reject it at compile time without a receiver per
+  block, as Kotlin has.
 
 **Handles are declared, and one generic `get` reads them.** Java has no
 tuples, and lambdas cannot assign local variables, so handles cannot
 easily come back out of nested blocks. Java therefore declares them, in the
-style of jOOQ's fields and the JPA static metamodel. A factory fixes the
-value type and depth: `int0`, `int2`, `string0`, ..., and `intN("x", depth)`
-for a handle of any depth that reads a `Value`. The statements define the
-handles. `build()` checks that each handle the spec uses is defined, at the
-value type, depth and optionality it declares, and that no two handles name
-one entry. The type argument is the data view type, so a single
+style of jOOQ's fields and the JPA static metamodel. A handle names a field
+of the result by its path, as a generated view does, and a factory fixes the
+value type, the number of arrays and the presence: `int0("n")`,
+`int2("jobs.steps.machine")`, `optionalString0("name")`. The types of `java.util`
+and `java.lang` spell the shape: `IntField<List<long[]>>`. Above depth 3,
+`intN("x", depth)` reads `Values`, and `dynamic("x")` leaves the type and
+the depth open too. A statement takes the handle that it defines, and
+`build()` checks each one against the success schema: a path that is not the
+statement's field, another value type or depth, or a handle that is not
+optional for a field that a read can leave absent is an error at the
+statement. No statement can therefore make a field look more present than it
+is, and Java needs no `required`.
+
+The type argument is the data view type, so a single
 `<V extends @Nullable Object> V get(Field<V>)` returns `Long`, `long[]`,
 or `List<long[]>` without overloading, and erasure does not matter.
 Subtypes by value type (`IntField<V>`, `StringField<V>`, ...) carry the
 expression methods. JSpecify annotations on type arguments put absence
 in the type: `StringField<@Nullable String>` reads as `String?` in
 Kotlin, and NullAway checks it in JSpecify mode. NullAway's support for
-generics is still partial. Handle constants are named in lower camel case, like the entries
-they stand for, not in constant case. Handles for a spec built at run time are
-locals (`var weight = int2("weight");`), which lambdas can capture because
-they are effectively final.
+generics is still partial. Handle constants are named in lower camel case,
+like the fields they stand for, not in constant case. Handles for a spec built
+at run time are locals (`var weight = int2("rows.weight");`), which lambdas can
+capture because they are effectively final.
 
 **Records receive data.** `spec.reader(Shop.class, MethodHandles.lookup())`
-maps entries to the components of a record. Components match entries by
-name, spelled exactly as the component is, and `@Entry("n_jobs")` renames
-one; no case mapping turns `nJobs` into `n_jobs`. A component has the
-type a handle of its entry reads: `long` or `Long`, `double` or `Double`,
-`String`, and `Number` for `num` at depth 0, `long[]`, `double[]`,
-`List<String>` and `List<Number>` at depth 1, and one more `List` for each
-further level. Any component may instead be a `Value`, and an entry
-without a single value type and depth, which gets a dynamic handle, must
-be one. An entry that may be absent needs a reference type annotated
-`@Nullable`, and reads as null when it is absent. The method checks every
-component against the entry's value type, depth, and optionality once,
-when the reader is created, and throws `IllegalArgumentException` naming
-the component, its type and the types it could have. Then each read goes
-through the canonical constructor. Passing a `Lookup` lets the library
-construct records in the user's module without the module having to open
-its packages. Error Prone warns about `long[]` and `double[]` components
-(`ArrayRecordComponent`), as a record compares arrays by identity.
-`Value` is a sealed interface of records, so an exhaustive `switch` with
-record patterns takes a dynamic entry apart. A 1.0 variant type would
-read the same way.
+maps fields to the components of a record. A component reads the field of its
+own name, spelled exactly as the component is, and `@FieldPath("n_jobs")` gives
+another name or a path; no case mapping turns `nJobs` into `n_jobs`. A record
+field reads into another record class. The method checks every component once,
+when the reader is created, and throws `IllegalArgumentException` naming the
+component, its type and the types it could have. Then each read goes through the
+canonical constructor. Passing a `Lookup` lets the library construct records in
+the user's module without the module having to open its packages. Error Prone
+warns about `long[]` and `double[]` components (`ArrayRecordComponent`), as a
+record compares arrays by identity. `Value` is a sealed interface of records, so
+an exhaustive `switch` with record patterns takes a choice or a dynamic field
+apart.
 
-`dev.gecode.iris.build` implements the builder, and google-java-format lays
-out the code. The handle constants and the spec are static members of a
-class, so the spec is built when the class is initialized:
+Readers are values, `array(n, line(block(() -> { ... })))`, which nest as their
+Iris text does. google-java-format lays out the code. The job shop format, as
+`JobshopTest` in `java/iris` builds and reads it:
 
 ```java
 import static dev.gecode.iris.build.Iris.*;
 
 import dev.gecode.iris.Data;
-import dev.gecode.iris.Params;
+import dev.gecode.iris.FieldPath;
+import dev.gecode.iris.Selector;
 import dev.gecode.iris.Spec;
+import dev.gecode.iris.Value;
 import dev.gecode.iris.build.*;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 final class Jobshop {
-  static final StringField<@Nullable String> name = string0("name").optional();
-  static final IntField<Long> nJobs = int0("n_jobs"), nMachines = int0("n_machines");
-  static final IntField<List<long[]>> machine = int2("machine"), duration = int2("duration");
-  static final RecordName job = recordName();
+  static final StringField<@Nullable String> name = optionalString0("name");
+  static final IntField<Long> nJobs = int0("n_jobs");
+  static final IntField<Long> nMachines = int0("n_machines");
+  static final RecordField<List<Value.RecordValue>> jobs = record1("jobs");
+  static final RecordField<List<List<Value.RecordValue>>> steps = record2("jobs.steps");
+  static final IntField<List<long[]>> machine = int2("jobs.steps.machine");
+  static final IntField<List<long[]>> duration = int2("jobs.steps.duration");
 
   static final Spec spec =
-      spec(
-          "jobshop",
-          () -> {
-            comment("#", "+++");
-            instances(() -> {
+      spec(() -> {
+        comment("#", "+++");
+        ignoreBlankLines();
+        instances(
+            key(name),
+            () -> {
               sections(
+                  until("{} {}", capture(nJobs, atLeast(1)), capture(nMachines, atLeast(1))),
                   skipOther(),
-                  () -> {
-                    arm(pattern("instance ", capture(name, word())), optional());
-                    arm(
-                        pattern(capture(nJobs, atLeast(1)), " ", capture(nMachines, atLeast(1))),
-                        last(),
-                        () -> {
-                          check(
-                              nJobs.le(Gecode.intMax.minus(2).div(2).div(nMachines)),
-                              "there are too many jobs and machines");
-                          repeat(
-                              nJobs,
-                              job,
-                              () ->
-                                  repeat(
-                                      nMachines,
-                                      () -> {
-                                        read(machine, range(0).below(nMachines));
-                                        read(duration, atLeast(0));
-                                      }));
-                        });
-                  });
-              check(distinct(job.get(machine)), MSG_DISTINCT);
-              check(sum(job, j -> sum(j.get(duration))).le(Gecode.intMax), MSG_TOTAL);
+                  () -> arm(name, "instance", optional(), word()));
+              read(jobs, array(nJobs, line(block(Jobshop::job))));
             });
-          });
+      });
+
+  private static void job() {
+    read(
+        steps,
+        array(
+            nMachines,
+            block(() -> {
+              read(machine, atLeast(0).below(nMachines));
+              read(duration, atLeast(0));
+            })));
+    check(distinct(machine), "a job uses a machine twice");
+  }
 }
 
 // Through handles
-Data data = Jobshop.spec.read(input, "input", Params.of("instance", "la01"));
-long jobs = data.get(Jobshop.nJobs);
+Data data = Jobshop.spec.read(path, Selector.key("la01"));
+long count = data.get(Jobshop.nJobs);
 long[] firstJob = data.get(Jobshop.machine).getFirst();
 @Nullable String label = data.get(Jobshop.name);
 
-// Into a record
-record Shop(@Nullable String name, @Entry("n_jobs") long nJobs,
-            @Entry("n_machines") long nMachines, List<long[]> machine, List<long[]> duration) {}
+// Into records
+record Step(long machine, long duration) {}
+record Job(List<Step> steps) {}
+record Shop(@Nullable String name, @FieldPath("n_jobs") long nJobs, List<Job> jobs) {}
 var reader = Jobshop.spec.reader(Shop.class, MethodHandles.lookup());
-Shop shop = reader.read(path, Params.of("instance", "la01"));
+Shop shop = reader.of(data);
 ```
 
 Java has no operator overloading, so expressions are method chains:
-`plus`, `minus`, `times`, `div`, `mod`, `pow`, `and`, `or` and `not` on
-integers, the comparisons `lt`, `le`, `gt`, `ge`, `eq` and `ne` on numbers
-and strings, and `neg`. `lit` starts a chain where the first operand is a
-literal, as in `lit(2).pow(x)`. A handle used as a pattern part reads a
-word, as `{x}` does, and `capture(x, type)` gives `{x:type}`.
-`Builder.source()` returns the text, and `spec(...)` is
-`builder(...).build()`. A `BuildException` names the failed check with
+`plus`, `minus`, `times`, `div`, `rem`, `neg`, the comparisons `lt`, `le`,
+`gt`, `ge`, `eq` and `ne`, and `and`, `or` and `not` on booleans. `lit` starts a
+chain where the first operand is a literal, as in `lit(2).times(x)`.
+`over(xs).filter(test).sum(value)`, and `all` and `any`, are the comprehensions,
+whose bodies are lambdas from the element. `let("total", value)` returns a local
+of the value's own expression type. A name of one value type refuses an operand
+of another at compile time; `.dynamic()` leaves that to the language. A field of
+unknown type has `asInt()` and its kin.
+
+Parameters are handles too. `var k = intParam("k")` with `param(k, atLeast(1))`
+declares one, `k` is an expression, and `Params.of().with(k, 3L)` binds it to a
+value of its type in place of text. `library("host", "most")` names a library's
+constant, and `spec(libraries, body)` and `Builder.build(libraries)` take the
+declarations.
+
+`Builder.source()` returns the text, and `spec(body)` is
+`builder(body).build()`. A `BuildException` names the failed check with
 `kind()`, and `callSite()` is the `StackTraceElement` of the statement:
 the first frame on the stack outside the builder, found with
 `StackWalker`. A statement in a helper method therefore names the helper's
-line. When the language rejects the text, `failure()` gives the
-`IrisException`, `text()` the emitted text, and `emittedLine()` the line
-that the error names.
-
-The spec that `build()` returns keeps the call site of each emitted line,
-so an `IrisException` from reading or cataloging names its statement as
-well: `callSite()` returns an `Optional<StackTraceElement>`, and the
-message ends with a `call site:` line. As in Rust and C++, a failure that
-names no statement, such as `E-TRAILING-INPUT`, has no call site, nor does
-a catalog rejection, which is a summary in the data, nor a spec parsed
-from text. Java errors locate the reader spec by line, as C++ errors do,
-so call sites are mapped by line with the same rules: a line gets the call
-site of the first statement that starts on it, else of the call that wrote
-the block a `}` closes, and the parser, resolver and reader record the line
-of the statement an error belongs to where the error lies past it.
-Statements that share a line, such as an `if` with an empty block and the
-`else` after it, share the first one's call site.
-
-The dynamic forms:
-
-```java
-var x = forward("x", Int.class);
-read(x, intType()); // the first definition binds it
-var again = read(x, floatType()); // redefined: returns a dynamic handle
-var mixed = lit("1").dynamic().eq(lit(1).dynamic());
-var zz = undefined("zz");
-var end = forward("_", Str.class); // only a store binds it
-```
-
-`forward` takes a kind token, `Int`, `Real`, `Num`, `Str` or `Dyn`. It
-declares the name in the open builder, so its handle belongs to that
-builder and reads a required value. The float token is `Real` because a
-`Float` token would clash with `java.lang.Float`, which every compilation
-unit imports on demand: beside `import dev.gecode.iris.build.*` the name
-is ambiguous, and under `import module` the `java.lang` class wins. A
-handle that a factory declares belongs to no builder, and `.optional()`
-makes it optional.
+line, unless the helper is annotated `@TrackCaller`. When the language rejects
+the text, `failure()` gives the `IrisException`, `text()` the emitted text, and
+`emittedLine()` the line that the error names. The spec that `build()` returns
+keeps the call site of each emitted line, so an `IrisException` from reading
+names its statement as well: `callSite()` returns an
+`Optional<StackTraceElement>`, and the message ends with a `call site:` line. A
+failure that names no statement has none, nor does a catalog rejection, which is
+a summary in the data, nor a spec parsed from text.
 
 `import module` (JEP 511, final in Java 25) imports every package the
 module exports. Static members still need the static import of `Iris.*`.
-A compact source file also imports `java.base`, whose `java.lang.reflect.Field`,
-`java.lang.reflect.Type` and `java.util.regex.Pattern` make those three
-simple names ambiguous. A file that names one of them adds a single-type
-import, such as `import dev.gecode.iris.Field;`.
-The site's Java examples can be compact source files (JEP 512, final in
-Java 25): a bare `void main()` run with `java Jobshop.java`.
+A compact source file also imports `java.base`, whose `java.lang.reflect.Field`
+and `java.util.regex.Pattern` make those two simple names ambiguous. A file that
+names one of them adds a single-type import, such as
+`import dev.gecode.iris.Field;`. The site's Java examples can be compact source
+files (JEP 512, final in Java 25): a bare `void main()` run with
+`java Jobshop.java`.
 
 What the builder does not use:
 
@@ -990,11 +969,15 @@ What the builder does not use:
   built on first use, and a build failure is no longer wrapped in an
   `ExceptionInInitializerError`. Until then, a test loads every spec class.
   Primitive types in patterns (fifth preview) are not needed.
-- **String templates**, which were withdrawn, so patterns are varargs
-  parts.
+- **String templates**, which were withdrawn, so a pattern is a template with
+  `{}` for each capture, `line("{} {}", capture(n, intType()), capture(m, intType()))`.
 - **Value classes**, which have not been delivered. Handles are small,
   immutable final classes without identity semantics, so they can become
   value classes later without an API change.
+
+`iris gen builder --lang java SPEC` prints a class `SpecBuilder` for a 1.0 spec,
+with the view's handles as constants, a `specBuilder()` that returns the
+`Builder`, and a `main` that prints the text.
 
 ### TypeScript
 
@@ -1134,14 +1117,12 @@ absence. That is enough to generate the same handles a builder returns:
   read as `data[jobshop.jobs_steps_machine]`; a declared handle reads data,
   but no builder accepts it. Two paths with one name, and the names `ib` and `iris`,
   are errors. C++ reads Iris 1.0 too and names its handles by the same
-  rule. Java and Kotlin still print handles of Iris 0.1 specs, by entry
-  name, until their 1.0 tasks. C++ prints a header of `inline constexpr` handles in a
+  rule. Kotlin prints none until its 1.0 task. C++ prints a header of `inline constexpr` handles in a
   namespace named after the spec's file, read as
   `data.get(jobshop::jobs_steps_machine)`. Java prints a class of `public static
-  final` handles named after the spec's file, read as
-  `data.get(Jobshop.machine)`, and Kotlin an object of the same handles,
-  read as `data[Jobshop.machine]`; above depth 3 their handles read a
-  `Value`. TypeScript reads Iris 1.0 and prints a module of object
+  final` handles named after the spec's file, with the path in lower camel case,
+  read as `data.get(Jobshop.jobsStepsMachine)`; above depth 3 its handles read
+  `Values`. TypeScript reads Iris 1.0 and prints a module of object
   literals typed as `Handle`, named as the Rust view names them,
   `export const jobs_steps_machine: Handle<"int", 2, "required"> = {...}`,
   read as `data.get(jobshop.jobs_steps_machine)` after a namespace import;
@@ -1173,7 +1154,7 @@ absence. That is enough to generate the same handles a builder returns:
   ```
 - **In Java, an annotation processor** does the same at compile time.
   `@IrisSpec("jobshop.iris")` on a class generates its handle constants
-  and a matching record. `dev.gecode:iris-processor` is that processor; its
+  and matching nested records. `dev.gecode:iris-processor` is that processor; its
   handles are those of `iris gen --lang java`, beside the parsed spec and a
   record reader.
 - **Deserialization** into user types is the third route: serde in Rust and
@@ -1194,7 +1175,7 @@ Each implementation's builder is tested in four ways:
    `iris gen builder --lang L SPEC`, prints builder code that reconstructs a
    reader spec. CI runs it on every reader spec in `conformance/cases/0.1`
    and `formats` that `iris check` accepts, 773 distinct files today, and
-   for Rust, Python and TypeScript, which read Iris 1.0, on every distinct
+   for the languages whose builders write Iris 1.0, on every distinct
    spec in `conformance/cases/1.0` and `formats` that `iris check` accepts. It runs the generated
    programs in each language and compares their output with the original,
    as syntax trees. Whitespace, comments, redundant parentheses, and
@@ -1210,7 +1191,8 @@ Each implementation's builder is tested in four ways:
    every case through the built spec and compares every builder and view
    handle with untyped access. The TypeScript round trip reads every case
    through the built spec too, and compares the builder program's handles
-   with those of the spec's view.
+   with those of the spec's view. The Java round trip does the same with the
+   view, the handles and the records of the annotation processor.
    Rust, Python, C++, Java, Kotlin and TypeScript have generators so far. The generated code
    must pass the language's own tools unchanged before it runs: rustfmt and
    Clippy for Rust; `ruff format`, `ruff check` and ty for Python;

@@ -17,9 +17,10 @@ on:
       - 'formats/**'
       - 'docs/1.0-reader-cases.md'
       - 'spec/1.0/errors.md'
-      # Gradle runs the conformance runner through Cargo, so every crate it
-      # depends on counts. It builds none of iris-js, iris-wasm, iris-driver
-      # or the fuzz crate. The historical jobs check out the saved revision.
+      # Gradle runs the conformance runner and the iris command through Cargo,
+      # and the round trip is a test of gecode-iris, so every crate they depend
+      # on counts. They build none of iris-js, iris-wasm, iris-driver or the
+      # fuzz crate. The historical jobs check out the saved revision.
       - 'rust/**'
       - '!rust/iris-js/**'
       - '!rust/iris-wasm/**'
@@ -44,10 +45,9 @@ concurrency:
 
 # ./gradlew build runs the style checks, every test, the development
 # accounting of the draft cases through the Rust runner, and the API
-# reference, so each job needs Rust. The live build covers iris, iris-driver,
-# iris-consumer and iris-kotlin, which read Iris 1.0; conformance/gaps/java-tests.json
-# names the modules and tests that wait for their 1.0 ports. The historical
-# jobs run the saved Iris 0.1 build of every module.
+# reference, so each job needs Rust. conformance/gaps/java-tests.json names the
+# modules and tests that the live build leaves out until their 1.0 ports. The
+# historical jobs run the saved Iris 0.1 build of every module.
 # Full debug information more than doubles the cached target directories, and
 # the repository's caches share 10 GB. Line tables are enough for backtraces.
 env:
@@ -152,14 +152,57 @@ jobs:
           name: java-historical-test-reports
           path: java/*/build/reports/tests/
 
-  # Generates a Java builder program for every accepted 0.1 corpus spec at
-  # the saved revision, checks it with google-java-format through Spotless,
-  # compiles every program in one javac run with Error Prone and the warnings
-  # as errors, runs them, and compares the spec each prints with the
-  # original. The Kotlin round trip does the same with ktfmt and one kotlinc
-  # run. Builders write Iris 1.0 from task v1-046 on.
+  # Generates a Java builder program and a view for every accepted Iris 1.0
+  # spec, with a type for the annotation processor, checks them with
+  # google-java-format through Spotless, and compiles them in one javac run
+  # with Error Prone, NullAway and the warnings as errors. It compares the spec
+  # that each program prints with the original, reads every case through it, and
+  # compares every handle and record with untyped access.
   builder-round-trip:
-    name: Builder round trip
+    name: Java builder round trip
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: '27'
+          cache: gradle
+          cache-dependency-path: |
+            java/**/*.gradle.kts
+            java/gradle/libs.versions.toml
+            java/gradle/wrapper/gradle-wrapper.properties
+      - uses: ./.github/actions/rust-toolchain
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+      - name: Cache Cargo artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: java-round-trip-cargo-lines-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml') }}
+          restore-keys: |
+            java-round-trip-cargo-lines-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-
+      - name: Round trip
+        run: cargo test --locked -p gecode-iris --test builder_round_trip_java -- --ignored --nocapture
+      - name: Upload the Gradle log
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: java-round-trip-log
+          path: rust/target/tmp/java-round-trip/gradle.log
+          if-no-files-found: ignore
+
+  # The Kotlin round trip over the 0.1 corpus at the saved revision, with ktfmt
+  # and one kotlinc run, until task v1-049 ports it.
+  kotlin-round-trip:
+    name: Historical Kotlin builder round trip
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     defaults:
@@ -187,10 +230,8 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             rust/target
-          key: java-round-trip-cargo-lines-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml') }}
+          key: kotlin-round-trip-cargo-lines-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml') }}
           restore-keys: |
-            java-round-trip-cargo-lines-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-
+            kotlin-round-trip-cargo-lines-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-
       - name: Round trip
-        run: cargo test --locked -p gecode-iris --test builder_round_trip_java -- --ignored --nocapture
-      - name: Kotlin round trip
         run: cargo test --locked -p gecode-iris --test builder_round_trip_kotlin -- --ignored --nocapture
