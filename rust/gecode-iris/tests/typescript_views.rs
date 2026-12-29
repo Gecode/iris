@@ -106,9 +106,9 @@ fn deep() -> (String, String) {
     let arrays = "[1] ".repeat(9);
     let spec = format!(
         "v: {arrays}int\nm: choice {{\n  \"a\" => a {{ x: int }}\n  \"b\" => b {{ x: word }}\n}}\n\
-         sections until eof {{\n  optional w: \"W\" {arrays}word\n}}\n"
+         sections until eof {{\n  optional w: after \"W\" {arrays}word\n}}\n"
     );
-    (spec, "1\na 2\nW x\n".to_owned())
+    (spec, "1\na 2\nW\nx\n".to_owned())
 }
 
 /// Names of every length around the widths where a declaration changes

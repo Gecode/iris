@@ -89,7 +89,7 @@ fn widths() -> String {
         writeln!(spec, "  optional {name}_s: \"S\" word").unwrap();
         writeln!(
             spec,
-            "  optional {name}_m: \"M\" {}float\n}}",
+            "  optional {name}_m: after \"M\" {}float\n}}",
             "[1] ".repeat(8)
         )
         .unwrap();
@@ -101,7 +101,7 @@ fn widths() -> String {
 fn widths_input() -> String {
     let mut input = String::from("1\n");
     for length in 1..=LONGEST_NAME {
-        writeln!(input, "1 1.5 2\nS w\nM 2.5\nE{length}").unwrap();
+        writeln!(input, "1 1.5 2\nS w\nM\n2.5\nE{length}").unwrap();
     }
     input
 }

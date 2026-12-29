@@ -364,3 +364,8 @@ jobs:
         run: |
           IRIS_PYTHON="$RUNNER_TEMP/iris-env/bin/python" \
             cargo test --locked -p gecode-iris --test python_round_trip -- --ignored --nocapture
+      - name: Check generated views against untyped access
+        working-directory: rust
+        run: |
+          IRIS_PYTHON="$RUNNER_TEMP/iris-env/bin/python" \
+            cargo test --locked -p gecode-iris --test python_views -- --ignored --nocapture
