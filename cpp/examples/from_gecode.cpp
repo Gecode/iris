@@ -80,9 +80,9 @@ int run(std::span<const std::string_view> args) {
     const iris::Data data =
         selector ? spec.read(file, *selector, params) : spec.read(file, params);
 
-    std::println("{} jobs on {} machines",
-                 iris::narrow<int>(data, jobshop::n_jobs),
-                 iris::narrow<int>(data, jobshop::n_machines));
+    const int jobs = iris::narrow<int>(data, jobshop::n_jobs);
+    const int stages = iris::narrow<int>(data, jobshop::n_machines);
+    std::println("{} jobs on {} machines", jobs, stages);
     const auto machines = data.get(jobshop::jobs_steps_machine);
     const auto durations = data.get(jobshop::jobs_steps_duration);
     for (std::size_t j = 0; j < machines.size(); ++j) {

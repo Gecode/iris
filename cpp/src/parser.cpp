@@ -12,6 +12,7 @@
 #include <initializer_list>
 #include <limits>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -1382,12 +1383,13 @@ private:
     const std::string_view word = text(called);
     const Bytes name_range = called.range;
     take();
-    const auto *known =
-        std::ranges::find(functions, word, &NamedFunction::name);
-    if (known == functions.end())
+    // A span, since an array's iterators are pointers only in some libraries
+    const std::span<const NamedFunction> all(functions);
+    const auto known = std::ranges::find(all, word, &NamedFunction::name);
+    if (known == all.end())
       defer(ErrorCode::SourceName, "unknown function", name_range);
     const Function function =
-        (known == functions.end()) ? Function::Size : known->function;
+        (known == all.end()) ? Function::Size : known->function;
     auto e = make_filled<Expr>([&](Expr &made) {
       made.kind = ExprKind::Call;
       made.function = function;
