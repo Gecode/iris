@@ -35,7 +35,7 @@
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "lint": "oxlint --type-aware --deny-warnings",
-    "test:unit": "node scripts/build.mts && node --test build/test/unit/",
+    "test:unit": "node scripts/build.mts && node --test \"build/test/unit/*.test.*js\"",
     "test:host": "node scripts/build.mts && vscode-test",
     "package": "vsce package --no-dependencies --out build/gecode-iris-0.1.0.vsix --baseContentUrl https://github.com/Gecode/iris/blob/main/editors/vscode --baseImagesUrl https://github.com/Gecode/iris/raw/main/editors/vscode",
     "test:package": "npm run package && node --test test/package.test.mts",
