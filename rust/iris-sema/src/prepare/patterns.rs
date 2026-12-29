@@ -174,10 +174,7 @@ impl Resolver<'_> {
                 target,
             ),
         });
-        Ok(PatternItem::Capture {
-            reader: Box::new(reader),
-            target,
-        })
+        Ok(PatternItem::Capture { reader, target })
     }
 }
 /// The literal text of a pattern's raw source text, with its escapes and

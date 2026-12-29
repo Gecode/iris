@@ -216,7 +216,7 @@ publishing names and checking ranges. Positions use incremental cursor and
 line-relative offsets. Private record metadata retains start positions and
 parent/row identities independently of field values; `as` and `each` create no entries.
 Column construction and JSON writing iterate over flat array levels, including
-arrays whose depth exceeds the parser's block-nesting limit.
+arrays that named readers nest up to the nesting maximum.
 
 False checks preserve the check statement range and saved record starts. Their
 paths contain lifted indices followed by retained failed `all` indices; active

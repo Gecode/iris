@@ -64,7 +64,7 @@ iterators over them wrap rowan's and keep their tree, so they may outlive the
 recursion. Public syntax kinds distinguish statements, types, expressions, and
 embedded pattern items. Pattern leaves retain the raw
 source spelling, including quotes and escapes. Capture types use the same lexer,
-type parser, type-name visibility, and nesting counters as ordinary source.
+type parser, type-name visibility, and nesting counter as ordinary source.
 
 `parse` returns `ParseError::InvalidUtf8` before lexing when any source byte
 sequence is malformed. The diagnostic has the first ill-formed subsequence's
@@ -85,10 +85,11 @@ type alternative; it does not resolve aliases. Function names, call forms and
 arities, host constants, forbidden definition names and the placement of
 statements belong to `gecode-iris-sema` too, so that a syntax error anywhere in
 the reader spec comes first. The parser checks only that `each` opens its
-repeat, and its three nesting maxima: 256 blocks, 320 readers and 256
-expressions, each operator of a flat chain counting. Exceeding one is a
-`Nesting` diagnostic, a resource stop of this implementation rather than a
-language error.
+repeat, and that no reader and no expression stands inside more than
+`MAX_NESTING` levels, 256, whose documentation says what a level is. Deeper
+nesting is a `Nesting` diagnostic, a resource stop of this implementation
+rather than a language error. `gecode-iris-sema` counts the levels again with
+named readers in place of their names.
 
 Diagnostics carry a registered code, a raw half-open byte range, a reported
 reader-spec location, and a phase. Ordinary reported columns are absent even

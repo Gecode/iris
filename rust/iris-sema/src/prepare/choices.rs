@@ -1,12 +1,11 @@
 //! Choices: ordered branches, each reading the record of one arm of a
 //! variant after its pattern matches the next token or line.
 use super::{
-    Block, Branch, Choice, ChoiceScope, LineContext, Pattern, PatternItem, Prefixes, Reader,
-    ReaderKind, Resolver, Schema, VariantArm, readers::MAX_DEPTH, span, statements::NewFields,
-    tokens,
+    Branch, Choice, ChoiceScope, LineContext, Pattern, PatternItem, Prefixes, Reader, ReaderKind,
+    Resolver, Schema, Statement, VariantArm, span, statements::NewFields, tokens,
 };
 use crate::{Error, ErrorCode, names::Producer};
-use gecode_iris_syntax::{DiagnosticCode, SyntaxKind as K, SyntaxNode, SyntaxToken, TextRange};
+use gecode_iris_syntax::{DiagnosticCode, SyntaxKind as K, SyntaxNode, SyntaxToken};
 use std::collections::HashSet;
 
 /// The most branches that execution tests one by one.
@@ -55,33 +54,39 @@ enum Spelling {
 }
 impl Resolver<'_> {
     /// `choice { BRANCH ... }`: a variant with one arm per branch.
+    #[inline(never)]
     pub(super) fn choice(
         &mut self,
         node: &SyntaxNode,
         context: LineContext,
-    ) -> Result<Reader, Error> {
-        let keyword = tokens(node)[0].text_range();
-        let branch_nodes: Vec<_> = node
-            .children()
-            .filter(|child| child.kind() == K::Branch)
-            .collect();
-        if branch_nodes.is_empty() {
-            return Err(self.error(
-                ErrorCode::Syntax(DiagnosticCode::Syntax),
-                keyword,
-                "a choice needs at least one branch",
-            ));
-        }
-        let mut resolved = Resolved::default();
+    ) -> Result<Box<Reader>, Error> {
+        let branch_nodes = self.branch_nodes(node)?;
+        let mut resolved = Box::<Resolved>::default();
         let last = branch_nodes.len() - 1;
         for (index, branch_node) in branch_nodes.iter().enumerate() {
             self.choice_branch(branch_node, index == last, context, &mut resolved)?;
         }
-        self.choice_reader(node, keyword, resolved)
+        Ok(self.choice_reader(node, resolved))
+    }
+    /// The branches of the choice `node`, of which there is at least one.
+    #[inline(never)]
+    fn branch_nodes(&self, node: &SyntaxNode) -> Result<Vec<SyntaxNode>, Error> {
+        let branches: Vec<_> = node
+            .children()
+            .filter(|child| child.kind() == K::Branch)
+            .collect();
+        if branches.is_empty() {
+            return Err(self.error(
+                ErrorCode::Syntax(DiagnosticCode::Syntax),
+                tokens(node)[0].text_range(),
+                "a choice needs at least one branch",
+            ));
+        }
+        Ok(branches)
     }
     /// Resolve the branch `node` of a choice, the `last` one or not, into
     /// `resolved`. The record of a branch nests in the variant of its
-    /// choice, so it counts as one more level towards [`MAX_DEPTH`].
+    /// choice, so it counts as one more level.
     fn choice_branch(
         &mut self,
         node: &SyntaxNode,
@@ -89,12 +94,9 @@ impl Resolver<'_> {
         context: LineContext,
         resolved: &mut Resolved,
     ) -> Result<(), Error> {
-        if self.depth >= MAX_DEPTH {
-            return Err(self.nesting_stop(span(node)));
-        }
-        self.descend();
+        self.enter(node)?;
         let branch = self.branch_record(node, last, context, resolved);
-        self.depth -= 1;
+        self.leave();
         branch
     }
     /// The record of the branch `node`, resolved into `resolved`. Readers
@@ -114,13 +116,7 @@ impl Resolver<'_> {
         self.statements(&head.block, &mut fields.target(), context)
             .and_then(|statements| {
                 self.scopes.pop();
-                let record = fields.record();
-                self.branch_end(
-                    &head.tag,
-                    pattern,
-                    (record, fields.block(statements)),
-                    resolved,
-                )
+                self.branch_end(&head.tag, pattern, fields, statements, resolved)
             })
     }
     /// The tag, pattern and block of the branch `node`, checked against the
@@ -186,16 +182,19 @@ impl Resolver<'_> {
         node.map(|node| self.pattern(node, &mut fields.target()).map(Box::new))
             .transpose()
     }
-    /// Add the branch `tag` with `pattern` and the record `block` of the
-    /// fields of record `record` to `resolved`.
+    /// Add the branch `tag` with `pattern` and the record of `statements`
+    /// and their `fields` to `resolved`.
     #[inline(never)]
     fn branch_end(
         &mut self,
         tag: &SyntaxToken,
         pattern: Option<Box<Pattern>>,
-        (record, block): (usize, Block),
+        fields: NewFields,
+        statements: Vec<Statement>,
         resolved: &mut Resolved,
     ) -> Result<(), Error> {
+        let record = fields.record();
+        let block = fields.block(statements);
         if let Some(pattern) = &pattern {
             if resolved.scope == Some(ChoiceScope::Token) {
                 self.token_pattern(pattern)?;
@@ -223,19 +222,18 @@ impl Resolver<'_> {
     }
     /// The choice `node` of the `resolved` branches.
     #[inline(never)]
-    fn choice_reader(
-        &mut self,
-        node: &SyntaxNode,
-        keyword: TextRange,
-        resolved: Resolved,
-    ) -> Result<Reader, Error> {
+    #[expect(
+        clippy::boxed_local,
+        reason = "a value would stand in the frame of every level"
+    )]
+    fn choice_reader(&mut self, node: &SyntaxNode, resolved: Box<Resolved>) -> Box<Reader> {
         let Resolved {
             scope,
             arms,
             branches,
             tags,
             ..
-        } = resolved;
+        } = *resolved;
         if !tags.is_empty() {
             self.produce(span(node), || Producer::Variant(tags));
         }
@@ -246,9 +244,9 @@ impl Resolver<'_> {
             });
             Prefixes::new(leading.zip(0..))
         });
-        Ok(Reader {
+        Box::new(Reader {
             kind: ReaderKind::Choice(Box::new(Choice {
-                keyword,
+                keyword: tokens(node)[0].text_range(),
                 scope: scope.unwrap_or(ChoiceScope::Token),
                 branches,
                 leading,

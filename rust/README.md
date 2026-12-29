@@ -127,7 +127,7 @@ and every handle and compares them with `Spec::parse` and untyped access. It
 prints the compared and skipped counts; a skip is a file that `iris check`
 rejects, and nothing else. Its extra count is the layout and `clippy::eq_op`
 specs of `iris-gen/tests`, the names a program uses itself, and the limit specs
-at the nesting limits of the syntax. A second line counts the reads compared.
+at the nesting maximum. A second line counts the reads compared.
 
 `cargo test -p gecode-iris-gen` includes the width sweep in `tests/rust_layout.rs`: every
 layout form, with names and strings of every length past the 60 and 100 column
@@ -219,7 +219,7 @@ cargo test --locked -p gecode-iris-syntax repository_losslessness -- --nocapture
 ```
 
 The parser tests also cover the six pinned Gecode reader specs, embedded pattern
-nodes, malformed-input recovery, and all published nesting boundaries. See the
+nodes, malformed-input recovery, and the nesting maximum. See the
 [crate README](iris-syntax/README.md) for its syntax/semantic boundary and fixture
 regeneration.
 

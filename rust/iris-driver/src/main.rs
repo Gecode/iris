@@ -6,8 +6,10 @@ use gecode_iris_core::{
 use std::{
     ffi::OsString,
     io::{self, Write},
+    panic,
     path::{Path, PathBuf},
     process::ExitCode,
+    thread,
 };
 
 enum Operation {
@@ -294,8 +296,24 @@ fn write_stop(kind: &StopKind, message: &str) -> io::Result<()> {
     });
     writeln!(io::stdout().lock(), "{document}")
 }
+/// The stack of the thread that runs an operation, which holds the deepest
+/// reader spec that the reader accepts: a debug build does not fit the 1 MiB
+/// that the main thread has on Windows.
+const STACK_BYTES: usize = 8 << 20;
+
+/// The result of `run` on a thread with a stack of [`STACK_BYTES`].
+fn run_on_large_stack() -> Result<u8, Failure> {
+    let builder = thread::Builder::new().stack_size(STACK_BYTES);
+    let thread = builder.spawn(run).map_err(|error| Failure::Stop {
+        kind: StopKind::Resource,
+        message: format!("cannot start a thread: {error}"),
+    })?;
+    thread
+        .join()
+        .unwrap_or_else(|payload| panic::resume_unwind(payload))
+}
 fn main() -> ExitCode {
-    let (status, message) = match run() {
+    let (status, message) = match run_on_large_stack() {
         Ok(status) => return ExitCode::from(status),
         Err(Failure::Misuse(message)) => (2, message),
         Err(Failure::Output(message)) => (3, message),

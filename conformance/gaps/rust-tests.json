@@ -86,6 +86,7 @@
       "tests/format_library.rs",
       "tests/formatted_specs_cpp.rs",
       "tests/parse_conformance.rs",
+      "tests/nesting.rs",
       "tests/read_conformance.rs",
       "tests/test_inventory.rs"
     ],

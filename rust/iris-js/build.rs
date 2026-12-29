@@ -1,6 +1,6 @@
 //! Links the WebAssembly module with a stack of `STACK_BYTES`, in place of
-//! the target's 1 MiB, so that a spec at the language's nesting limits
-//! parses and reads without exhausting it.
+//! the target's 1 MiB, so that a reader spec at the nesting maximum parses,
+//! reads and exports with room to spare.
 
 /// The stack of the WebAssembly module.
 const STACK_BYTES: u32 = 8 << 20;

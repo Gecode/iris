@@ -1,10 +1,12 @@
-//! Nested supported readers remain usable, and nesting beyond this
-//! implementation's maxima stops the parse cleanly. Unbounded 0.1 spine
-//! tests run in the archive.
-use gecode_iris_syntax::{DiagnosticCode, FormatOptions, LanguageVersion, format, parse};
+//! Nested supported readers remain usable, and nesting beyond
+//! `MAX_NESTING` stops the parse cleanly. The `nesting` test of iris-driver
+//! checks every form in which a reader spec nests.
+use gecode_iris_syntax::{
+    DiagnosticCode, FormatOptions, LanguageVersion, MAX_NESTING, format, parse,
+};
 
 /// Run `test` on a thread with the 2 MiB stack that a spawned thread has
-/// by default, which the maxima are chosen to fit in a debug build.
+/// by default, which the maximum is chosen to fit in a debug build.
 fn on_default_stack(test: impl FnOnce() + Send + 'static) {
     std::thread::Builder::new()
         .stack_size(2 << 20)
@@ -55,18 +57,8 @@ fn blocks(depth: usize) -> String {
 fn arrays(depth: usize) -> String {
     format!("x: {}int\n", "[1] ".repeat(depth))
 }
-fn conditionals(depth: usize) -> String {
-    format!(
-        "x: {}int{}\n",
-        "if true then ".repeat(depth),
-        " else int".repeat(depth)
-    )
-}
 fn parentheses(depth: usize) -> String {
     format!("x = {}1{}\n", "(".repeat(depth), ")".repeat(depth))
-}
-fn negations(depth: usize) -> String {
-    format!("x = {}1\n", "- ".repeat(depth))
 }
 fn chain(operators: usize) -> String {
     format!("x = 1{}\n", " + 1".repeat(operators))
@@ -81,39 +73,31 @@ fn nested_readers_preserve_source() {
 }
 
 #[test]
-fn blocks_nest_256_deep() {
+fn each_reader_and_operator_is_a_level() {
     on_default_stack(|| {
-        accepted(&blocks(256));
-        stopped(&blocks(257));
-        stopped(&blocks(100_000));
+        for form in [blocks, arrays, parentheses, chain] {
+            accepted(&form(MAX_NESTING));
+            stopped(&form(MAX_NESTING + 1));
+            stopped(&form(100_000));
+        }
     });
 }
 
 #[test]
-fn readers_nest_320_deep() {
-    // The field's reader and each element reader count.
-    on_default_stack(|| {
-        accepted(&arrays(319));
-        stopped(&arrays(320));
-        accepted(&conditionals(319));
-        stopped(&conditionals(320));
-        stopped(&arrays(100_000));
-    });
-}
-
-#[test]
-fn expressions_nest_256_deep() {
-    // Each parenthesized level, each operand and each operator of a chain
-    // counts, the innermost operand included.
-    on_default_stack(|| {
-        accepted(&parentheses(255));
-        stopped(&parentheses(256));
-        accepted(&negations(255));
-        stopped(&negations(256));
-        accepted(&chain(255));
-        stopped(&chain(256));
-        stopped(&chain(100_000));
-        stopped(&parentheses(100_000));
+fn readers_and_expressions_count_together() {
+    // The levels of a block's innermost expression include the blocks.
+    let source = |blocks: usize, parentheses: usize| {
+        format!(
+            "{}y = {}1{}{}\n",
+            "x: {".repeat(blocks),
+            "(".repeat(parentheses),
+            ")".repeat(parentheses),
+            "}".repeat(blocks)
+        )
+    };
+    on_default_stack(move || {
+        accepted(&source(100, MAX_NESTING - 100));
+        stopped(&source(100, MAX_NESTING - 99));
     });
 }
 

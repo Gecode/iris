@@ -66,7 +66,7 @@ fn stop_message(stdout: &[u8], kind: &str) -> String {
 }
 
 #[test]
-fn nesting_beyond_the_maxima_stops_parse_and_read() {
+fn nesting_beyond_the_maximum_stops_parse_and_read() {
     let dir = tempfile::tempdir().unwrap();
     let reader = dir.path().join("reader.iris");
     let input = dir.path().join("input.txt");

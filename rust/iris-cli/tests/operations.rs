@@ -571,14 +571,14 @@ fn limits_are_finite_by_default_and_can_be_raised() {
 }
 
 #[test]
-fn nesting_beyond_the_maxima_stops_every_command_at_its_place() {
+fn nesting_beyond_the_maximum_stops_every_command_at_its_place() {
     let blocks = 257;
     let deep = format!("{}y: int{}", "x: {".repeat(blocks), "}".repeat(blocks));
     let files = Files::new(&[("deep.iris", &deep), ("one.txt", "1")]);
-    // The stop is at the first statement inside the 257th block.
+    // The stop is at the type inside the 257th block.
     let expected = format!(
-        "deep.iris:1:{}: blocks are nested too deeply for this implementation\n",
-        "x: {".len() * blocks + 1
+        "deep.iris:1:{}: readers and expressions are nested too deeply for this implementation\n",
+        "x: {".len() * blocks + "y: ".len() + 1
     );
     for format in ["human", "json"] {
         for args in [

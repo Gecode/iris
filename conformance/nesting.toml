@@ -1,0 +1,738 @@
+# The forms in which an Iris 1.0 reader spec nests, for the depth tests of
+# the implementations (conformance/README.md, nesting).
+#
+# A form nested `n` deep is the reader spec
+#
+#   before, open * n, inner, close * n, after, again * n, end
+#
+# and its input is `header * n, input`. In `open` and `again`, `$i` is the
+# number of the repetition, from 1, and `$p` the number before it; `$n` is n
+# everywhere. A field that is left out is empty.
+#
+# An implementation with the common maximum of 256 levels accepts the form
+# nested `deepest` deep, and answers one more with a resource stop. `result`
+# says what comes of the deepest one: it `reads` its input, which is the
+# default, `reads all` of its instances, or is rejected with the error code
+# given. The file is a small part of TOML: each value is a string in double
+# quotes with the escapes \n, \" and \\, or an integer.
+
+# Expressions
+
+[[form]]
+name = "parentheses"
+deepest = 256
+before = "x = "
+open = "("
+inner = "1"
+close = ")"
+end = "\n"
+
+[[form]]
+name = "parentheses around a negative literal"
+deepest = 255
+before = "x = "
+open = "("
+inner = "-1"
+close = ")"
+end = "\n"
+
+[[form]]
+name = "negations"
+deepest = 256
+before = "x = "
+open = "!"
+inner = "true"
+end = "\n"
+
+[[form]]
+name = "minus signs"
+deepest = 256
+before = "x = "
+open = "- "
+inner = "1"
+end = "\n"
+
+[[form]]
+name = "minus signs on a value"
+deepest = 256
+before = "a: int\nx = "
+open = "- "
+inner = "a"
+end = "\n"
+input = "5"
+
+[[form]]
+name = "a chain of sums"
+deepest = 256
+before = "x = 1"
+again = " + 1"
+end = "\n"
+
+[[form]]
+name = "a chain of sums of floats"
+deepest = 256
+before = "x = 1.5"
+again = " + 1.5"
+end = "\n"
+
+[[form]]
+name = "a chain of sums of bigints"
+deepest = 256
+before = "x = 1n"
+again = " + 1n"
+end = "\n"
+
+[[form]]
+name = "a chain of products"
+deepest = 256
+before = "x = 1"
+again = " * 1"
+end = "\n"
+
+[[form]]
+name = "a chain of disjunctions"
+deepest = 256
+before = "x = false"
+again = " || false"
+end = "\n"
+
+[[form]]
+name = "a chain of conjunctions"
+deepest = 256
+before = "x = true"
+again = " && true"
+end = "\n"
+
+[[form]]
+name = "a chain of tag tests"
+deepest = 255
+before = "v: choice { otherwise => t { y: int } }\nx = v is t"
+again = " && v is t"
+end = "\n"
+input = "5"
+
+[[form]]
+name = "a chain of tag tests that fail"
+deepest = 255
+before = "v: choice {\n\"a\" => t { y: int }\notherwise => u { z: int }\n}\nx = v is t"
+again = " || v is t"
+end = "\n"
+input = "5"
+
+[[form]]
+name = "sums nested on the right"
+deepest = 128
+before = "x = "
+open = "1 + ("
+inner = "1"
+close = ")"
+end = "\n"
+
+[[form]]
+name = "sums nested on the left"
+deepest = 128
+before = "x = "
+open = "("
+inner = "1"
+close = " + 1)"
+end = "\n"
+
+[[form]]
+name = "comparisons"
+deepest = 128
+before = "x = "
+open = "("
+inner = "true"
+close = " == true)"
+end = "\n"
+
+[[form]]
+name = "conjunctions nested on the right"
+deepest = 128
+before = "x = "
+open = "true && ("
+inner = "true"
+close = ")"
+end = "\n"
+
+[[form]]
+name = "parentheses in a chain"
+deepest = 128
+before = "x = "
+open = "("
+inner = "1"
+close = ")"
+again = " + 1"
+end = "\n"
+
+[[form]]
+name = "calls"
+deepest = 128
+before = "f: [1] float\nx = "
+open = "floor(f["
+inner = "0"
+close = "])"
+end = "\n"
+input = "0"
+
+[[form]]
+name = "calls of a wrong type"
+deepest = 256
+before = "x = "
+open = "size("
+inner = "1"
+close = ")"
+end = "\n"
+result = "E-SOURCE-TYPE"
+
+[[form]]
+name = "calls with too many arguments"
+deepest = 256
+before = "x = "
+open = "size(1, "
+inner = "1"
+close = ")"
+end = "\n"
+result = "E-SOURCE-TYPE"
+
+[[form]]
+name = "quantifiers"
+deepest = 256
+before = "a: [1] int\nx = "
+open = "all(v in a: "
+inner = "true"
+close = ")"
+end = "\n"
+input = "0"
+
+[[form]]
+name = "filters of quantifiers"
+deepest = 256
+before = "a: [1] int\nx = "
+open = "any(v in a where "
+inner = "true"
+close = ": true)"
+end = "\n"
+input = "0"
+
+[[form]]
+name = "sums over a binder"
+deepest = 256
+before = "a: [1] int\nx = "
+open = "sum(v in a: "
+inner = "1"
+close = ")"
+end = "\n"
+input = "0"
+
+[[form]]
+name = "subscripts"
+deepest = 256
+before = "a: [1] int\nx = "
+open = "a["
+inner = "0"
+close = "]"
+end = "\n"
+input = "0"
+
+[[form]]
+name = "subscripts in a row"
+deepest = 255
+before = "a: [1] "
+open = "[1] "
+inner = "int"
+after = "\nx = a"
+again = "[0]"
+end = "[0]\n"
+input = "7"
+
+[[form]]
+name = "field accesses"
+deepest = 256
+before = "a: "
+open = "{ y: "
+inner = "int"
+close = " }"
+after = "\nx = a"
+again = ".y"
+end = "\n"
+input = "7"
+
+[[form]]
+name = "a binding"
+deepest = 256
+before = "let x = "
+open = "("
+inner = "1"
+close = ")"
+end = "\n"
+
+[[form]]
+name = "a check"
+deepest = 255
+before = "x: int\ncheck "
+open = "("
+inner = "x > 0"
+close = ")"
+end = " \"m\"\n"
+input = "5"
+
+[[form]]
+name = "the location of a check"
+deepest = 256
+before = "a: [1] int\ncheck true at "
+open = "a["
+inner = "0"
+close = "]"
+end = " \"m\"\n"
+input = "0"
+
+[[form]]
+name = "the default of a parameter"
+deepest = 256
+before = "param p: int = "
+open = "("
+inner = "1"
+close = ")"
+end = "\nx = p\n"
+
+# Expressions in readers
+
+[[form]]
+name = "the bound of a range"
+deepest = 255
+before = "x: 0.."
+open = "("
+inner = "9"
+close = ")"
+end = "\n"
+input = "5"
+
+[[form]]
+name = "the bound of a decimal"
+deepest = 255
+before = "x: decimal places 1 < "
+open = "("
+inner = "99"
+close = ")"
+end = "\n"
+input = "0.5"
+
+[[form]]
+name = "an adjustment"
+deepest = 255
+before = "x: int subtract "
+open = "("
+inner = "1"
+close = ")"
+end = "\n"
+input = "5"
+
+[[form]]
+name = "the count of a repetition"
+deepest = 255
+before = "x: ["
+open = "("
+inner = "1"
+close = ")"
+end = "] int\n"
+input = "5"
+
+[[form]]
+name = "the bound of a repetition's count"
+deepest = 255
+before = "x: [0.."
+open = "("
+inner = "1"
+close = ")"
+end = "] int\n"
+input = "1 5"
+
+[[form]]
+name = "the size of a matrix"
+deepest = 255
+before = "x: matrix[1, "
+open = "("
+inner = "1"
+close = ")"
+end = "] int\n"
+input = "5"
+
+[[form]]
+name = "the bound of a matrix cell"
+deepest = 254
+before = "x: matrix[1, 1] 0.."
+open = "("
+inner = "9"
+close = ")"
+end = "\n"
+input = "5"
+
+[[form]]
+name = "the condition of a conditional"
+deepest = 255
+before = "x: if "
+open = "("
+inner = "true"
+close = ")"
+end = " then int else int\n"
+input = "5"
+
+[[form]]
+name = "the count of keyed rows"
+deepest = 255
+before = "x: keyed "
+open = "("
+inner = "1"
+close = ")"
+end = " by id from 0 line { id: int }\n"
+input = "0"
+
+[[form]]
+name = "a capture"
+deepest = 255
+before = "line \"{x:0.."
+open = "("
+inner = "9"
+close = ")"
+end = "}\"\n"
+input = "5"
+
+[[form]]
+name = "a capture of a line reader"
+deepest = 254
+before = "x: line \"{y:0.."
+open = "("
+inner = "9"
+close = ")"
+end = "}\"\n"
+input = "5"
+
+[[form]]
+name = "a capture of a branch"
+deepest = 253
+before = "x: choice { \"{y:0.."
+open = "("
+inner = "9"
+close = ")"
+end = "}\" => t { } }\n"
+input = "5"
+
+[[form]]
+name = "the condition of a required arm"
+deepest = 255
+before = "sections until eof { required when "
+open = "("
+inner = "true"
+close = ")"
+end = " x: \"A\" int }\n"
+input = "A 5"
+
+[[form]]
+name = "the bound of keyed arms"
+deepest = 255
+before = "sections until eof { x: \"A\" keyed 0.."
+open = "("
+inner = "0"
+close = ")"
+end = " of int }\n"
+input = "A 0 5"
+
+[[form]]
+name = "the count of the instances"
+deepest = 256
+before = "instances "
+open = "("
+inner = "1"
+close = ")"
+end = " { x: int }\n"
+input = "5"
+result = "reads all"
+
+# Readers
+
+[[form]]
+name = "blocks"
+deepest = 256
+before = "x: "
+open = "{ y: "
+inner = "int"
+close = " }"
+end = "\n"
+input = "5"
+
+[[form]]
+name = "repetitions"
+deepest = 256
+before = "x: "
+open = "[1] "
+inner = "int"
+end = "\n"
+input = "5"
+
+[[form]]
+name = "repetitions that read their count"
+deepest = 256
+before = "x: "
+open = "[1..1] "
+inner = "int"
+end = "\n"
+header = "1 "
+input = "5"
+
+[[form]]
+name = "repetitions with an index"
+deepest = 256
+before = "x: "
+open = "[1 as k$i] "
+inner = "int"
+end = "\n"
+input = "5"
+
+[[form]]
+name = "open repetitions"
+deepest = 256
+before = "x: "
+open = "[] "
+inner = "int"
+end = "\n"
+input = "5"
+
+[[form]]
+name = "conditionals"
+deepest = 256
+before = "x: "
+open = "if true then "
+inner = "int"
+close = " else int"
+end = "\n"
+input = "5"
+
+[[form]]
+name = "conditionals in the other reader"
+deepest = 256
+before = "x: "
+open = "if false then int else "
+inner = "int"
+end = "\n"
+input = "5"
+
+[[form]]
+name = "choices"
+deepest = 128
+before = "x: "
+open = "choice { \"a\" => t { y: "
+inner = "int"
+close = " } }"
+end = "\n"
+header = "a "
+input = "5"
+
+[[form]]
+name = "choices in a fallback"
+deepest = 128
+before = "x: "
+open = "choice { otherwise => t { y: "
+inner = "int"
+close = " } }"
+end = "\n"
+input = "5"
+
+[[form]]
+name = "sections"
+deepest = 128
+before = "x: "
+open = "{ sections until eof { y: after \"A\" "
+inner = "int"
+close = " } }"
+end = "\n"
+header = "A\n"
+input = "5"
+
+[[form]]
+name = "sections of many arms"
+deepest = 85
+before = "x: "
+open = "{ sections until eof { many y: after \"A\" [1] "
+inner = "[1] int"
+close = " } }"
+end = "\n"
+header = "A\n"
+input = "5"
+
+[[form]]
+name = "sections of keyed arms"
+deepest = 255
+before = "sections until eof { x: \"A\" keyed 0..0 of "
+open = "{ y: "
+inner = "int"
+close = " }"
+end = " }\n"
+input = "A 0 5"
+
+[[form]]
+name = "blocks in a line"
+deepest = 255
+before = "line { x: "
+open = "{ y: "
+inner = "int"
+close = " }"
+end = " }\n"
+input = "5"
+
+[[form]]
+name = "blocks in a line reader"
+deepest = 255
+before = "x: line "
+open = "{ y: "
+inner = "int"
+close = " }"
+end = "\n"
+input = "5"
+
+[[form]]
+name = "blocks in keyed rows"
+deepest = 254
+before = "x: keyed 1 by id from 0 line { id: int, y: "
+open = "{ y: "
+inner = "int"
+close = " }"
+end = " }\n"
+input = "0 5"
+
+[[form]]
+name = "blocks in the instances"
+deepest = 255
+before = "instances { x: "
+open = "{ y: "
+inner = "int"
+close = " }"
+end = " }\n"
+input = "5"
+result = "reads all"
+
+[[form]]
+name = "named readers"
+deepest = 127
+before = "type T0 = int\n"
+open = "type T$i = [1] T$p\n"
+inner = "x: T$n"
+end = "\n"
+input = "5"
+
+[[form]]
+name = "named readers of one another"
+deepest = 255
+before = "type T0 = int\n"
+open = "type T$i = T$p\n"
+inner = "x: T$n"
+end = "\n"
+input = "5"
+
+[[form]]
+name = "named readers defined in one another"
+deepest = 256
+open = "type T$i = {\n"
+inner = "v: int\n"
+close = "}\n"
+end = "x: int\n"
+input = "5"
+
+[[form]]
+name = "blocks around repetitions"
+deepest = 128
+before = "x: "
+open = "{ y: [1] "
+inner = "int"
+close = ", z = 1 + 1 }"
+end = "\n"
+input = "5"
+
+[[form]]
+name = "blocks around a check"
+deepest = 253
+before = "x: "
+open = "{ y: "
+inner = "{ v: int\ncheck (v > 0) \"m\" }"
+close = " }"
+end = "\n"
+input = "5"
+
+[[form]]
+name = "choices in blocks and repetitions"
+deepest = 64
+before = "x: "
+open = "{ y: [1] choice { \"a\" => t { y: "
+inner = "int"
+close = " } } }"
+end = "\n"
+header = "a "
+input = "5"
+
+[[form]]
+name = "named readers with a bound"
+deepest = 126
+before = "let m = 9\ntype T0 = 0..(m)\n"
+open = "type T$i = [1] T$p\n"
+inner = "x: T$n"
+end = "\n"
+input = "5"
+
+# Readers that nest in the grammar alone
+
+[[form]]
+name = "lines"
+deepest = 256
+before = "x: "
+open = "line "
+inner = "int"
+end = "\n"
+result = "E-SOURCE-CONTEXT"
+
+[[form]]
+name = "matrices of ranges"
+deepest = 254
+before = "x: matrix[1, 1] "
+open = "("
+inner = "0"
+close = ")"
+end = "..9\n"
+input = "5"
+
+[[form]]
+name = "keyed rows"
+deepest = 128
+before = "x: "
+open = "keyed 1 by k from 0 line { k: int, y: "
+inner = "int"
+close = " }"
+end = "\n"
+result = "E-SOURCE-CONTEXT"
+
+[[form]]
+name = "instances"
+deepest = 256
+open = "instances { "
+inner = "x: int"
+close = " }"
+end = "\n"
+result = "E-SOURCE-CONTEXT"
+
+[[form]]
+name = "sections in a line"
+deepest = 127
+before = "line { "
+open = "sections until eof { y: \"A\" { "
+inner = "x: int"
+close = " } }"
+end = " }\n"
+result = "E-SOURCE-CONTEXT"
+
+[[form]]
+name = "discarded blocks"
+deepest = 256
+open = "_: { "
+inner = "_: int"
+close = " }"
+end = "\n"
+input = "7"

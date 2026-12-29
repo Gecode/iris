@@ -503,8 +503,9 @@ pub enum HostError {
     /// The work limit of [`ReadOptions::max_work`], or the host's memory,
     /// is exhausted.
     ResourceLimit,
-    /// The reader spec nests deeper than this implementation follows, at the
-    /// location that the error names.
+    /// The reader spec nests deeper than this implementation follows, 256
+    /// levels ([`gecode_iris_syntax::MAX_NESTING`]), at the location that the
+    /// error names.
     Nesting(Box<Error>),
     Io(std::io::Error),
     /// A file that a path form, such as `Spec::read_path` or

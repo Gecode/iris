@@ -329,14 +329,17 @@
 
 - Nesting deeper than this implementation follows is a resource stop, never
   a language error or a stack overflow: `Spec::parse` fails with the new
-  `HostError::Nesting`, whose `Error` has the location. The parser stops at 256 nested blocks, 320
-  nested readers and 256 nested expressions, where each operator of a flat
-  chain counts. Preparation stops at 320 readers and expressions nested
-  together, counting named readers' expansions and the record of each
-  choice's branch, and at 2^20 schema nodes copied for the uses of named
-  readers, which double when each named reader uses another twice. In a debug build, the deepest nesting these maxima admit
-  takes at most about 1.45 MiB of stack to prepare, read and export, within
-  a spawned thread's 2 MiB. gecode-iris-syntax reports the stop as
+  `HostError::Nesting`, whose `Error` has the location. No reader and no
+  expression may stand inside more than 256 levels, the public
+  `gecode_iris_syntax::MAX_NESTING`, where readers, branches, arms and
+  operators count alike and named readers count with the readers they name.
+  The C++ library has the same maximum. Preparation also stops at 2^20 schema
+  nodes copied for the uses of named readers, which double when each named
+  reader uses another twice. Preparing, reading and exporting the deepest
+  reader specs fits a stack of 512 KiB in a release build and of 2 MiB in a
+  debug build. `iris`, `iris lsp` and `iris-driver` run on a thread with a
+  stack of 8 MiB, since the main thread has only 1 MiB on Windows.
+  gecode-iris-syntax reports the stop as
   `DiagnosticCode::Nesting`, whose `as_str()` is now `resource-stop` rather
   than `E-SOURCE-CONTEXT`, and gecode-iris-sema as
   `ErrorCode::Syntax(DiagnosticCode::Nesting)`.

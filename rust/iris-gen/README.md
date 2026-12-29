@@ -73,7 +73,7 @@ body of a closure several times for each closure around it, so the sweep takes
 the blocks of a deep program apart, each at its own indentation, and checks
 depth 7 that way and depth 4 both ways. Two forms are known to
 differ from rustfmt at depth 7, a choice and a comprehension with a long binary
-body, and the sweep stops at 36 columns there; the specs at the nesting limits
+body, and the sweep stops at 36 columns there; the specs at the nesting maximum
 are not formatted.
 
 ## Rust views
@@ -204,8 +204,8 @@ whose handles must agree. It compares what they print with the original through
 `compare --version 1.0`, which needs uv, and reads every case through the built
 spec as the case expects, comparing every builder and view handle with untyped
 access. It prints `compared C, skipped S, extra E, differences D`, with the
-counts of case reads and handle entries. Specs at the nesting limits of the
-syntax only have their programs checked and run. `python_views` writes a view
+counts of case reads and handle entries. Specs at the nesting maximum
+only have their programs checked and run. `python_views` writes a view
 of every such spec and of specs that exercise dynamic, absent, escaped and long
 handles, checks them with ruff and ty, checks `data[handle]` of every handle
 with pyright and mypy in strict mode, and reads each case through its view,

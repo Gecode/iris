@@ -56,7 +56,7 @@ The server reuses `gecode-iris-syntax` and `gecode-iris-sema`. It publishes at
 most one checker error, the one `iris check` reports, with its registered
 code, message, source range, and a `codeDescription` link, followed by the
 diagnostics of `# iris:` directives and sample reads. A reader spec nested
-deeper than this implementation follows has, in place of the checker error,
+deeper than the 256 levels of this implementation has, in place of the checker error,
 one diagnostic with the tooling code `nesting-limit`, a resource stop rather
 than a language error. The Specification lets
 an editor report several errors in no portable order; this server keeps the
@@ -304,7 +304,7 @@ supports multiline tokens. Token range and delta requests are not
 advertised.
 
 Bulk positions are indexed once per request. Syntax walks are iterative or
-bounded by block nesting, and semantic names use a range index rather than
+bounded by the nesting maximum, and semantic names use a range index rather than
 repeated searches, so each request's work is linear in the document and
 index size, in addition to cached analysis.
 
@@ -363,7 +363,7 @@ through reused readers, binders, tags and projections (`navigation`); hover,
 completion contexts, snippets and inlay hints (`assist`); incomplete edits
 in both encodings and a bad sample until its correction (`partial_edits`);
 library directives (`libraries`); outline, folding and semantic tokens
-(`structure`, and `deep_structure` at the parser's nesting limits); sample
+(`structure`, and `deep_structure` at the nesting maximum); sample
 selection and limits (`sample`); formatting (`formatting`); and the Neovim
 and Helix configurations (`editor_configs`). Server unit tests stop a
 sample at a small injected work budget and byte limit. The CLI test starts

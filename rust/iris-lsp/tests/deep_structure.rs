@@ -1,9 +1,10 @@
 //! Requests on a valid spec whose expressions and blocks nest as deeply as
 //! the parser accepts, with the server on a thread of a main thread's size.
 //!
-//! Preparation recurses once per level, which the parser bounds at 256; an
-//! unoptimized build needs most of this stack for it. The server's own
-//! walks over the tree must not add a recursion of their own.
+//! Preparation recurses once per level, which `MAX_NESTING` bounds. The
+//! server's own walks over the tree must not add a recursion of their own.
+//! The `nesting` test of iris-driver serves every form in which a reader spec
+//! nests through `iris lsp`.
 
 // Each integration suite uses a different subset of the shared protocol client.
 #[allow(dead_code)]
@@ -11,11 +12,12 @@ mod support;
 
 use std::path::Path;
 
+use gecode_iris_syntax::MAX_NESTING;
 use lsp_types::{Position, Uri};
 use serde_json::{Value, json};
 use support::Client;
 
-/// The main thread's stack on Linux and macOS, where `iris lsp` serves.
+/// The main thread's stack on Linux and macOS, and that of `iris lsp`.
 const STACK: usize = 8 * 1024 * 1024;
 
 /// The URI of a file in the root directory.
@@ -24,16 +26,16 @@ fn absolute_uri(name: &str) -> Uri {
     support::file_uri(&root.join(name))
 }
 
-/// The deepest forms the parser accepts: 255 chained operators, 255
-/// parentheses and 256 nested blocks.
+/// Chained operators, parentheses and blocks nested as deeply as the parser
+/// accepts.
 fn deep_spec() -> String {
     format!(
         "n: int\nlet s = n{}\nlet p = {}n{}\nr: {}int{}\ncheck s > p \"sum\"\n",
-        "+1".repeat(255),
-        "(".repeat(255),
-        ")".repeat(255),
-        "{ a: ".repeat(256),
-        " }".repeat(256),
+        "+1".repeat(MAX_NESTING),
+        "(".repeat(MAX_NESTING),
+        ")".repeat(MAX_NESTING),
+        "{ a: ".repeat(MAX_NESTING),
+        " }".repeat(MAX_NESTING),
     )
 }
 
@@ -70,9 +72,10 @@ fn requests_on_the_deepest_accepted_spec_fit_a_main_thread_stack() {
     assert!(client.diagnostics(&uri, Some(1)).diagnostics.is_empty());
     // The first operand of the chain, the innermost name in parentheses,
     // the innermost block's field and a use of the chain.
+    let levels = u32::try_from(MAX_NESTING).unwrap();
     let chained = Position::new(1, 8);
-    let parenthesized = Position::new(2, 8 + 255);
-    let innermost = Position::new(3, 3 + 5 * 255 + 2);
+    let parenthesized = Position::new(2, 8 + levels);
+    let innermost = Position::new(3, 3 + 5 * (levels - 1) + 2);
     let sum = Position::new(4, 6);
     let whole = json!({"start": {"line": 0, "character": 0}, "end": {"line": 5, "character": 0}});
     let options = json!({"tabSize": 4, "insertSpaces": true});
@@ -118,7 +121,7 @@ fn requests_on_the_deepest_accepted_spec_fit_a_main_thread_stack() {
 }
 
 #[test]
-fn nesting_beyond_the_maxima_is_one_stop_that_every_request_survives() {
+fn nesting_beyond_the_maximum_is_one_stop_that_every_request_survives() {
     let mut client = client();
     let mut named = "type T0 = int\n".to_owned();
     for level in 1..2_000 {
@@ -126,7 +129,11 @@ fn nesting_beyond_the_maxima_is_one_stop_that_every_request_survives() {
     }
     named += "x: T1999\n";
     let sources = [
-        format!("r: {}int{}\n", "{ a: ".repeat(257), " }".repeat(257)),
+        format!(
+            "r: {}int{}\n",
+            "{ a: ".repeat(MAX_NESTING + 1),
+            " }".repeat(MAX_NESTING + 1)
+        ),
         format!("let p = {}1{}\n", "(".repeat(100_000), ")".repeat(100_000)),
         named,
     ];

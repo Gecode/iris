@@ -73,6 +73,10 @@ jobs:
       # This includes the 272 required cases, every draft case, the format
       # library, exact development gaps, the coverage map and the ledger.
       - run: cargo test --workspace --locked --no-fail-fast
+      # A release build handles the deepest reader specs on the 512 KiB stack
+      # of a secondary thread on macOS.
+      - if: runner.os == 'macOS'
+        run: cargo test --release --locked -p iris-driver --test nesting
       - run: cargo test --locked -p gecode-iris-syntax --features editorconfig
       - run: cargo run --locked -p gecode-iris-conformance -- extract-examples ../spec/1.0 ../conformance/cases/1.0/spec-examples --check
       # The format library in formats/ is part of the 1.0 selection.

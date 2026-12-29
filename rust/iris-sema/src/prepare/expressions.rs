@@ -150,8 +150,10 @@ impl Resolver<'_> {
     fn library_constant(&mut self, node: &SyntaxNode) -> Result<Option<Expression>, Error> {
         let constant = self.qualified_constant(node)?;
         if constant.is_some() {
+            let namespace = operand(node, 0);
+            self.operand_level(&namespace)?;
             let member = tokens(node).last().expect("member name").clone();
-            self.refer_constant(&operand(node, 0), &member);
+            self.refer_constant(&namespace, &member);
         }
         Ok(constant)
     }
@@ -250,7 +252,7 @@ impl Resolver<'_> {
         })
     }
     fn unary(&mut self, node: &SyntaxNode) -> Result<Expression, Error> {
-        if let Some(literal) = Self::negated_literal(node) {
+        if let Some(literal) = self.negated_literal(node)? {
             return Ok(literal);
         }
         let operand = self.expression(&operand(node, 0))?;
@@ -258,16 +260,20 @@ impl Resolver<'_> {
     }
     /// A negated integer literal, which may be the most negative int.
     #[inline(never)]
-    fn negated_literal(node: &SyntaxNode) -> Option<Expression> {
+    fn negated_literal(&mut self, node: &SyntaxNode) -> Result<Option<Expression>, Error> {
         if tokens(node)[0].text() != "-" {
-            return None;
+            return Ok(None);
         }
-        let literal = negative_literal(&operand(node, 0))?;
-        Some(Expression {
+        let operand = operand(node, 0);
+        let Some(literal) = negative_literal(&operand) else {
+            return Ok(None);
+        };
+        self.operand_level(&operand)?;
+        Ok(Some(Expression {
             kind: ExpressionKind::Int(integer(&format!("-{literal}"))),
             schema: Schema::Int.into(),
             span: span(node),
-        })
+        }))
     }
     #[inline(never)]
     fn unary_of(&self, node: &SyntaxNode, operand: Expression) -> Result<Expression, Error> {

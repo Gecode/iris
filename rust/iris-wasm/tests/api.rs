@@ -24,7 +24,7 @@ fn preparation_and_formatting_report_the_actual_language() {
 }
 
 #[test]
-fn nesting_beyond_the_maxima_is_a_resource_stop() {
+fn nesting_beyond_the_maximum_is_a_resource_stop() {
     let spec = format!("{}y: int{}", "x: {".repeat(257), "}".repeat(257));
     let request = json!({"language":"1.0","spec":spec,"specOrigin":"reader"}).to_string();
     let checked: Value = serde_json::from_str(&iris_wasm::check(&request)).unwrap();

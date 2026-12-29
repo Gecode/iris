@@ -688,6 +688,40 @@ between schema and value and between operation and envelope. Grammar checking
 performs recognition only. Expected results are reviewed predictions, not
 results obtained by running a 1.0 implementation.
 
+## Nesting
+
+A nesting maximum is a resource stop of an implementation and not part of the
+language, so no case covers one. The readers still share a maximum, so that a
+reader spec that one accepts is not refused by another for its depth:
+
+**No reader and no expression stands inside more than 256 levels.**
+
+Each of these is a level around what it holds:
+
+- a reader: a block, repetition, conditional, choice, `keyed`, `line` reader
+  or matrix, and a range or `subtract` around its operands. The use of a named
+  reader is a level around the reader that it names, which counts its own;
+- a branch of a choice, an arm of `sections`, and the block of a `line`
+  statement, of `keyed` rows and of `instances`;
+- in an expression, a pair of parentheses, an operator, the sign of a negative
+  literal, a comparison, a tag test, a call, a quantifier or sum, a field
+  access and a subscript. In a chain such as `a + b + c` each operator is a
+  level around those before it.
+
+The pattern of a line or branch is no level, so its captures stand inside the
+levels around it.
+
+[`nesting.toml`](nesting.toml) lists the forms in which a reader spec nests,
+each with the deepest nesting that the maximum admits. Its comment describes
+the format, which needs no TOML parser. The depth tests of Rust
+(`rust/iris-driver/tests/nesting.rs`), C++ (`cpp/tests/nesting_test.cpp`),
+Python (`python/tests/test_nesting.py`) and TypeScript
+(`typescript/test/smoke/nesting.js`, in Node.js, a browser and workerd) read
+it: each form reads at its deepest and stops one deeper. A new form of the
+language that nests gets an entry there. The [differential
+run](../rust/iris-conformance/README.md#differential-runs) reports a nesting
+stop of one reader alone as a difference.
+
 ## Accounting for the 0.1 corpus
 
 [ADR 0020 §3](../docs/adr/0020-conformance-cases-and-error-codes-across-versions.md#3-the-10-suite-is-built-from-a-ledger-of-the-01-suite)

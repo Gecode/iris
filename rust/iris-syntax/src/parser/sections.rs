@@ -34,7 +34,10 @@ impl Parser<'_> {
         self.trivia();
         self.start(K::Arm);
         let before = self.position();
-        if self.owning(Self::arm_contents).is_err() {
+        if self
+            .owning(|parser| parser.nested(Self::arm_contents))
+            .is_err()
+        {
             self.start(K::Error);
             let mut depth = 0usize;
             while !self.eof() {

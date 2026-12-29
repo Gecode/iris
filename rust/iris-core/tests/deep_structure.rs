@@ -15,7 +15,7 @@ fn nested_arrays_read_and_borrow_their_leaf() {
 }
 
 /// Run `test` on a thread with the 2 MiB stack of a spawned thread, which
-/// the nesting maxima are chosen to fit in a debug build.
+/// the nesting maximum is chosen to fit in a debug build.
 fn on_default_stack(test: impl FnOnce() + Send + 'static) {
     std::thread::Builder::new()
         .stack_size(2 << 20)
@@ -46,7 +46,7 @@ fn the_deepest_blocks_read_their_input() {
 }
 
 #[test]
-fn nesting_beyond_the_maxima_is_a_resource_stop() {
+fn nesting_beyond_the_maximum_is_a_resource_stop() {
     use gecode_iris_core::{Failure, HostError, Spec};
     on_default_stack(|| {
         let mut named = "type T0 = int\n".to_owned();

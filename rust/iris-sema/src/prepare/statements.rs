@@ -48,6 +48,8 @@ impl NewFields {
             fresh: false,
         }
     }
+    /// The block of these fields and `statements`.
+    #[inline(never)]
     pub fn block(self, statements: Vec<Statement>) -> Block {
         let public = self
             .fields
@@ -125,11 +127,12 @@ impl Resolver<'_> {
                 instances = Some(self.instances(&child, &mut fields.target())?);
                 continue;
             }
-            statements.extend(self.statement(
+            self.statement(
                 &child,
                 &mut fields.target(),
                 LineContext::Unbounded,
-            )?);
+                &mut statements,
+            )?;
         }
         self.scopes.pop();
         Ok((
@@ -168,7 +171,10 @@ impl Resolver<'_> {
         let first_field = target.fields.len();
         self.scopes.in_instance = true;
         let ((statements, key), _) = self.splice(target, true, |resolver, inner| {
-            let statements = resolver.statements(&body, inner, LineContext::Unbounded)?;
+            resolver.enter(&body)?;
+            let statements = resolver.statements(&body, inner, LineContext::Unbounded);
+            resolver.leave();
+            let statements = statements?;
             // The key belongs to the completed record.
             resolver.reach(span(&body).end());
             let key = key.map(|node| resolver.instance_key(&node)).transpose()?;
@@ -247,58 +253,48 @@ impl Resolver<'_> {
         let mut statements = Vec::new();
         for child in node.children() {
             self.reach(span(&child).start());
-            self.statement(&child, target, context)
-                .map(|statement| statements.extend(statement))?;
+            self.statement(&child, target, context, &mut statements)?;
         }
         Ok(statements)
     }
-    // Blocks nest through this function, so it only dispatches the
-    // statements that can contain readers.
+    /// Resolve the statement `node` into `statements`. Blocks nest through
+    /// this function and those of the statements that contain readers, which
+    /// keep the statement itself, a large value, out of their frames.
     fn statement(
         &mut self,
         node: &SyntaxNode,
         target: &mut Fields<'_>,
         context: LineContext,
-    ) -> Result<Option<Statement>, Error> {
+        statements: &mut Vec<Statement>,
+    ) -> Result<(), Error> {
         match node.kind() {
-            K::Declaration | K::Let => self.declaration(node, target, context),
-            K::Sections => self.sections_statement(node, target, context),
-            K::Line => self.line(node, target, context),
-            _ => self.flat_statement(node, target, context),
+            K::Declaration | K::Let => self.declaration(node, target, context, statements),
+            K::Sections => self.sections(node, target, context, statements),
+            K::Line => self.line_statement(node, target, context, statements),
+            K::TypeDefinition => self.type_definition(node, target),
+            _ => self.push_flat_statement(node, target, context, statements),
         }
     }
-    /// A `sections` statement.
-    fn sections_statement(
-        &mut self,
-        node: &SyntaxNode,
-        target: &mut Fields<'_>,
-        context: LineContext,
-    ) -> Result<Option<Statement>, Error> {
-        self.sections(node, target, context).map(Some)
-    }
-    /// A `line` statement.
-    fn line(
-        &mut self,
-        node: &SyntaxNode,
-        target: &mut Fields<'_>,
-        context: LineContext,
-    ) -> Result<Option<Statement>, Error> {
-        self.line_statement(node, target, context).map(Some)
-    }
-    /// A statement that contains no reader.
+    /// Add the statement `node`, which contains no reader.
     #[inline(never)]
+    fn push_flat_statement(
+        &mut self,
+        node: &SyntaxNode,
+        target: &mut Fields<'_>,
+        context: LineContext,
+        statements: &mut Vec<Statement>,
+    ) -> Result<(), Error> {
+        statements.push(self.flat_statement(node, target, context)?);
+        Ok(())
+    }
     fn flat_statement(
         &mut self,
         node: &SyntaxNode,
         target: &mut Fields<'_>,
         context: LineContext,
-    ) -> Result<Option<Statement>, Error> {
+    ) -> Result<Statement, Error> {
         let statement = match node.kind() {
             K::Check => self.check(node, target)?,
-            K::TypeDefinition => {
-                self.type_definition(node, target)?;
-                return Ok(None);
-            }
             K::Expect => {
                 let string = string_token(node);
                 Statement::Expect {
@@ -333,7 +329,7 @@ impl Resolver<'_> {
                 ));
             }
         };
-        Ok(Some(statement))
+        Ok(statement)
     }
     /// `param NAME: SCALAR [= DEFAULT]`, bound in the top-level scope
     /// without a field. The default sees earlier parameters and library
@@ -366,7 +362,7 @@ impl Resolver<'_> {
         Ok(Statement::Param(Box::new(Parameter {
             name: name.text().into(),
             name_span: name.text_range(),
-            reader,
+            reader: *reader,
             default,
         })))
     }
@@ -481,20 +477,22 @@ impl Resolver<'_> {
         field
     }
     /// Resolves a field declaration or a `let` binding.
+    #[inline(never)]
     fn declaration(
         &mut self,
         node: &SyntaxNode,
         target: &mut Fields<'_>,
         context: LineContext,
-    ) -> Result<Option<Statement>, Error> {
-        self.declared(node, target).and_then(|declared| {
-            if declared.reads {
-                self.read_declaration(&declared.name, &declared.value, target, context)
-            } else {
-                self.computed_declaration(declared.local, &declared.name, &declared.value, target)
-                    .map(Some)
-            }
-        })
+        statements: &mut Vec<Statement>,
+    ) -> Result<(), Error> {
+        let declared = self.declared(node, target)?;
+        if declared.reads {
+            // `NAME: READER`, or `_: READER`, which discards the result.
+            self.reader(&declared.value, context)
+                .map(|reader| self.read_statement(&declared.name, reader, target, statements))
+        } else {
+            self.computed_declaration(&declared, target, statements)
+        }
     }
     /// The name and value of a declaration, which must be declarable.
     #[inline(never)]
@@ -521,25 +519,15 @@ impl Resolver<'_> {
             reads,
         })
     }
-    /// `NAME: READER`, or `_: READER`, which discards the result.
-    fn read_declaration(
-        &mut self,
-        name: &SyntaxToken,
-        value: &SyntaxNode,
-        target: &mut Fields<'_>,
-        context: LineContext,
-    ) -> Result<Option<Statement>, Error> {
-        self.reader(value, context)
-            .map(|reader| Some(self.read_statement(name, reader, target)))
-    }
-    /// The statement that reads with `reader` into the field `name`.
+    /// Add the statement that reads with `reader` into the field `name`.
     #[inline(never)]
     fn read_statement(
         &mut self,
         name: &SyntaxToken,
-        reader: Reader,
+        reader: Box<Reader>,
         target: &mut Fields<'_>,
-    ) -> Statement {
+        statements: &mut Vec<Statement>,
+    ) {
         let sources = self.reader_sources(&reader);
         let target = (name.text() != "_").then(|| Target {
             name: name.text().into(),
@@ -552,22 +540,25 @@ impl Resolver<'_> {
                 target,
             ),
         });
-        Statement::Read { reader, target }
+        statements.push(Statement::Read {
+            reader: *reader,
+            target,
+        });
     }
     /// `NAME = EXPRESSION`, or `let NAME = EXPRESSION` when `local`.
     #[inline(never)]
     fn computed_declaration(
         &mut self,
-        local: bool,
-        name: &SyntaxToken,
-        value: &SyntaxNode,
+        declared: &Declared,
         target: &mut Fields<'_>,
-    ) -> Result<Statement, Error> {
-        let expression = self.expression(value)?;
+        statements: &mut Vec<Statement>,
+    ) -> Result<(), Error> {
+        let Declared { local, name, .. } = declared;
+        let expression = self.expression(&declared.value)?;
         let alias = self.alias(&expression);
         let certain = self.certain(&expression);
         let sources = self.expression_sources(&expression);
-        let field = if local {
+        let field = if *local {
             let slot = self
                 .scopes
                 .bind_value(name.text(), expression.schema.clone());
@@ -601,11 +592,12 @@ impl Resolver<'_> {
                 ..Known::default()
             },
         );
-        Ok(Statement::Compute {
+        statements.push(Statement::Compute {
             name: name.text().into(),
             expression,
             field,
-        })
+        });
+        Ok(())
     }
     fn check(&mut self, node: &SyntaxNode, target: &mut Fields<'_>) -> Result<Statement, Error> {
         self.trust = Trust::Accepted;
@@ -651,7 +643,20 @@ impl Resolver<'_> {
     }
     /// Define a named reader, checked where it is defined without knowing
     /// whether its uses are inside a bounded line.
+    #[inline(never)]
     fn type_definition(&mut self, node: &SyntaxNode, target: &Fields<'_>) -> Result<(), Error> {
+        let (name, index) = self.defined_reader(node, target)?;
+        self.expand(index, LineContext::Unknown, name.text_range())
+            .map(|reader| self.name_reader(&name, index, &reader))
+    }
+    /// Bind the name of the type definition `node`, and return it with the
+    /// index of the named reader.
+    #[inline(never)]
+    fn defined_reader(
+        &mut self,
+        node: &SyntaxNode,
+        target: &Fields<'_>,
+    ) -> Result<(SyntaxToken, usize), Error> {
         let name = tokens(node)[1].clone();
         self.declarable(&name, target)?;
         let body = node.children().next().expect("defined reader");
@@ -660,85 +665,85 @@ impl Resolver<'_> {
             unreachable!("defined reader is visible")
         };
         let index = *index;
-        let reader = self.expand(index, LineContext::Unknown, name.text_range())?;
-        self.name_reader(&name, index, &reader);
-        Ok(())
+        Ok((name, index))
     }
+    /// `line { ... }`, `line PATTERN` or `line of "CHARACTER"`.
+    #[inline(never)]
     fn line_statement(
         &mut self,
         node: &SyntaxNode,
         target: &mut Fields<'_>,
         context: LineContext,
-    ) -> Result<Statement, Error> {
+        statements: &mut Vec<Statement>,
+    ) -> Result<(), Error> {
         let keyword = keyword(node, "line").expect("line keyword");
         self.line_boundary(keyword, context)?;
-        let child = node.children().next();
-        match child.as_ref().map(SyntaxNode::kind) {
-            Some(K::Pattern) => {
-                let pattern_node = child.expect("pattern");
-                let (pattern, exports) = self.splice(target, false, |resolver, inner| {
-                    resolver.pattern(&pattern_node, inner)
-                })?;
-                Ok(Statement::Inline {
-                    reader: Reader {
-                        schema: Schema::Record(Vec::new()),
-                        span: span(&pattern_node),
-                        kind: ReaderKind::Pattern { keyword, pattern },
-                    },
-                    exports,
-                })
-            }
-            Some(K::Block) => {
-                let block_node = child.expect("block");
-                let (statements, exports) = self.splice(target, false, |resolver, inner| {
-                    resolver.statements(&block_node, inner, LineContext::Bounded)
-                })?;
-                let block = Reader {
-                    schema: Schema::Record(Vec::new()),
-                    span: span(&block_node),
-                    kind: ReaderKind::Record(Block {
-                        statements,
-                        fields: Vec::new(),
-                        public: Vec::new(),
-                    }),
-                };
-                Ok(Statement::Inline {
-                    reader: Reader {
-                        schema: block.schema.clone(),
-                        span: span(node),
-                        kind: ReaderKind::Line {
-                            keyword,
-                            element: Box::new(block),
-                        },
-                    },
-                    exports,
-                })
-            }
-            _ => {
-                let string = string_token(node);
-                let text = DecodedString::new(string.text()).text;
-                let mut symbols = text.chars();
-                let (Some(symbol), None) = (symbols.next(), symbols.next()) else {
-                    return Err(self.error(
-                        ErrorCode::Syntax(gecode_iris_syntax::DiagnosticCode::Pattern),
-                        string.text_range(),
-                        "'line of' needs exactly one character",
-                    ));
-                };
-                if matches!(symbol, ' ' | '\t') {
-                    return Err(self.error(
-                        ErrorCode::Syntax(gecode_iris_syntax::DiagnosticCode::Pattern),
-                        string.text_range(),
-                        "'line of' needs a character other than space or tab",
-                    ));
-                }
-                Ok(Statement::LineOf {
-                    keyword,
-                    symbol,
-                    span: string.text_range(),
-                })
-            }
+        let Some(contents) = node.children().next() else {
+            return self.line_of(node, keyword, statements);
+        };
+        if contents.kind() == K::Pattern {
+            return self.line_pattern(&contents, keyword, target, statements);
         }
+        self.enter(&contents)?;
+        let spliced = self.splice(target, false, |resolver, inner| {
+            resolver.statements(&contents, inner, LineContext::Bounded)
+        });
+        self.leave();
+        let (inner, exports) = spliced?;
+        push_line_block(node, keyword, &contents, inner, exports, statements);
+        Ok(())
+    }
+    #[inline(never)]
+    fn line_pattern(
+        &mut self,
+        node: &SyntaxNode,
+        keyword: TextRange,
+        target: &mut Fields<'_>,
+        statements: &mut Vec<Statement>,
+    ) -> Result<(), Error> {
+        let (pattern, exports) = self.splice(target, false, |resolver, inner| {
+            resolver.pattern(node, inner)
+        })?;
+        statements.push(Statement::Inline {
+            reader: Reader {
+                schema: Schema::Record(Vec::new()),
+                span: span(node),
+                kind: ReaderKind::Pattern { keyword, pattern },
+            },
+            exports,
+        });
+        Ok(())
+    }
+    #[inline(never)]
+    fn line_of(
+        &self,
+        node: &SyntaxNode,
+        keyword: TextRange,
+        statements: &mut Vec<Statement>,
+    ) -> Result<(), Error> {
+        let string = string_token(node);
+        let text = DecodedString::new(string.text()).text;
+        let mut symbols = text.chars();
+        let (Some(symbol), None) = (symbols.next(), symbols.next()) else {
+            return Err(self.error(
+                ErrorCode::Syntax(gecode_iris_syntax::DiagnosticCode::Pattern),
+                string.text_range(),
+                "'line of' needs exactly one character",
+            ));
+        };
+        if matches!(symbol, ' ' | '\t') {
+            return Err(self.error(
+                ErrorCode::Syntax(gecode_iris_syntax::DiagnosticCode::Pattern),
+                string.text_range(),
+                "'line of' needs a character other than space or tab",
+            ));
+        }
+        statements.push(Statement::LineOf {
+            keyword,
+            symbol,
+            span: string.text_range(),
+        });
+        Ok(())
     }
     /// Resolve an inline block or pattern in its own scope, writing the
     /// enclosing record's fields. Returns the slots of the spliced fields,
@@ -762,6 +767,13 @@ impl Resolver<'_> {
                 fresh,
             },
         )?;
+        Ok((resolved, self.export(target, first)))
+    }
+    /// Bind the fields of `target` from `first` on, which the innermost scope
+    /// reads, in the enclosing scope, and return their slots in the scope,
+    /// which ends.
+    #[inline(never)]
+    fn export(&mut self, target: &Fields<'_>, first: usize) -> Vec<usize> {
         let exports: Vec<usize> = target.fields[first..]
             .iter()
             .map(|field| match self.scopes.lookup(&field.name) {
@@ -785,8 +797,40 @@ impl Resolver<'_> {
             // The enclosing scope binds the same definition.
             self.bind_name(slot, id);
         }
-        Ok((resolved, exports))
+        exports
     }
+}
+/// Add the statement `node`, which reads the statements `inner` of `block`
+/// from one line into the enclosing record.
+#[inline(never)]
+fn push_line_block(
+    node: &SyntaxNode,
+    keyword: TextRange,
+    block: &SyntaxNode,
+    inner: Vec<Statement>,
+    exports: Vec<usize>,
+    statements: &mut Vec<Statement>,
+) {
+    let block = Reader {
+        schema: Schema::Record(Vec::new()),
+        span: span(block),
+        kind: ReaderKind::Record(Block {
+            statements: inner,
+            fields: Vec::new(),
+            public: Vec::new(),
+        }),
+    };
+    statements.push(Statement::Inline {
+        reader: Reader {
+            schema: block.schema.clone(),
+            span: span(node),
+            kind: ReaderKind::Line {
+                keyword,
+                element: Box::new(block),
+            },
+        },
+        exports,
+    });
 }
 /// The string token directly inside `node`.
 fn string_token(node: &SyntaxNode) -> SyntaxToken {

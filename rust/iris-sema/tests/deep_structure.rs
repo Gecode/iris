@@ -1,7 +1,9 @@
 //! Preparation does not depend on observed rows, even in nested readers, and
-//! nesting beyond this implementation's maximum stops it cleanly.
+//! nesting beyond `MAX_NESTING` that only the expansion of named readers
+//! reaches stops it cleanly. The `nesting` test of iris-driver checks every
+//! form in which a reader spec nests.
 use gecode_iris_sema::ErrorCode;
-use gecode_iris_syntax::{DiagnosticCode, LanguageVersion};
+use gecode_iris_syntax::{DiagnosticCode, LanguageVersion, MAX_NESTING};
 
 #[test]
 fn nested_empty_arrays_retain_the_declared_integer_schema() {
@@ -81,64 +83,44 @@ fn named_records(depth: usize) -> String {
     source + &format!("x: T{}\n", depth - 1)
 }
 
-/// `depth` nested quantifiers.
-fn quantifiers(depth: usize) -> String {
-    let mut source = "xs: [1] int\nx = ".to_owned();
-    for level in 0..depth {
-        source += &format!("all(v{level} in xs: ");
-    }
-    source + "true" + &")".repeat(depth) + "\n"
-}
-
 /// `depth` nested choices.
 fn choices(depth: usize) -> String {
     format!(
-        "x: {}int{}\n",
+        "{}int{}",
         r#"choice { "a" => t { y: "#.repeat(depth),
         " } }".repeat(depth)
     )
 }
 
-/// `blocks` nested blocks holding an expression of `parentheses` levels.
-fn blocks_around(blocks: usize, parentheses: usize) -> String {
-    format!(
-        "{}y = {}1{}{}\n",
-        "x: {".repeat(blocks),
-        "(".repeat(parentheses),
-        ")".repeat(parentheses),
-        "}".repeat(blocks)
-    )
-}
-
 #[test]
 fn named_readers_nest_until_the_maximum() {
-    // Each level is a named reader and the reader it names, and no
-    // definition is nested deeply on its own, so only preparation stops
-    // the expansion.
-    assert!(prepared(named_arrays(160)));
-    assert!(!prepared(named_arrays(161)));
-    assert!(prepared(named_records(160)));
-    assert!(!prepared(named_records(161)));
+    // Each named reader but the innermost is a level, and so is the reader
+    // that it names. No definition is nested deeply on its own, so only
+    // preparation stops the expansion.
+    let deepest = MAX_NESTING / 2;
+    assert!(prepared(named_arrays(deepest)));
+    assert!(!prepared(named_arrays(deepest + 1)));
+    assert!(prepared(named_records(deepest)));
+    assert!(!prepared(named_records(deepest + 1)));
     assert!(!prepared(named_arrays(5_000)));
 }
 
 #[test]
-fn a_choice_counts_the_record_of_its_branch() {
-    // A choice holds a variant whose arm is a record: two levels of data.
-    assert!(prepared(choices(159)));
-    assert!(!prepared(choices(160)));
-}
-
-#[test]
-fn comprehensions_nest_as_deep_as_the_parser_allows() {
-    assert!(prepared(quantifiers(255)));
-}
-
-#[test]
-fn readers_and_expressions_count_together() {
-    // Each kind is within its own parse maximum, but not together.
-    assert!(prepared(blocks_around(256, 40)));
-    assert!(!prepared(blocks_around(256, 200)));
+fn a_reader_counts_the_levels_around_its_use() {
+    // Definitions and uses count the same levels as the parser does: a
+    // choice and its branch are two, and the use of the name one.
+    let used_in = |blocks: usize, inside: usize| {
+        format!(
+            "type T = {}\n{}y: T{}\n",
+            choices(inside),
+            "x: { ".repeat(blocks),
+            " }".repeat(blocks)
+        )
+    };
+    let blocks = MAX_NESTING - 1 - 2 * 40;
+    assert!(prepared(used_in(blocks, 40)));
+    assert!(!prepared(used_in(blocks + 1, 40)));
+    assert!(!prepared(used_in(blocks, 41)));
 }
 
 /// Each named record uses the one before twice, so the schema doubles at

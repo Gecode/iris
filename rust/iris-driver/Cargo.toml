@@ -32,7 +32,13 @@ serde_json = "1.0"
 [dev-dependencies]
 gecode-iris-conformance = { path = "../iris-conformance" }
 gecode-iris-syntax = { path = "../iris-syntax" }
+lsp-server = "0.10.0"
 tempfile = "3"
+toml = "1.1"
+
+[[test]]
+name = "nesting"
+path = "tests/nesting.rs"
 
 [[test]]
 name = "cli"

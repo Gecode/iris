@@ -76,8 +76,10 @@ and unfinished cases.
   the package's test build enables it, so the published module has no such
   export.
 - [`build.rs`](build.rs) links the wasm32 module with an 8 MiB stack in
-  place of the default 1 MiB, so that specs nested as deeply as the reader
-  allows, 256 blocks, fit.
+  place of the default 1 MiB, which leaves room above what the deepest
+  reader specs, of 256 levels, need. The JavaScript engine's own stack holds
+  the calls: those reader specs take at most about 500 KB of it, of the
+  984 KB that V8 gives by default.
 
 [`src/transfer.rs`](src/transfer.rs) documents the transfer layout: the
 schema in pre-order, then one column per schema node in pre-order, as

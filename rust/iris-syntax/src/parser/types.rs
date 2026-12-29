@@ -2,15 +2,11 @@ use super::{C, Check, K, PResult, Parser, expressions::ExpressionForm};
 
 impl Parser<'_> {
     pub(super) fn read_type(&mut self) -> PResult {
-        if self.reader_depth == super::MAX_READER_DEPTH {
-            return self.stop("readers are nested too deeply");
-        }
+        self.bound_nesting(1)?;
         self.trivia();
         let target = self.raw_position();
         self.start(K::Type);
-        self.reader_depth += 1;
-        let result = self.type_contents();
-        self.reader_depth -= 1;
+        let result = self.nested(Self::type_contents);
         self.finish();
         if result.is_ok() {
             self.checkpoint(Check::TypeUse, target);
@@ -116,7 +112,7 @@ impl Parser<'_> {
         let lower = if self.at("..") || self.at("..<") {
             None
         } else {
-            Some(self.sum()?)
+            Some(self.sum()?.form)
         };
         if !self.at("..") && !self.at("..<") {
             return match lower {
@@ -168,7 +164,7 @@ impl Parser<'_> {
         let lower = if self.at("..") || self.at("..<") {
             None
         } else {
-            Some(self.expression()?)
+            Some(self.expression()?.form)
         };
         // A bound is a sum, so no range follows a condition.
         if lower != Some(ExpressionForm::Condition) && (self.at("..") || self.at("..<")) {
@@ -225,7 +221,7 @@ impl Parser<'_> {
         self.require("from")?;
         self.require_kind(K::Integer)?;
         self.require("line")?;
-        self.block()
+        self.nested_block()
     }
     /// `decimal places INT`, optionally followed by a comparison or an `in`
     /// range that bounds the stored integer.
@@ -292,7 +288,7 @@ impl Parser<'_> {
             }
             self.trivia();
             self.start(K::Branch);
-            let result = self.branch();
+            let result = self.nested(Self::branch);
             self.finish();
             result?;
             if !self.separated() {

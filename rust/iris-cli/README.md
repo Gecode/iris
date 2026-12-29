@@ -93,7 +93,8 @@ text.
 A failure outside the language has no code and prints as one line of text in
 both formats, naming the file: a file that cannot be read, a file longer than
 `--max-file-bytes`, an operation stopped at `--max-work`, a reader spec nested
-deeper than this implementation follows, and a failed write.
+deeper than the 256 levels that this implementation follows, and a failed
+write.
 A stop at a limit names the option that raises it, as in `in.txt: stopped at
 the work limit of 10000000 units (raise it with --max-work)`, and never prints
 an error document.
@@ -160,7 +161,9 @@ input cannot stand for. `iris completions` and `iris man-pages` read nothing.
 The command runs in the library: `gecode_iris_cli::run(args)` takes the process
 arguments, program name first, and returns the exit status as a `u8`. It
 writes to the process's standard output and error, flushes standard output
-before it returns, and never exits the process. Help and usage messages name
+before it returns, and never exits the process. The command runs on a thread
+of its own with a stack of 8 MiB, so that the deepest reader specs fit
+whatever the caller's stack: the main thread has 1 MiB on Windows. Help and usage messages name
 the program from the first argument, as clap does. The `iris` binary only
 passes `std::env::args_os()` to it, and the Python package's `iris` console
 script calls it through the extension module (see the [Python
@@ -403,7 +406,7 @@ accepts and `skipped` is the files that it rejects, so the two add up to the
 whole corpus; nothing else is skipped. `extra` is the specs beyond the corpus,
 which go through the same steps: the layout forms at several widths, the
 operands of `clippy::eq_op`, names that a program uses itself, and the limit
-specs at the nesting limits of the syntax, which only build and print. Its
+specs at the nesting maximum, which only build and print. Its
 second line counts the `iris!` outcomes, record views and handle entries
 compared.
 
@@ -738,7 +741,7 @@ commitment and ranges, line search, skips and token expectations, arm order,
 termination and stores, and nested execution. CLI diagnostics also check
 capture spans, repeated-arm precedence, missing-arm locations and interleaved
 section and repeat contexts. Both CLI entry points exercise sections at the
-parser's nesting boundary and serialize deeply dimensional arrays in arm
+nesting maximum and serialize deeply dimensional arrays in arm
 bodies. Every generated reader spec is validated before either driver runs. The
 test preserves a temporary reproducer and prints commands on the first
 mismatch. Build the pinned adapter from the repository root, then run from

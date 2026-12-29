@@ -746,8 +746,8 @@ impl<'a> Execution<'a> {
         }
     }
     /// Run statements writing the fields of the record `column`.
-    // Records nest through this function and `read_field`, so the
-    // statements that cannot nest are run by `statement`.
+    // Records nest through this function, `read_field` and `discard`, so the
+    // other statements are run by `statement`.
     fn statements(&mut self, statements: &'a [Statement], column: usize) -> Result<(), Failure> {
         for statement in statements {
             self.charge()?;
@@ -756,6 +756,10 @@ impl<'a> Execution<'a> {
                     reader,
                     target: Some(target),
                 } => self.read_field(reader, target, column),
+                Statement::Read {
+                    reader,
+                    target: None,
+                } => self.discard(reader),
                 _ => self.statement(statement, column),
             };
             done?;
@@ -775,17 +779,11 @@ impl<'a> Execution<'a> {
         self.bindings.push(Evaluated::Stored(selected));
         Ok(())
     }
-    /// Run a statement other than a read into a field.
+    /// Run a statement other than a read.
     #[inline(never)]
     fn statement(&mut self, statement: &'a Statement, column: usize) -> Result<(), Failure> {
         match statement {
-            Statement::Read {
-                target: Some(_), ..
-            } => unreachable!("a read into a field is run by `statements`"),
-            Statement::Read {
-                reader,
-                target: None,
-            } => self.discard(reader)?,
+            Statement::Read { .. } => unreachable!("a read is run by `statements`"),
             Statement::Compute {
                 name,
                 expression,

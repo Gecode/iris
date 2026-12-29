@@ -26,6 +26,7 @@ pub use format::{FormatEdit, FormatError, FormatOptions, RangeFormat, format, fo
 #[doc(hidden)]
 pub use lexer::is_reserved_name;
 pub use library::{DeclaredConstant, LibraryDeclaration, LiteralValue, parse_library};
+pub use parser::MAX_NESTING;
 pub use rowan::{TextRange, TextSize, WalkEvent};
 pub use suggestion::{SUGGESTION_CANDIDATES, closest_name};
 pub use syntax::{IrisLanguage, SyntaxKind};

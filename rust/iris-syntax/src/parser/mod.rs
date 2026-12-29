@@ -18,22 +18,31 @@ use tree::TreeBuilder;
 
 type PResult<T = ()> = Result<T, ()>;
 
-/// The nesting maxima of this implementation. Exceeding one stops the parse
-/// with a [`C::Nesting`] diagnostic, a resource stop rather than a language
-/// error (Specification, errors.md, "Resource and I/O stops"). They bound
-/// the depth of the tree rather than of the parser's own calls, since every
-/// later pass over the tree recurses: a flat operator chain counts each
-/// operator, and the reader of a block field counts as a reader inside the
-/// reader of its block. Each kind reaches its maximum alone within the 2 MiB
-/// stack of a spawned thread in a debug build, which parsing, formatting and
-/// generating views measured with half the stack or more to spare.
-/// Preparation counts readers and expressions together against its own
-/// maximum, since named readers nest further than any definition and the
-/// kinds nest in one another.
-pub(crate) const MAX_BLOCK_DEPTH: usize = 256;
-/// The deepest nesting of readers, which at least 256 blocks need.
-pub(crate) const MAX_READER_DEPTH: usize = 320;
-pub(crate) const MAX_EXPRESSION_DEPTH: usize = 256;
+/// The nesting maximum of this implementation: no reader and no expression
+/// may stand inside more than this many levels. Deeper nesting is a resource
+/// stop rather than a language error (Specification, errors.md, "Resource
+/// and I/O stops"), which parsing reports as a [`C::Nesting`] diagnostic.
+///
+/// Each of these is a level around what it holds:
+///
+/// - a reader: a block, repetition, conditional, choice, `keyed`, `line`
+///   reader or matrix, or a range or `subtract` around its operands. A named
+///   reader is a level around the reader that it names, wherever it is used.
+/// - a branch of a choice, an arm of `sections`, and the block of a `line`
+///   statement, of `keyed` rows and of `instances`;
+/// - in an expression, a pair of parentheses, an operator (each of a chain is
+///   a level around those before it), the sign of a negative literal, a
+///   comparison, a tag test, a call, a quantifier or sum, a field access and
+///   a subscript.
+///
+/// The pattern of a line or branch is none, so its captures stand inside the
+/// levels around it.
+///
+/// The parser, preparation, reading and the passes over the tree recurse once
+/// or a few times for a level. The maximum fits the 2 MiB stack of a spawned
+/// thread in a debug build, and is that of the C++ library: the forms of
+/// `conformance/nesting.toml` are tested at it in both.
+pub const MAX_NESTING: usize = 256;
 
 struct Stream {
     text: String,
@@ -115,10 +124,9 @@ struct Parser<'a> {
     checks: Vec<ParseCheck>,
     /// Where the statement or section arm being parsed starts.
     owner: TextSize,
-    block_depth: usize,
-    reader_depth: usize,
-    expression_depth: usize,
-    /// Whether a nesting maximum stopped the parse: every later token reads
+    /// The levels around the current token, which [`MAX_NESTING`] bounds.
+    depth: usize,
+    /// Whether the nesting maximum stopped the parse: every later token reads
     /// as the end of the spec, and only the stop is reported.
     stopped: bool,
     // Declaration order supports scope rollback; counts retain shadowed names.
@@ -155,9 +163,7 @@ pub(crate) fn parse(
         diagnostics: lexed.diagnostics,
         checks: Vec::new(),
         owner: TextSize::new(0),
-        block_depth: 0,
-        reader_depth: 0,
-        expression_depth: 0,
+        depth: 0,
         stopped: false,
         type_names: Vec::new(),
         type_name_counts: HashMap::new(),
@@ -405,11 +411,26 @@ impl Parser<'_> {
             _ => format!("'{}'", shown_text(self.text())),
         }
     }
-    /// Stop the parse at the current token: a nesting maximum is exceeded.
-    fn stop<T>(&mut self, message: &str) -> PResult<T> {
-        self.diagnostic(C::Nesting, format!("{message} for this implementation"));
+    /// Stop the parse at the current token unless a reader or an expression
+    /// of `height` levels, a leaf being one, can stand here.
+    fn bound_nesting(&mut self, height: usize) -> PResult {
+        if self.depth + height <= MAX_NESTING + 1 {
+            return Ok(());
+        }
+        self.diagnostic(
+            C::Nesting,
+            "readers and expressions are nested too deeply for this implementation",
+        );
         self.stopped = true;
         Err(())
+    }
+    /// Parse `contents` inside one more level.
+    fn nested<T>(&mut self, contents: impl FnOnce(&mut Self) -> PResult<T>) -> PResult<T> {
+        self.bound_nesting(1)?;
+        self.depth += 1;
+        let result = contents(self);
+        self.depth -= 1;
+        result
     }
     /// The tokens that remain in the current stream, in an error node if any
     /// is significant: those a stop or a failure left unparsed.
@@ -584,7 +605,7 @@ impl Parser<'_> {
             K::Skip => self.require_words(&["blank", "lines"]),
             K::Instances => {
                 self.instances_header()?;
-                self.block()
+                self.nested_block()
             }
             K::Sections => self.sections(),
             _ => unreachable!("statement kind is dispatched above"),
@@ -607,7 +628,7 @@ impl Parser<'_> {
         if self.eat("of") {
             self.string("the repeated character")
         } else if self.at("{") {
-            self.block()
+            self.nested_block()
         } else {
             self.pattern()
         }
@@ -674,14 +695,19 @@ impl Parser<'_> {
         self.bump();
         Ok(())
     }
+    /// A block that is not itself a reader of a field, such as that of a
+    /// `line` statement, and so counts as a level of its own.
+    fn nested_block(&mut self) -> PResult {
+        if self.at("{") {
+            self.nested(Self::block)
+        } else {
+            self.require("{")
+        }
+    }
     fn block(&mut self) -> PResult {
         self.start(K::Block);
         let result = (|| {
             self.require_open("{")?;
-            if self.block_depth == MAX_BLOCK_DEPTH {
-                return self.stop("blocks are nested too deeply");
-            }
-            self.block_depth += 1;
             let scope = self.type_names.len();
             while !self.eof() && !self.at("}") {
                 self.statement(false);
@@ -703,7 +729,6 @@ impl Parser<'_> {
                     self.type_name_counts.remove(&name);
                 }
             }
-            self.block_depth -= 1;
             result
         })();
         self.finish();
