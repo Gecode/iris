@@ -41,6 +41,11 @@
   define the field, and checks the value type and depth in those arms alone.
   To migrate, pass `&[]` for a handle that must fit every arm.
 
+- gecode-iris-syntax no longer has the names of Iris 0.1 forms that its parser
+  never gives: `SyntaxKind::{List, Find, Index, Repeat, Each, Offset,
+  Terminators}`, `ParseCheckKind::{ReadForm, Offset}` and
+  `DiagnosticCode::Placement`. To migrate, delete the match arms for them.
+
 - Plumbing of the builder and the CLI is hidden from the documentation and
   outside the API contract: `Spec::with_call_sites`, `Spec::call_sites`,
   `CallSites`, the `summary` module and `Error::from_spec`. `Debug` on

@@ -197,7 +197,7 @@ impl Parser<'_> {
             self.bump();
             return Ok(());
         }
-        self.expression_option("layout", K::Layout)
+        self.layout_option()
     }
     /// `if EXPR then READER else READER`.
     fn conditional(&mut self) -> PResult {

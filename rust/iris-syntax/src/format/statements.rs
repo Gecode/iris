@@ -9,16 +9,11 @@ pub(super) fn is_statement(kind: K) -> bool {
         K::Format
             | K::Setting
             | K::Declaration
-            | K::List
             | K::TypeDefinition
             | K::Expect
             | K::Param
             | K::Line
-            | K::Find
             | K::Skip
-            | K::Index
-            | K::Repeat
-            | K::Each
             | K::Instances
             | K::Sections
             | K::If
@@ -425,9 +420,7 @@ impl Layout<'_> {
                 | K::Vocabulary
                 | K::Alphabet
                 | K::Adjustment
-                | K::Layout
-                | K::Offset
-                | K::Terminators => self.wrap_header_expressions(&child, header.clone(), indent),
+                | K::Layout => self.wrap_header_expressions(&child, header.clone(), indent),
                 K::Dimension => self.format_expression(&child, indent),
                 _ => {}
             }

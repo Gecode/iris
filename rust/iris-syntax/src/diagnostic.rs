@@ -15,7 +15,7 @@ use rowan::{TextRange, TextSize};
 ///     match code {
 ///         DiagnosticCode::Utf8 | DiagnosticCode::String | DiagnosticCode::Number
 ///         | DiagnosticCode::Character | DiagnosticCode::Pattern | DiagnosticCode::Syntax
-///         | DiagnosticCode::Placement | DiagnosticCode::Name | DiagnosticCode::Nesting
+///         | DiagnosticCode::Name | DiagnosticCode::Nesting
 ///         | DiagnosticCode::Function | DiagnosticCode::Constant
 ///         | DiagnosticCode::LibrarySyntax | DiagnosticCode::LibraryConstant => 0,
 ///     }
@@ -30,7 +30,6 @@ pub enum DiagnosticCode {
     Character,
     Pattern,
     Syntax,
-    Placement,
     Name,
     /// No language error: the spec nests deeper than this implementation
     /// follows, a resource stop. It has no registered code, and
@@ -55,7 +54,6 @@ impl DiagnosticCode {
             Self::Character => "E-SOURCE-CHARACTER",
             Self::Pattern => "E-SOURCE-PATTERN",
             Self::Syntax => "E-SOURCE-SYNTAX",
-            Self::Placement => "E-SOURCE-CONTEXT",
             Self::Name => "E-SOURCE-NAME",
             Self::Nesting => "resource-stop",
             Self::Function => "E-SOURCE-NAME",

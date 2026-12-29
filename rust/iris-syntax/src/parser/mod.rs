@@ -584,35 +584,8 @@ impl Parser<'_> {
                 self.type_names.push(name);
                 Ok(())
             }
-            K::List => {
-                self.name()?;
-                self.require(":")?;
-                let target = self.raw_position();
-                self.read_type()?;
-                self.checkpoint(Check::ReadForm, target);
-                self.require("until")?;
-                if !self.eat("eol") {
-                    self.expression()?;
-                }
-                self.expression_option("offset", K::Offset)
-            }
             K::Line => self.line_statement(),
-            K::Find => self.pattern(),
             K::Skip => self.require_words(&["blank", "lines"]),
-            K::Index => self.expression().map(|_| ()),
-            K::Repeat => {
-                if self.eat("until") {
-                    if !self.eat("eof") {
-                        self.terminators()?;
-                    }
-                } else {
-                    self.expression()?;
-                }
-                if self.eat("as") {
-                    self.described_name("a name for the records")?;
-                }
-                self.block()
-            }
             K::Instances => {
                 self.instances_header()?;
                 self.block()
@@ -671,25 +644,13 @@ impl Parser<'_> {
         }
         separated || self.eof() || self.at("}")
     }
-    fn expression_option(&mut self, keyword: &str, kind: K) -> PResult {
-        if self.at(keyword) {
+    fn layout_option(&mut self) -> PResult {
+        if self.at("layout") {
             let target = self.raw_position();
-            self.start(kind);
+            self.start(K::Layout);
             self.bump();
-            self.checkpoint(
-                if kind == K::Layout {
-                    Check::Layout
-                } else {
-                    Check::Offset
-                },
-                target,
-            );
-            // The grammar takes a path after `layout`, never an expression.
-            let result = if kind == K::Layout {
-                self.path()
-            } else {
-                self.expression().map(|_| ())
-            };
+            self.checkpoint(Check::Layout, target);
+            let result = self.path();
             self.finish();
             result?;
         }
@@ -709,18 +670,6 @@ impl Parser<'_> {
             self.bump();
         }
         Ok(())
-    }
-    fn terminators(&mut self) -> PResult {
-        self.start(K::Terminators);
-        let result = (|| {
-            self.strings("a terminating token")?;
-            if self.eat("store") {
-                self.name()?;
-            }
-            Ok(())
-        })();
-        self.finish();
-        result
     }
     fn format(&mut self) -> PResult {
         self.bump();
