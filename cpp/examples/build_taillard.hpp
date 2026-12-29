@@ -33,10 +33,12 @@ struct TaillardHandles {
 /// instances are keyed by their seed.
 inline TaillardHandles taillard(iris::build::SpecBuilder &b) {
   using namespace iris::build;
-  constexpr std::string_view flow_shop =
+  // Static, so that the lambdas below need no capture of them; MSVC does not
+  // capture them implicitly in a nested generic lambda.
+  static constexpr std::string_view flow_shop =
       "number of jobs, number of machines, initial seed, upper bound and "
       "lower bound :";
-  constexpr std::string_view job_shop =
+  static constexpr std::string_view job_shop =
       "Nb of jobs, Nb of Machines, Time seed, Machine seed, Upper bound, "
       "Lower bound";
   auto count =
