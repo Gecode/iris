@@ -262,12 +262,58 @@ impl Execution<'_> {
         self.subscripts.truncate(mark);
         value
     }
+    /// The value of an int literal or bound int, or of its negation, charged
+    /// as [`Self::evaluate`] charges it: a reader evaluates its bounds for
+    /// every element, and most are of these forms. `None`, with nothing
+    /// charged, for any other expression and for one that fails.
+    fn plain_int(&mut self, expression: &Expression) -> Result<Option<i64>, Failure> {
+        let (value, negated) = match &expression.kind {
+            E::Unary {
+                operator: UnaryOperator::Negate,
+                operand,
+                ..
+            } => (
+                self.known_int(operand)
+                    .and_then(|value| value.checked_neg()),
+                true,
+            ),
+            _ => (self.known_int(expression), false),
+        };
+        if value.is_some() {
+            self.charge()?;
+            if negated {
+                self.charge()?;
+            }
+        }
+        Ok(value)
+    }
+    /// The int that `expression`, a literal or a binding, stands for.
+    fn known_int(&self, expression: &Expression) -> Option<i64> {
+        match expression.kind {
+            E::Int(value) => Some(value),
+            E::Binding { level, slot } => match &self.bindings[self.frames[level] + slot] {
+                Evaluated::Int(value) => Some(*value),
+                Evaluated::Stored(selected) => match &self.columns[selected.column] {
+                    Column::Int(values) => Some(values[selected.row]),
+                    _ => None,
+                },
+                _ => None,
+            },
+            _ => None,
+        }
+    }
     pub(super) fn eval_int(&mut self, expression: &Expression) -> Result<i64, Failure> {
+        if let Some(value) = self.plain_int(expression)? {
+            return Ok(value);
+        }
         let value = self.compute(expression)?;
         let value = self.demand(value, expression.span)?;
         Ok(self.integer(&value))
     }
     pub(super) fn eval_scalar(&mut self, expression: &Expression) -> Result<Scalar, Failure> {
+        if let Some(value) = self.plain_int(expression)? {
+            return Ok(Scalar::Int(value));
+        }
         let value = self.compute(expression)?;
         let value = self.demand(value, expression.span)?;
         self.scalar_value(&value)
@@ -659,6 +705,8 @@ impl Execution<'_> {
     /// of each compound form sit on the recursion, and each form's own work
     /// is in a function of its own, so that deep nesting needs little stack.
     pub(super) fn evaluate(&mut self, expression: &Expression) -> Result<Evaluated, Failure> {
+        #[cfg(test)]
+        tests::EVALUATED.with(|evaluated| evaluated.set(evaluated.get() + 1));
         self.charge().and_then(|()| self.dispatch(expression))
     }
     // The functions of the forms are not inlined here, or every level would
@@ -1291,4 +1339,45 @@ struct Binder<'a> {
     level: usize,
     filter: Option<&'a Expression>,
     body: &'a Expression,
+}
+#[cfg(test)]
+mod tests {
+    use crate::{Failure, Params, Spec};
+    use std::cell::Cell;
+
+    thread_local! {
+        /// The expressions evaluated through the general evaluator.
+        pub(super) static EVALUATED: Cell<usize> = const { Cell::new(0) };
+    }
+
+    /// The bounds of an element are evaluated for every element, so the
+    /// common forms do without the general evaluator, at the same charge.
+    #[test]
+    fn evaluates_plain_bounds_directly() {
+        let input = format!("9\n{}\n", "-5 ".repeat(1000));
+        let read = |element: &str| {
+            let source = format!("m: int\nxs: [1000] {element}\n");
+            let spec = Spec::parse(source.as_bytes(), "reader").unwrap();
+            EVALUATED.set(0);
+            let data = spec
+                .read(input.as_bytes(), "input", &Params::new())
+                .unwrap();
+            (EVALUATED.get(), data.work)
+        };
+        let (_, unbounded) = read("int");
+        assert_eq!(read("-m..m"), (0, unbounded + 3000));
+        assert_eq!(read("-9..<9"), read("-9..9"));
+        assert_eq!(read("-m..m + 0"), (3000, unbounded + 5000));
+    }
+
+    #[test]
+    fn fails_on_a_plain_bound_that_overflows() {
+        let spec = Spec::parse(b"m: int\nx: -m..\n", "reader").unwrap();
+        let input = format!("{}\n0\n", i64::MIN);
+        let Err(Failure::Language(error)) = spec.read(input.as_bytes(), "input", &Params::new())
+        else {
+            panic!("the negation overflows");
+        };
+        assert_eq!(error.code.to_string(), "E-EVAL-OVERFLOW");
+    }
 }
