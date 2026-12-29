@@ -160,6 +160,16 @@ target_link_libraries(iris-build-types-test PRIVATE iris::iris)
 set_target_properties(iris-build-types-test PROPERTIES CXX_EXTENSIONS OFF)
 iris_set_warnings(iris-build-types-test)
 add_test(NAME build-types COMMAND iris-build-types-test)
+# What building retains, which replaces the global operator new like the
+# allocation test above and is left out for the same reason.
+if(NOT (WIN32 AND iris_shared))
+  add_executable(iris-build-memory-test build_memory_test.cpp)
+  target_link_libraries(iris-build-memory-test PRIVATE iris::iris)
+  set_target_properties(iris-build-memory-test PROPERTIES CXX_EXTENSIONS OFF)
+  iris_set_warnings(iris-build-memory-test)
+  add_test(NAME build-memory COMMAND iris-build-memory-test)
+  set_tests_properties(build-memory PROPERTIES TIMEOUT 120)
+endif()
 
 # Programs the builder and the handles reject at compile time. Each file
 # compiles as it is, and fails with IRIS_EXPECT_FAILURE defined, with a

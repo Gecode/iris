@@ -25,7 +25,9 @@
  *
  * The paths and names of a builder's handles are interned for the life of
  * the program, so handles outlive the builder and every spec it built; each
- * distinct path is kept once.
+ * distinct path is kept once. Building the same reader spec again therefore
+ * retains nothing more, but a program that generates names without limit
+ * grows without limit.
  */
 
 #include <iris/data.hpp>

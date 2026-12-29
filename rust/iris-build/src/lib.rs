@@ -10,6 +10,11 @@
 //! the text, checks it with [`Spec::parse`](gecode_iris_core::Spec::parse)
 //! and maps any failure to the call site of the statement that caused it.
 //!
+//! Handles are `Copy` and outlive their builder, so the crate keeps each
+//! distinct name and path it is given once, for the life of the process.
+//! Building the same reader spec again retains nothing more, but a host that
+//! generates names without limit grows without limit.
+//!
 //! Callers use the builder as `gecode_iris::build`. Its stability tier is
 //! not decided yet; the data API, including the [`Field`] handle type that
 //! `gecode_iris::handle` names, keeps its guarantees whatever the tier.

@@ -23,6 +23,7 @@ gecode-iris-macros = { version = "0.1.0", path = "../iris-macros" }
 gecode-iris-syntax = { version = "0.1.0", path = "../iris-syntax" }
 
 [dev-dependencies]
+allocation-counter = "0.8.1"
 gecode-iris-syntax = { path = "../iris-syntax" }
 
 [[test]]
@@ -44,3 +45,7 @@ path = "tests/determinism.rs"
 [[test]]
 name = "reading"
 path = "tests/reading.rs"
+
+[[test]]
+name = "memory"
+path = "tests/memory.rs"

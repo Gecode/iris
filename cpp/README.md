@@ -667,7 +667,11 @@ read errors. `build-call-sites` checks, through the public API alone, the
 call site of a language error in a nested block, of a failed check in
 `read` and `try_read`, of `read_all_text` and of an unknown library, and
 that a spec parsed from text has none. `build-types` pins the type that
-`get` returns for every handle form with `static_assert`. The
+`get` returns for every handle form with `static_assert`. `build-memory`
+replaces the global `operator new` and `delete` and checks that building one
+reader spec again retains no memory, and that the builder keeps each kind of
+name and path once; `iris-build-memory-test 100000` measures that many
+builds. The
 `compiles-NAME` and `compile-fails-NAME` pairs compile each of the 18
 cases in `tests/compile_fail`, with and without the misuse, and require
 the second to fail with the expected diagnostic: operands of different
@@ -809,9 +813,9 @@ passes only when the link fails on the hidden `tokenize`. On Linux,
 `exception-types-exported` checks that the library exports the type
 information of `iris::Error`, `iris::AccessError`,
 `iris::NarrowingError` and `iris::ResourceStop`, without which `catch`
-does not match them outside the library on some platforms. On Windows, `memory` is left out: a DLL
-links its own `operator new`, so the test's replacement would not see the
-library's allocations.
+does not match them outside the library on some platforms. On Windows, `memory` and
+`build-memory` are left out: a DLL links its own `operator new`, so the
+tests' replacements would not see the library's allocations.
 
 When Cargo is found, `builder-round-trip` runs the C++ round trip of the
 `rust/` row of [AGENTS.md](../AGENTS.md) with this build's compiler and its
@@ -866,8 +870,8 @@ at once, which TSan checks. The `tsan` test preset sets
 driver 300 seconds a case. A build directory configured before keeps its
 cache, so add `--fresh` to the first command to apply the preset to it
 again. On Linux, use GCC for `tsan`: Clang links the TSan runtime
-statically there, and its `operator new` clashes with the one the `memory`
-test defines. TSan may also fail at startup with "unexpected memory
+statically there, and its `operator new` clashes with the one that
+`memory` and `build-memory` define. TSan may also fail at startup with "unexpected memory
 mapping" until `sudo sysctl vm.mmap_rnd_bits=28`.
 
 ## Fuzzing
@@ -1068,8 +1072,8 @@ GitHub release (see [Install and use](#install-and-use)).
   libFuzzer.
 - `tests/`: the API, narrowing, error-code, front-end, excerpt and memory
   tests; the
-  builder tests `build_test.cpp`, `build_call_sites_test.cpp` and
-  `build_types_test.cpp`, and the misuse cases of `compile_fail/`;
+  builder tests `build_test.cpp`, `build_call_sites_test.cpp`,
+  `build_types_test.cpp` and `build_memory_test.cpp`, and the misuse cases of `compile_fail/`;
   `cpp-programs.cmake`, which runs the builder round trip and the views
   test through Cargo;
   `conformance.cmake`, which runs the required cases and the development

@@ -55,7 +55,9 @@ tracking stops.
 
 Handles are `Copy` and outlive their builder, so the crate interns names as
 `&'static str`. Every distinct name supplied stays allocated for the life of the
-process, including the names of dropped builders. A host that generates names
+process, including the names of dropped builders, and so does every distinct
+path. Building the same reader spec again retains nothing more, which
+`tests/memory.rs` checks for each kind of name. A host that generates names
 without limit therefore grows without limit.
 
 From `rust/`:
@@ -67,6 +69,8 @@ cargo test --locked -p gecode-iris --test build_jobshop --test build_corpus --te
 
 `build_corpus` compares built specs with conformance cases as syntax trees
 through the Iris 1.0 comparison of `gecode-iris-conformance`, so it needs uv.
+`cargo test --release --locked -p gecode-iris-build --test memory -- --ignored --nocapture`
+prints what 100,000 builds, and 100,000 more, retain.
 Bless the `build_types` snapshots with `TRYBUILD=overwrite`. The hand-written
 format builders in `gecode-iris/examples` use this API, and `format_builders`
 in gecode-iris reads every format case through them.
