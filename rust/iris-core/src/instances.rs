@@ -1,8 +1,13 @@
 //! Whole-file results: the selector of one instance, every instance of a
 //! file, and the catalog of its instances.
-use crate::{Data, Error, record::schema_json};
+use crate::{
+    Data, Error,
+    record::schema_json,
+    render::{Document, Order, Sequence},
+};
 use gecode_iris_sema::prepare::Schema;
-use serde_json::{Value as Json, json};
+use serde::ser::{Serialize, SerializeMap, SerializeStruct, Serializer};
+use serde_json::json;
 use std::{fmt, io::Write};
 
 /// The key of an instance: the value of the key path of `instances`.
@@ -37,13 +42,23 @@ impl From<String> for InstanceKey {
         Self::String(key)
     }
 }
-impl InstanceKey {
-    /// `{"type":"int","value":i}` or `{"type":"string","value":s}`.
-    fn document(&self) -> Json {
-        match self {
-            Self::Int(value) => json!({"type": "int", "value": value}),
-            Self::String(value) => json!({"type": "string", "value": value}),
+/// The JSON of a key: `{"type":"int","value":i}` or
+/// `{"type":"string","value":s}`.
+struct KeyDocument<'a>(&'a InstanceKey);
+impl Serialize for KeyDocument<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut key = serializer.serialize_struct("InstanceKey", 2)?;
+        match self.0 {
+            InstanceKey::Int(value) => {
+                key.serialize_field("type", "int")?;
+                key.serialize_field("value", value)?;
+            }
+            InstanceKey::String(value) => {
+                key.serialize_field("type", "string")?;
+                key.serialize_field("value", value)?;
+            }
         }
+        key.end()
     }
 }
 /// Which instance of a file a read returns: the one at a zero-based index,
@@ -102,16 +117,13 @@ impl Instances {
     }
     /// Write [`to_json`](Self::to_json).
     pub fn write_json(&self, out: &mut impl Write) -> Result<(), serde_json::Error> {
-        let data: Vec<Json> = self
-            .items
-            .iter()
-            .map(|item| item.record().canonical_data())
-            .collect();
-        let document = json!({
-            "iris": "1.0",
-            "schema": {"array": schema_json(&self.schema)},
-            "data": data,
-        });
+        let order = Order::new(&self.schema);
+        let items = Sequence(|| self.items.iter().map(|item| item.record().rendered(&order)));
+        let document = Document {
+            data: items,
+            iris: "1.0",
+            schema: json!({"array": schema_json(&self.schema)}),
+        };
         serde_json::to_writer(&mut *out, &document)?;
         out.write_all(b"\n").map_err(serde_json::Error::io)
     }
@@ -157,8 +169,16 @@ impl Catalog {
     }
     /// Write [`to_json`](Self::to_json).
     pub fn write_json(&self, out: &mut impl Write) -> Result<(), serde_json::Error> {
-        let entries: Vec<Json> = self.entries.iter().map(CatalogEntry::document).collect();
-        serde_json::to_writer(&mut *out, &json!({"iris": "1.0", "catalog": entries}))?;
+        #[derive(serde::Serialize)]
+        struct Document<C> {
+            catalog: C,
+            iris: &'static str,
+        }
+        let document = Document {
+            catalog: Sequence(|| self.entries.iter().map(EntryDocument)),
+            iris: "1.0",
+        };
+        serde_json::to_writer(&mut *out, &document)?;
         out.write_all(b"\n").map_err(serde_json::Error::io)
     }
 }
@@ -176,16 +196,19 @@ impl CatalogEntry {
     pub fn rejection(&self) -> Option<&Error> {
         self.rejection.as_ref()
     }
-    fn document(&self) -> Json {
-        let mut entry = serde_json::Map::new();
-        entry.insert("index".into(), json!(self.index));
-        if let Some(key) = &self.key {
-            entry.insert("key".into(), key.document());
+}
+/// The JSON of an entry: `{"index":i,"key":k,"rejection":e}`, without a key
+/// when it has none.
+struct EntryDocument<'a>(&'a CatalogEntry);
+impl Serialize for EntryDocument<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut entry = serializer.serialize_map(None)?;
+        entry.serialize_entry("index", &self.0.index)?;
+        if let Some(key) = &self.0.key {
+            entry.serialize_entry("key", &KeyDocument(key))?;
         }
-        entry.insert(
-            "rejection".into(),
-            self.rejection.as_ref().map_or(Json::Null, Error::document),
-        );
-        Json::Object(entry)
+        let rejection = self.0.rejection.as_ref().map(Error::document);
+        entry.serialize_entry("rejection", &rejection)?;
+        entry.end()
     }
 }

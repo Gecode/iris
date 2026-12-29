@@ -13,6 +13,7 @@ pub mod handle;
 mod instances;
 mod json;
 pub mod record;
+mod render;
 #[doc(hidden)]
 pub mod summary;
 mod value;

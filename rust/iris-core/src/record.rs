@@ -1,5 +1,8 @@
 //! Schema-backed columns. Record and projection views borrow the same storage.
-use crate::AccessError;
+use crate::{
+    AccessError,
+    render::{Document, Encoding, Order, Rendered},
+};
 use gecode_iris_sema::BigInt;
 pub use gecode_iris_sema::prepare::{Field, Schema, VariantArm};
 use serde_json::{Value as Json, json};
@@ -232,15 +235,6 @@ impl Column {
         }
     }
 }
-/// How a JSON document writes values whose plain and canonical forms
-/// differ.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Encoding {
-    /// Matrices as their rows.
-    Plain,
-    /// Matrices with their shape, which survives zero rows.
-    Canonical,
-}
 /// A borrowed value of a read result: a record, a variant, an array, an
 /// optional value, a matrix or a scalar, as its [`schema`](Self::schema)
 /// says. Its `Debug` form is its plain JSON.
@@ -272,11 +266,24 @@ impl RecordData {
         self.root().to_json()
     }
     pub fn canonical(&self) -> Json {
-        json!({"iris":"1.0", "schema": schema_json(&self.schema), "data": self.canonical_data()})
+        let order = Order::new(&self.schema);
+        serde_json::to_value(self.document(&order)).expect("JSON of read data")
+    }
+    /// The canonical document of this data, with `order` that of its schema.
+    pub(crate) fn document<'a>(&'a self, order: &'a Order) -> Document<Rendered<'a>> {
+        Document {
+            data: self.rendered(order),
+            iris: "1.0",
+            schema: schema_json(&self.schema),
+        }
     }
     /// The canonical JSON of the root record alone, without the envelope.
-    pub(crate) fn canonical_data(&self) -> Json {
-        self.root().render(Encoding::Canonical)
+    pub(crate) fn rendered<'a>(&'a self, order: &'a Order) -> Rendered<'a> {
+        Rendered {
+            value: self.root(),
+            order,
+            encoding: Encoding::Canonical,
+        }
     }
 }
 impl<'a> RecordRef<'a> {
@@ -287,6 +294,15 @@ impl<'a> RecordRef<'a> {
     /// Borrow each field and its value in declaration order. The fields of
     /// a variant are those of its selected arm.
     pub fn fields(self) -> Result<impl ExactSizeIterator<Item = (&'a Field, Self)>, AccessError> {
+        let (schema, fields, row) = self.members()?;
+        Ok(schema
+            .iter()
+            .zip(fields)
+            .map(move |(field, &column)| (field, self.at(&field.schema, column, row))))
+    }
+    /// The fields of a record or of a variant's selected arm, the column of
+    /// each and its row in them.
+    pub(crate) fn members(self) -> Result<(&'a [Field], &'a [usize], usize), AccessError> {
         let (schema, column, row) = match (self.schema, &self.columns[self.column]) {
             (Schema::Record(schema), Column::Record { .. }) => (schema, self.column, self.row),
             (Schema::Variant(schema), Column::Variant { tags, rows, arms }) => {
@@ -298,17 +314,26 @@ impl<'a> RecordRef<'a> {
         let Column::Record { fields, .. } = &self.columns[column] else {
             unreachable!("a record column")
         };
-        Ok(schema.iter().zip(fields).map(move |(field, &column)| {
-            (
-                field,
-                Self {
-                    schema: &field.schema,
-                    column,
-                    row,
-                    ..self
-                },
-            )
-        }))
+        Ok((schema, fields, row))
+    }
+    /// The value at `row` of `column`, which has `schema`.
+    pub(crate) fn at(self, schema: &'a Schema, column: usize, row: usize) -> Self {
+        Self {
+            schema,
+            column,
+            row,
+            ..self
+        }
+    }
+    pub(crate) fn column(self) -> &'a Column {
+        &self.columns[self.column]
+    }
+    pub(crate) fn row(self) -> usize {
+        self.row
+    }
+    /// This value, that of a present optional, or `None` for an absent one.
+    pub(crate) fn present(self) -> Option<Self> {
+        self.optional().unwrap_or(Some(self))
     }
     /// The field `name` of a record, or of the selected arm of a variant.
     /// A field that only other arms declare is
@@ -497,84 +522,12 @@ impl<'a> RecordRef<'a> {
     }
     /// The plain JSON of this value, with matrices as their rows.
     pub fn to_json(self) -> Json {
-        self.render(Encoding::Plain)
-    }
-    fn render(self, encoding: Encoding) -> Json {
-        match (self.schema, &self.columns[self.column]) {
-            (Schema::Int | Schema::Decimal { .. }, Column::Int(v)) => json!(v[self.row]),
-            (Schema::BigInt, Column::BigInt(v)) => json!(v[self.row].as_str()),
-            (Schema::Float, Column::Float(v)) => json!(v[self.row]),
-            (Schema::Bool, Column::Bool(v)) => json!(v[self.row]),
-            (Schema::String, Column::String(v)) => json!(v[self.row]),
-            // An absent field has no member.
-            (Schema::Record(_), Column::Record { .. }) => Json::Object(
-                self.fields()
-                    .expect("record schema")
-                    .filter_map(|(field, value)| {
-                        let value = value.render(encoding);
-                        (!value.is_null()).then(|| (field.name.clone(), value))
-                    })
-                    .collect(),
-            ),
-            (Schema::Variant(_), Column::Variant { .. }) => {
-                let tag = (
-                    "$tag".to_owned(),
-                    json!(self.arm().expect("variant schema").tag),
-                );
-                Json::Object(
-                    std::iter::once(tag)
-                        .chain(self.fields().expect("variant schema").filter_map(
-                            |(field, value)| {
-                                let value = value.render(encoding);
-                                (!value.is_null()).then(|| (field.name.clone(), value))
-                            },
-                        ))
-                        .collect(),
-                )
-            }
-            (Schema::Optional(_), Column::Optional { .. }) => {
-                match self.optional().expect("optional schema") {
-                    Some(value) => value.render(encoding),
-                    None => Json::Null,
-                }
-            }
-            (Schema::Array(_), Column::Array { .. }) => Json::Array(
-                self.iter()
-                    .expect("array schema")
-                    .map(|element| element.render(encoding))
-                    .collect(),
-            ),
-            (Schema::Matrix(element), Column::Matrix { .. }) => match **element {
-                Schema::Float => matrix_json(
-                    self.as_float_matrix().expect("float matrix"),
-                    |cell| json!(cell),
-                    encoding,
-                ),
-                Schema::BigInt => matrix_json(
-                    self.as_bigint_matrix().expect("bigint matrix"),
-                    |cell| json!(cell.as_str()),
-                    encoding,
-                ),
-                _ => matrix_json(
-                    self.as_int_matrix().expect("int matrix"),
-                    |cell| json!(cell),
-                    encoding,
-                ),
-            },
-            _ => unreachable!("column storage is constructed from its schema"),
-        }
-    }
-}
-/// The JSON of `matrix`, with `cell` the JSON of each cell: its rows,
-/// after its shape in canonical JSON.
-fn matrix_json<T>(matrix: Matrix<'_, T>, cell: impl Fn(&T) -> Json, encoding: Encoding) -> Json {
-    let rows: Vec<Vec<Json>> = matrix
-        .rows()
-        .map(|row| row.iter().map(&cell).collect())
-        .collect();
-    match encoding {
-        Encoding::Plain => json!(rows),
-        Encoding::Canonical => json!({"shape": matrix.shape(), "rows": rows}),
+        let rendered = Rendered {
+            value: self,
+            order: &Order::new(self.schema),
+            encoding: Encoding::Plain,
+        };
+        serde_json::to_value(rendered).expect("JSON of read data")
     }
 }
 /// A borrowed matrix: its shape and its cells in row order.

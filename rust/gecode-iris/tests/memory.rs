@@ -106,3 +106,38 @@ fn columns_borrow_their_values() {
     });
     assert!(used.bytes_total < 1024, "{used:?}");
 }
+
+/// `rows` records with an array, a big integer and a word.
+fn records(rows: usize) -> Data {
+    let row = "3 1 2 3 12345678901234567890 name\n";
+    let source = "k: int\nrows: [k] { n: int, xs: [n] int, b: bigint, w: word }\n";
+    read(source, &format!("{rows}\n{}", row.repeat(rows))).0
+}
+
+/// JSON is written from the columns: the number of allocations does not
+/// depend on the size of the data.
+#[test]
+fn json_is_written_without_a_tree() {
+    let used = |rows| {
+        let data = records(rows);
+        measure(|| data.write_json(&mut std::io::sink()).unwrap())
+    };
+    let (small, large) = (used(10), used(10_000));
+    assert_eq!(small.count_total, large.count_total);
+    assert_eq!(small.bytes_max, large.bytes_max);
+}
+
+/// So is the catalog, but for the rejections, which hold owned errors.
+#[test]
+fn catalog_json_is_written_without_a_tree() {
+    let spec = spec("instances key name { name: word, x: int }");
+    let used = |count: usize| {
+        let input: String = (0..count).map(|at| format!("n{at} 1\n")).collect();
+        let catalog = spec
+            .catalog(input.as_bytes(), "input", &Params::new())
+            .unwrap();
+        measure(|| catalog.write_json(&mut std::io::sink()).unwrap())
+    };
+    let (small, large) = (used(10), used(10_000));
+    assert_eq!(small.count_total, large.count_total, "{small:?} {large:?}");
+}

@@ -1,4 +1,4 @@
-use crate::{Data, Error, InputSpan, Location};
+use crate::{Data, Error, InputSpan, Location, render::Order};
 use std::io::Write;
 impl Data {
     pub fn to_json(&self) -> Result<Vec<u8>, serde_json::Error> {
@@ -8,7 +8,8 @@ impl Data {
     }
     /// Write the canonical schema and data document, followed by a newline.
     pub fn write_json(&self, out: &mut impl Write) -> Result<(), serde_json::Error> {
-        serde_json::to_writer(&mut *out, &self.record().canonical())?;
+        let order = Order::new(self.record().schema());
+        serde_json::to_writer(&mut *out, &self.record().document(&order))?;
         out.write_all(b"\n").map_err(serde_json::Error::io)
     }
 }
