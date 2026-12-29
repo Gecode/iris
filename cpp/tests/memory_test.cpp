@@ -796,7 +796,8 @@ constexpr bool moves_allocate = false;
 /// Windows shows them in a dialog, which waits forever without a desktop.
 void report_failures_on_stderr() {
 #ifdef _WIN32
-  for (const int kind : {_CRT_WARN, _CRT_ERROR, _CRT_ASSERT}) {
+  // The release C runtime defines both calls as nothing.
+  for ([[maybe_unused]] const int kind : {_CRT_WARN, _CRT_ERROR, _CRT_ASSERT}) {
     _CrtSetReportMode(kind, _CRTDBG_MODE_FILE);
     _CrtSetReportFile(kind, _CRTDBG_FILE_STDERR);
   }
