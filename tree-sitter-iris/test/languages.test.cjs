@@ -87,6 +87,8 @@ test("incremental edits inside captures, Unicode, CRLF, delimiters and open rang
     ['line "é {n:0..}"\r\n', "é", "😀"],
     ["a: int\r\nb: int\r\n", "\r\n", ", "],
     ["x: { n: 0.., m: int }\n", "}", ""],
+    ["x: [n +\n1] int\ny: [\nn] int\n", "] int\ny", " int\ny"],
+    ["x = (n\n+ 1)\ny = (n\n+ 1)\n", "(", ""],
     ["x: matrix[1, 1] 0.. strict\n", " strict", "10 strict"],
     ['line "{n:int}"\nx: int\n', '"\nx:', "\nx:"],
   ]) {
@@ -96,11 +98,34 @@ test("incremental edits inside captures, Unicode, CRLF, delimiters and open rang
   }
   editAndCompare(String.raw`{n:0..} \u{7b}x:int\u{7d}`, 1, 1, "count", languages.pattern);
 });
+test("a break stands only where the grammar permits it", () => {
+  for (const source of [
+    "x\n: int\n",
+    "x: [2]\nint\n",
+    "let k = 1\n+ 2\n",
+    "let k = -\n1\n",
+    'x: one of "a"\n| "b"\n',
+    'x: one of\n"a"\n',
+    "x: 0..\nn + 1\n",
+    "check x\nat x \"m\"\n",
+    'let s = (\n"a\nb")\n',
+    "let k = (1\r+ 2)\n",
+    "x: int # a\vb\n",
+    "x: int # a\fb\n",
+    "x: int\n# a\vb\n",
+    "x: [2 # a\fb\n] int\n",
+  ]) {
+    const tree = parser().parse(source);
+    assert(tree.rootNode.hasError, `${JSON.stringify(source)}: ${tree.rootNode}`);
+  }
+});
 test("recovery retains a following declaration", () => {
   for (const source of [
     'line "broken\nx: int\n',
     "a: [2] int)\nx: int\n",
     "a: int b: int\nx: int\n",
+    "a: [2 int\nb: int\nx: int\n",
+    "a: [2\nb: int\nx: int\n",
   ]) {
     const tree = parser().parse(source);
     assert(tree.rootNode.hasError);

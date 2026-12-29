@@ -5,19 +5,24 @@ const keywords =
 // Iris 1.0 recognition, following spec/1.0/grammar.lark.
 const separated = ($, rule) =>
   seq(optional($._newline), repeat(seq(rule, $._separator)), optional(rule));
+// Outside brackets a break stands only where a rule names it.
+const broken = ($, rule) => seq(optional($._newline), rule);
 const binary = ($, operand, operators, precedence) =>
   prec.left(
     precedence,
     seq(
       field("left", operand),
       field("operator", operators.length === 1 ? operators[0] : choice(...operators)),
-      field("right", operand),
+      broken($, field("right", operand)),
     ),
   );
 module.exports = grammar({
   name: "iris",
   inline: ($) => [$._name],
-  extras: ($) => [/[ \t]+/, $.comment],
+  // src/scanner.c reads breaks and counts the open brackets, inside which a
+  // break is a blank.
+  externals: ($) => ["(", ")", "[", "]", $._bracket_break, $._newline, $._in_string],
+  extras: ($) => [/[ \t]+/, $.comment, $._bracket_break],
   word: ($) => $.identifier,
   reserved: {
     global: ($) => [],
@@ -26,9 +31,8 @@ module.exports = grammar({
   conflicts: ($) => [[$.section_arm, $.arm_modifier]],
   rules: {
     source_file: ($) => separated($, $._item),
-    _newline: (_) => /(\r?\n[ \t]*(#[^\r\n\x00]*)?)+/,
     _separator: ($) => choice($._newline, seq(",", optional($._newline))),
-    comment: (_) => /#[^\r\n\x00]*/,
+    comment: (_) => /#[^\r\n\x00\x0b\x0c]*/,
     _item: ($) => choice($.setting, $.parameter, $.instances, $._statement),
     setting: ($) =>
       choice(
@@ -43,8 +47,8 @@ module.exports = grammar({
         "param",
         field("name", $._name),
         ":",
-        field("reader", $._scalar),
-        optional(seq("=", field("value", $._expression))),
+        broken($, field("reader", $._scalar)),
+        optional(seq("=", broken($, field("value", $._expression)))),
       ),
     instances: ($) =>
       seq(
@@ -65,16 +69,16 @@ module.exports = grammar({
         $.line_statement,
         $.sections,
       ),
-    read_declaration: ($) => seq(field("name", $._name), ":", field("reader", $._reader)),
-    computed_declaration: ($) => seq(field("name", $._name), "=", field("value", $._expression)),
-    let_declaration: ($) => seq("let", field("name", $._name), "=", field("value", $._expression)),
-    type_declaration: ($) => seq("type", field("name", $._name), "=", field("reader", $._reader)),
+    read_declaration: ($) => seq(field("name", $._name), ":", broken($, field("reader", $._reader))),
+    computed_declaration: ($) => seq(field("name", $._name), "=", broken($, field("value", $._expression))),
+    let_declaration: ($) => seq("let", field("name", $._name), "=", broken($, field("value", $._expression))),
+    type_declaration: ($) => seq("type", field("name", $._name), "=", broken($, field("reader", $._reader))),
     check_statement: ($) =>
       seq(
         "check",
         field("condition", $._expression),
         optional(seq("at", field("path", $.path))),
-        field("message", $.string),
+        broken($, field("message", $.string)),
       ),
     expect_statement: ($) => seq("expect", $.string),
     skip_statement: (_) => seq("skip", "blank", "lines"),
@@ -115,12 +119,11 @@ module.exports = grammar({
           ":",
           "after",
           $.labels,
-          optional($._newline),
-          $._reader,
+          broken($, $._reader),
         ),
       ),
     arm_modifier: ($) => choice("optional", "many", seq("required", "when", $._expression)),
-    labels: ($) => seq($.string, repeat(seq("|", $.string))),
+    labels: ($) => seq($.string, repeat(seq("|", broken($, $.string)))),
     block: ($) => seq("{", separated($, $._item), "}"),
     _reader: ($) =>
       choice(
@@ -158,7 +161,7 @@ module.exports = grammar({
         ),
         seq("[", $.numeric_range, "]", field("element", $._reader)),
         seq("[", "until", "blank", optional(seq("or", "eof")), "]", field("element", $._reader)),
-        seq("[", "until", choice($.signed_integer, $.string), "]", field("element", $._scalar)),
+        seq("[", "until", choice($.signed_integer, $.string), "]", field("element", $._reader)),
       ),
     signed_integer: ($) => seq(optional("-"), choice($.integer, $.big_integer)),
     keyed_reader: ($) =>
@@ -235,9 +238,9 @@ module.exports = grammar({
       seq(
         field("left", $._sum),
         field("operator", choice("==", "!=", "<", ">", "<=", ">=")),
-        field("right", $._sum),
+        broken($, field("right", $._sum)),
       ),
-    tag_expression: ($) => prec(1, seq(field("value", $._sum), "is", field("tag", $._name))),
+    tag_expression: ($) => prec(1, seq(field("value", $._sum), "is", broken($, field("tag", $._name)))),
     _sum: ($) => choice($._product, alias($._addition, $.binary_expression)),
     _addition: ($) => binary($, $._sum, ["+", "-"], 3),
     _product: ($) => choice($._unary, alias($._multiplication, $.binary_expression)),
@@ -287,8 +290,10 @@ module.exports = grammar({
     big_integer: (_) => token(prec(1, /[0-9]+n/)),
     float: (_) => token(prec(1, /[0-9]+(\.[0-9]+([eE][+-]?[0-9]+)?|[eE][+-]?[0-9]+)/)),
     boolean: (_) => prec(1, choice("true", "false")),
-    string: ($) => seq('"', optional($.string_content), token.immediate('"')),
-    pattern_string: ($) => seq('"', optional($.string_content), token.immediate('"')),
+    string: ($) => seq('"', optional($.string_content), $._quote),
+    pattern_string: ($) => seq('"', optional($.string_content), $._quote),
+    // The scanner never reads _in_string; it tells the scanner of a string.
+    _quote: ($) => choice(token.immediate('"'), $._in_string),
     string_content: ($) =>
       repeat1(choice(token.immediate(prec(1, /[^"\\\x00-\x1f]+/)), $.escape_sequence)),
     // Split the scalar ranges to exclude surrogates without regexp lookahead.

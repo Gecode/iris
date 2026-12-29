@@ -12,6 +12,9 @@ Host-language injections remain later work.
 The outer `iris` language names declarations, readers, expressions, paths,
 section arms, choice branches and layouts. Statements use newline or comma
 separators; horizontal whitespace and comments do not consume newlines.
+A small external scanner reads the breaks and counts the open brackets: inside
+`(...)` and `[...]` a break is a blank, and elsewhere it stands only where the
+grammar permits it.
 Declaration names include contextual and reserved keywords so semantic errors
 can still have useful syntax trees. Open ranges end before delimiters and
 reader options. Error recovery can retain later statements after malformed text.

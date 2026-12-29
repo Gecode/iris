@@ -8,12 +8,11 @@ const { parser, queries, injections, editAndCompare, root } = require("./helpers
 const program = `
 import json, runpy, tomllib
 from pathlib import Path
-from lark import Lark
 repo = Path.cwd().parent
 checker = runpy.run_path(str(repo / 'rust/iris-conformance/src/grammar/lark_check.py'))
 grammar = repo / 'spec/1.0/grammar.lark'
-reader = Lark.open(str(grammar), parser='lalr')
-library = Lark.open(str(grammar), parser='lalr', start='library_file')
+reader = checker['open_grammar'](str(grammar))
+library = checker['open_grammar'](str(grammar), 'library_file')
 results = []
 for manifest in sorted((repo / 'conformance/cases/1.0').rglob('case.toml')):
     metadata = tomllib.loads(manifest.read_text())

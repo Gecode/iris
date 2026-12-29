@@ -78,4 +78,34 @@ a: { b: 0.., c: 0.. }
     "CRLF comments and separators",
     'a: int, # comma\r\nb: 0.. # range\r\n# blank comment\r\nc: line "é {n:0..}"\r\n',
   ],
+  [
+    "breaks inside brackets and where a rule permits them",
+    `param n: # comment
+  0.. =
+  2
+x: [
+  n # comment
+  +
+  1
+] matrix[2,
+  n
+] int
+let k = n +
+  2 *
+  (3
+    - n)
+y: one of "a" |
+  "b"
+check all(
+  r in x: r[
+    0] >=
+    0) &&
+  k is
+  tag at x[0]
+  "message"
+type T =
+  int
+e: [until "end"] line { a: int }
+`,
+  ],
 ];

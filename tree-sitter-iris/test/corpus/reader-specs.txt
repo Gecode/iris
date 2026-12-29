@@ -112,7 +112,7 @@ a: int b: int
 
 ---
 
-(source_file (read_declaration name: (identifier) reader: (integer_reader)) (MISSING _newline) (read_declaration name: (identifier) reader: (integer_reader)))
+(source_file (read_declaration name: (identifier) reader: (integer_reader)) (MISSING ",") (read_declaration name: (identifier) reader: (integer_reader)))
 
 ==================
 invalid escape
