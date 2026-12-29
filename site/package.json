@@ -34,22 +34,22 @@
     "check:browser": "node scripts/check-playground-browser.mjs"
   },
   "dependencies": {
-    "@astrojs/markdown-satteri": "0.4.6",
-    "@astrojs/starlight": "0.42.6",
+    "@astrojs/markdown-satteri": "0.5.0",
+    "@astrojs/starlight": "0.43.3",
     "@astrojs/starlight-tailwind": "5.0.0",
-    "@tailwindcss/vite": "4.3.3",
-    "astro": "7.4.13",
+    "@tailwindcss/vite": "4.3.5",
+    "astro": "7.5.1",
     "smol-toml": "1.9.1",
-    "tailwindcss": "4.3.3"
+    "tailwindcss": "4.3.5"
   },
   "devDependencies": {
-    "@astrojs/check": "0.9.10",
-    "html-validate": "10.17.0",
+    "@astrojs/check": "0.9.12",
+    "html-validate": "11.29.0",
     "parse5": "8.1.1",
-    "typescript": "6.0.3",
+    "typescript": "7.0.2",
     "wrangler": "4.173.1",
     "binaryen": "132.0.0",
-    "playwright": "1.63.0"
+    "playwright": "1.66.0"
   },
   "overrides": {
     "glob": "14.0.9",
