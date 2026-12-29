@@ -2,10 +2,11 @@ name: Assurance
 
 # Fuzzes every Rust and C++ target for an hour with corpora kept between
 # runs, compares the Rust driver with the pinned Gecode reference on the
-# curated probes, with the C++ driver for half an hour on Iris 1.0 and as long
-# on Iris 0.1 and with the Java driver for five minutes on Iris 0.1, and opens
-# or updates one issue when anything fails. The fuzz and C++ workflows run the
-# fuzzing and the 0.1 comparison with C++ for minutes on pushes.
+# curated probes, with the C++ and the Java driver for half an hour each on
+# Iris 1.0, and on Iris 0.1 with the C++ driver as long and with the Java
+# driver for five minutes, and opens or updates one issue when anything fails.
+# The fuzz and C++ workflows run the fuzzing and the 0.1 comparison with C++
+# for minutes on pushes.
 on:
   schedule:
     # Mondays and Thursdays at 03:17 UTC. GitHub evicts a cache that no run
@@ -242,9 +243,9 @@ jobs:
           path: ${{ runner.temp }}/scalar-differential/
           include-hidden-files: true
 
-  # The live Rust and C++ drivers on mutated Iris 1.0 cases. The rules that
-  # excuse a difference are those of docs/1.0-open-questions.md; the run
-  # prints its seed and how many cases each rule excused.
+  # The live Rust and C++ drivers on generated and mutated Iris 1.0 cases. The
+  # rules that excuse a difference are those of docs/1.0-open-questions.md; the
+  # run prints its seed and how many cases each rule excused.
   cpp-differential-1-0:
     name: Differential (Rust and C++, Iris 1.0)
     if: github.repository == 'Gecode/iris'
@@ -310,6 +311,61 @@ jobs:
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: cpp-differential-1-0
+          path: ${{ runner.temp }}/differential/
+
+  # The live Rust and Java drivers on generated and mutated Iris 1.0 cases,
+  # with the rules of the job above. iris-driver-serve answers the requests of
+  # a run in one JVM per job of the runner.
+  java-differential-1-0:
+    name: Differential (Rust and Java, Iris 1.0)
+    if: github.repository == 'Gecode/iris'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: '27'
+          cache: gradle
+          cache-dependency-path: |
+            java/**/*.gradle.kts
+            java/gradle/libs.versions.toml
+            java/gradle/wrapper/gradle-wrapper.properties
+      - uses: ./.github/actions/rust-toolchain
+      # The job above saves this cache with the same release build.
+      - name: Restore Cargo artifacts
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: cpp-differential-1-0-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-${{ hashFiles('rust/**/*.rs', 'rust/**/Cargo.toml') }}
+          restore-keys: |
+            cpp-differential-1-0-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-
+      - name: Build the Rust driver and the runner
+        run: cargo build --release --locked -p iris-driver -p gecode-iris-conformance
+      - name: Build the Java driver
+        working-directory: java
+        run: ./gradlew :iris-driver:installDist
+      - name: Compare for half an hour
+        run: |
+          target/release/iris-conformance differential --version 1.0 \
+            --driver "\"$PWD/target/release/iris-driver\"" \
+            --server "\"$PWD/../java/iris-driver/build/install/iris-driver/bin/iris-driver-serve\"" \
+            --seed "$GITHUB_RUN_ID" --duration 1800 --jobs "$(nproc)" \
+            --keep "$RUNNER_TEMP/differential" \
+            ../conformance/cases/1.0 ../formats
+      - name: Upload reproducers
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: java-differential-1-0
           path: ${{ runner.temp }}/differential/
 
   # The C++ workflow's differential job for half an hour instead of five
@@ -383,11 +439,9 @@ jobs:
           name: cpp-differential
           path: ${{ runner.temp }}/differential/
 
-  # The Java driver starts a JVM for every request, so five minutes compare
-  # about as many cases as the C++ job compares in one. The live Java driver
-  # reads Iris 1.0, so this compares the saved 0.1 drivers, over the saved
-  # 0.1 cases and format library, until another 1.0 driver can join the Rust
-  # one.
+  # The saved Java driver of Iris 0.1 starts a JVM for every request, so five
+  # minutes compare about as many cases as the C++ job compares in one. This
+  # compares the saved 0.1 drivers over the saved 0.1 cases and format library.
   java-differential:
     name: Differential (Rust and Java)
     if: github.repository == 'Gecode/iris'
@@ -455,7 +509,7 @@ jobs:
   # opens it, and later ones comment on it until someone closes it.
   report:
     name: Report failure
-    needs: [rust-fuzz, cpp-fuzz, gecode-differential, cpp-differential-1-0, cpp-differential, java-differential]
+    needs: [rust-fuzz, cpp-fuzz, gecode-differential, cpp-differential-1-0, java-differential-1-0, cpp-differential, java-differential]
     if: failure() && github.repository == 'Gecode/iris'
     runs-on: ubuntu-latest
     permissions:

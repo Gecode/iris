@@ -74,8 +74,8 @@ The locations below are at commit 54bfbd9.
   judgment.
 - `iris-conformance differential` compares two drivers on generated and
   mutated cases and reduces each difference to a reproducer. The scheduled
-  assurance workflow runs Rust against C++ for half an hour and Rust against
-  Java for five minutes.
+  assurance workflow runs Rust against C++ and Rust against Java for half an
+  hour each.
 - The grammar check interprets the formal grammar independently of every
   implementation and classifies each case's reader spec as accepted or
   rejected.
