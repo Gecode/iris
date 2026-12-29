@@ -324,14 +324,13 @@ add a form, parse it into a node of `Ast`, prepare that node, and execute the
 plan node it yields. A value is found again through a `Place`, its shape and
 row, from which `Paths` derives the result path only when a check fails.
 
-A reader spec may nest readers, blocks and expressions 256 deep, with the
-definitions of its named readers in place of their names, and a chain of
-operators nests one level for each. Uses of named readers may expand to
-262144 readers. More of either is a `ResourceStopException`. The maximum is
-`Parser.MAX_NESTING`; a choice and the record of its arm are two levels, so
-choices nest 128 deep. `Spec.parse` and `Spec.read` run on a shared
-pool of threads with 4 MiB stacks (`LargeStack`), which hold that nesting. The
-pool has one thread
+A reader spec may nest 256 levels deep, by the rule that all readers share
+([conformance/README.md](../conformance/README.md#nesting)). `Nesting` holds
+the maximum. The parser counts the levels of the text, and preparation those
+around each use of a named reader too. Uses of named readers may expand to
+262144 readers. More of either is a `ResourceStopException`. `Spec.parse` and
+`Spec.read` run on a shared pool of threads with 4 MiB stacks (`LargeStack`),
+which hold that nesting. The pool has one thread
 per available processor, as the work never blocks; further calls wait for a
 thread. A caller interrupted before or while it waits stops and throws
 `CancellationException` with its interrupt status set. The abandoned work stops
@@ -378,6 +377,10 @@ floats in Java and Rust and compares the digits that each prints;
 `-PirisFloatValues=N` sets another number. `./gradlew test`
 leaves it out and `./gradlew build` runs it once. Add `--rerun` to repeat it
 when nothing changed.
+
+`NestingTest` reads every form of
+[`conformance/nesting.toml`](../conformance/README.md#nesting) at the 256
+levels of the maximum and checks that one more level is a resource stop.
 
 `DznTest` loads the dzn of nested offsets, choices, big integers and floats in
 small models when `IRIS_MINIZINC` names a MiniZinc executable, and skips that

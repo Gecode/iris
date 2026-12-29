@@ -717,7 +717,8 @@ levels around it.
 each with the deepest nesting that the maximum admits. Its comment describes
 the format, which needs no TOML parser. The depth tests of Rust
 (`rust/iris-driver/tests/nesting.rs`), C++ (`cpp/tests/nesting_test.cpp`),
-Python (`python/tests/test_nesting.py`) and TypeScript
+Java (`java/iris/src/test/java/dev/gecode/iris/NestingTest.java`), Python
+(`python/tests/test_nesting.py`) and TypeScript
 (`typescript/test/smoke/nesting.js`, in Node.js, a browser and workerd) read
 it: each form reads at its deepest and stops one deeper. A new form of the
 language that nests gets an entry there. The [differential

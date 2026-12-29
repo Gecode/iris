@@ -32,17 +32,13 @@ import org.jspecify.annotations.Nullable;
  * <p>Line breaks inside parentheses and brackets are no tokens. Elsewhere one separates statements,
  * and {@link #skipNewline} accepts one where a statement cannot be complete.
  *
- * <p>Readers, blocks and expressions nest at most {@code MAX_NESTING} deep, where a chain of
- * operators nests one level for each, as its tree does. Deeper nesting is a resource stop, so that
- * no work on the tree recurses deeper.
+ * <p>A reader spec that nests deeper than {@link Nesting} allows is a resource stop, before any
+ * work on its tree recurses as deep.
  */
 public final class Parser {
   /** The words that end an open range, as {@code 0..} before {@code subtract}. */
   private static final Set<String> AFTER_RANGE =
       Set.of("subtract", "layout", "strict", "wrapped", "default", "else");
-
-  /** The deepest nesting of readers, blocks and expressions. */
-  public static final int MAX_NESTING = 256;
 
   /** The words that start a setting. */
   private static final Set<String> SETTINGS =
@@ -52,9 +48,11 @@ public final class Parser {
   private final List<Token> tokens;
   private int position;
   private int previousEnd;
+
+  /** The number of levels around the next token. */
   private int depth;
 
-  /** The height of the tree of the last expression parsed, with 0 for a literal. */
+  /** The height of the last expression parsed, as {@link Nesting#height} has it. */
   private int height;
 
   /** The first number or pattern error, which a syntax error anywhere comes before. */
@@ -68,7 +66,7 @@ public final class Parser {
 
   /**
    * Parses one scalar reader from {@code tokens}, which must end after it: the reader of a pattern
-   * capture, whose tokens carry offsets into {@code spec}, nested {@code depth} deep.
+   * capture, whose tokens carry offsets into {@code spec}, inside {@code depth} levels.
    *
    * @param failures receives the first number error
    * @throws IrisException for the first syntax error
@@ -76,7 +74,7 @@ public final class Parser {
   static Reader captureReader(
       Text spec, List<Token> tokens, int depth, Consumer<Ast.Deferred> failures) {
     Parser parser = new Parser(spec, tokens, depth);
-    Reader reader = parser.scalar();
+    Reader reader = parser.scalarReader();
     if (!parser.at(Kind.END)) {
       throw parser.unexpected();
     }
@@ -91,30 +89,17 @@ public final class Parser {
    *
    * @return the tree, with the first number or pattern error
    * @throws IrisException for the first lexical or syntax error
-   * @throws ResourceStopException when the reader spec nests more than {@code MAX_NESTING} deep
+   * @throws ResourceStopException when the reader spec nests more than {@link Nesting#MAX} levels
+   *     deep
    */
   public static Ast.Program parse(Text spec) {
     return new Parser(spec, Lexer.lex(spec), 0).program();
   }
 
-  /** Enters a nesting level, or stops if the reader spec nests too deeply. */
+  /** Enters a level, or stops if what is one may not stand here. */
   private void enter() {
+    Nesting.check(depth);
     depth++;
-    checkNesting(depth);
-  }
-
-  /** Records an expression with operands of at most {@code below}, or stops if it is too deep. */
-  private void nest(int below) {
-    height = below + 1;
-    checkNesting(depth + height);
-  }
-
-  /** Stops if a reader spec nests {@code depth} deep and that is too deep. */
-  public static void checkNesting(int depth) {
-    if (depth > MAX_NESTING) {
-      throw new ResourceStopException(
-          "the reader spec nests too deeply, beyond " + MAX_NESTING + " levels");
-    }
   }
 
   private void leave() {
@@ -246,16 +231,17 @@ public final class Parser {
     }
   }
 
-  private Ast.Block block() {
+  /** Parses a block that is a level around its statements, as a reader or in a statement. */
+  private Ast.Block innerBlock() {
     enter();
     try {
-      return blockBody();
+      return block();
     } finally {
       leave();
     }
   }
 
-  private Ast.Block blockBody() {
+  private Ast.Block block() {
     int start = expect(Kind.OPEN_BRACE).start();
     skipNewline();
     List<Statement> statements = new ArrayList<>();
@@ -348,7 +334,7 @@ public final class Parser {
           advance();
           yield new Ast.LineOf(line, literal());
         }
-        yield new Ast.InlineLine(line, block());
+        yield new Ast.InlineLine(line, innerBlock());
       }
       case "sections" -> sections();
       default -> null;
@@ -372,7 +358,7 @@ public final class Parser {
         Name name = name();
         expect(Kind.COLON);
         skipNewline();
-        Reader reader = scalar();
+        Reader reader = scalarReader();
         Expression fallback = null;
         if (at(Kind.EQUALS)) {
           advance();
@@ -389,7 +375,7 @@ public final class Parser {
           advance();
           key = path();
         }
-        yield new Ast.Instances(instances, count, key, block());
+        yield new Ast.Instances(instances, count, key, innerBlock());
       }
       default -> null;
     };
@@ -448,6 +434,15 @@ public final class Parser {
   }
 
   private Ast.Arm arm() {
+    enter();
+    try {
+      return armBody();
+    } finally {
+      leave();
+    }
+  }
+
+  private Ast.Arm armBody() {
     Ast.Occurs occurs = Ast.Occurs.ONCE;
     Region modifier = null;
     Expression condition = null;
@@ -480,9 +475,9 @@ public final class Parser {
     Reader reader;
     Expression fallback = null;
     if (at(Kind.OPEN_BRACE)) {
-      reader = block();
+      reader = innerBlock();
     } else {
-      reader = scalar();
+      reader = scalarReader();
       if (atWord("default")) {
         advance();
         fallback = atom();
@@ -506,18 +501,25 @@ public final class Parser {
   // Readers.
 
   private Reader reader() {
-    if (at(Kind.OPEN_BRACE)) {
-      return block();
-    }
     enter();
     try {
-      return nonBlockReader();
+      return at(Kind.OPEN_BRACE) ? block() : otherReader();
     } finally {
       leave();
     }
   }
 
-  private Reader nonBlockReader() {
+  /** Parses a scalar reader where no other can stand. */
+  private Reader scalarReader() {
+    enter();
+    try {
+      return scalar();
+    } finally {
+      leave();
+    }
+  }
+
+  private Reader otherReader() {
     Token first = peek();
     int start = first.start();
     if (first.kind() == Kind.OPEN_BRACKET) {
@@ -570,7 +572,7 @@ public final class Parser {
         long base = checkedInt(number, number.start(), false);
         Region line = peek().region();
         expectWord("line");
-        Ast.Block block = block();
+        Ast.Block block = innerBlock();
         yield new Ast.KeyedRows(first.region(), count, key, base, line, block, from(start));
       }
       case "matrix" -> matrix();
@@ -629,6 +631,19 @@ public final class Parser {
     skipNewline();
     List<Ast.Branch> branches = new ArrayList<>();
     while (!at(Kind.CLOSE_BRACE)) {
+      branches.add(branch());
+      if (at(Kind.CLOSE_BRACE)) {
+        break;
+      }
+      separator();
+    }
+    advance();
+    return new Ast.Choice(keyword, List.copyOf(branches), from(keyword.start()));
+  }
+
+  private Ast.Branch branch() {
+    enter();
+    try {
       int start = peek().start();
       Region line = null;
       Ast.Pattern pattern = null;
@@ -646,14 +661,10 @@ public final class Parser {
       Region head = from(start);
       expect(Kind.ARROW);
       Name tag = name();
-      branches.add(new Ast.Branch(line, pattern, head, tag, block()));
-      if (at(Kind.CLOSE_BRACE)) {
-        break;
-      }
-      separator();
+      return new Ast.Branch(line, pattern, head, tag, block());
+    } finally {
+      leave();
     }
-    advance();
-    return new Ast.Choice(keyword, List.copyOf(branches), from(keyword.start()));
   }
 
   /** Parses a reader that starts with an opening bracket. */
@@ -717,7 +728,7 @@ public final class Parser {
     }
     if (at(Kind.INT)) {
       Token number = advance();
-      return new Ast.IntLiteral(checkedInt(number, signStart, negative), from(signStart));
+      return new Ast.IntLiteral(checkedInt(number, signStart, negative), negative, from(signStart));
     }
     return number(expect(Kind.BIG), signStart, negative);
   }
@@ -903,23 +914,45 @@ public final class Parser {
 
   // Expressions.
 
-  private Expression expression() {
+  /**
+   * Enters the level that a binary operator is around its second operand, and stops if it may not
+   * stand around its first one, the last expression parsed.
+   *
+   * @return the height of the first operand
+   */
+  private int enterOperator() {
+    Nesting.check(depth, height + 1);
+    depth++;
+    return height;
+  }
+
+  /** Leaves the level of a binary operator whose first operand has the height {@code before}. */
+  private void leaveOperator(int before) {
+    depth--;
+    height = Math.max(before, height) + 1;
+  }
+
+  /** Parses an expression inside one level more, whose height counts that level. */
+  private Expression innerExpression() {
     enter();
-    try {
-      return expressionFrom(sum());
-    } finally {
-      leave();
-    }
+    Expression inner = expression();
+    leave();
+    height++;
+    return inner;
+  }
+
+  private Expression expression() {
+    return expressionFrom(sum());
   }
 
   /** Parses the rest of an expression whose first sum is {@code first}. */
   private Expression expressionFrom(Expression first) {
     Expression left = conjunctionFrom(comparisonFrom(first));
     while (at(Kind.OR)) {
-      int below = height;
+      int before = enterOperator();
       Region operator = operator().region();
       Expression right = conjunctionFrom(comparisonFrom(sum()));
-      nest(Math.max(below, height));
+      leaveOperator(before);
       left = new Ast.Logical(left, false, operator, right, from(left.region().start()));
     }
     return left;
@@ -928,10 +961,10 @@ public final class Parser {
   private Expression conjunctionFrom(Expression first) {
     Expression left = first;
     while (at(Kind.AND)) {
-      int below = height;
+      int before = enterOperator();
       Region operator = operator().region();
       Expression right = comparisonFrom(sum());
-      nest(Math.max(below, height));
+      leaveOperator(before);
       left = new Ast.Logical(left, true, operator, right, from(left.region().start()));
     }
     return left;
@@ -956,16 +989,17 @@ public final class Parser {
           default -> null;
         };
     if (operator != null) {
-      int below = height;
+      int before = enterOperator();
       Token token = operator();
       Expression right = sum();
-      nest(Math.max(below, height));
+      leaveOperator(before);
       return new Ast.Comparison(left, operator, token.region(), right, from(left.region().start()));
     }
     if (atWord("is")) {
+      Nesting.check(depth, height + 1);
       operator();
       Name tag = name();
-      nest(height);
+      height++;
       return new Ast.TagTest(left, tag, from(left.region().start()));
     }
     return left;
@@ -974,14 +1008,14 @@ public final class Parser {
   private Expression sum() {
     Expression left = product();
     while (at(Kind.PLUS) || at(Kind.MINUS)) {
-      int below = height;
+      int before = enterOperator();
       Token operator = operator();
       Ast.ArithmeticOperator kind =
           operator.kind() == Kind.PLUS
               ? Ast.ArithmeticOperator.ADD
               : Ast.ArithmeticOperator.SUBTRACT;
       Expression right = product();
-      nest(Math.max(below, height));
+      leaveOperator(before);
       left = new Ast.Arithmetic(left, kind, operator.region(), right, from(left.region().start()));
     }
     return left;
@@ -990,7 +1024,7 @@ public final class Parser {
   private Expression product() {
     Expression left = unary();
     while (at(Kind.STAR) || at(Kind.SLASH) || at(Kind.PERCENT)) {
-      int below = height;
+      int before = enterOperator();
       Token operator = operator();
       Ast.ArithmeticOperator kind =
           switch (operator.kind()) {
@@ -999,7 +1033,7 @@ public final class Parser {
             default -> Ast.ArithmeticOperator.REMAINDER;
           };
       Expression right = unary();
-      nest(Math.max(below, height));
+      leaveOperator(before);
       left = new Ast.Arithmetic(left, kind, operator.region(), right, from(left.region().start()));
     }
     return left;
@@ -1009,6 +1043,9 @@ public final class Parser {
     if (at(Kind.MINUS)) {
       Token minus = advance();
       if (at(Kind.INT) || at(Kind.BIG) || at(Kind.FLOAT)) {
+        // The sign is part of the literal, and yet a level around the number.
+        height = 2;
+        Nesting.check(depth, height);
         return number(advance(), minus.start(), true);
       }
       Expression operand = operand();
@@ -1025,19 +1062,16 @@ public final class Parser {
   /** Parses the operand of a prefix operator, one level deeper. */
   private Expression operand() {
     enter();
-    Expression operand;
-    try {
-      operand = unary();
-    } finally {
-      leave();
-    }
-    nest(height);
+    Expression operand = unary();
+    leave();
+    height++;
     return operand;
   }
 
   private Expression atom() {
+    Nesting.check(depth);
+    height = 1;
     Token token = peek();
-    height = 0;
     return switch (token.kind()) {
       case INT, BIG, FLOAT -> number(advance(), token.start(), false);
       case STRING -> {
@@ -1046,7 +1080,7 @@ public final class Parser {
       }
       case OPEN_PAREN -> {
         advance();
-        Expression inner = expression();
+        Expression inner = innerExpression();
         expect(Kind.CLOSE_PAREN);
         yield new Ast.Grouped(inner, from(token.start()));
       }
@@ -1070,50 +1104,54 @@ public final class Parser {
     if (at(Kind.WORD) && !atWord("true") && !atWord("false") && peek(1).isWord("in")) {
       Name binder = name();
       advance();
-      Expression collection = expression();
-      int below = height;
+      Expression collection = innerExpression();
+      int highest = height;
       Expression filter = null;
       if (atWord("where")) {
         advance();
-        filter = expression();
-        below = Math.max(below, height);
+        filter = innerExpression();
+        highest = Math.max(highest, height);
       }
       expect(Kind.COLON);
-      Expression body = expression();
+      Expression body = innerExpression();
       expect(Kind.CLOSE_PAREN);
-      nest(Math.max(below, height));
+      height = Math.max(highest, height);
       return new Ast.Aggregate(
           function, binder, collection, filter, body, from(function.region().start()));
     }
     List<Expression> arguments = new ArrayList<>();
-    arguments.add(expression());
-    int below = height;
+    arguments.add(innerExpression());
+    int highest = height;
     while (at(Kind.COMMA)) {
       advance();
-      arguments.add(expression());
-      below = Math.max(below, height);
+      arguments.add(innerExpression());
+      highest = Math.max(highest, height);
     }
     expect(Kind.CLOSE_PAREN);
-    nest(below);
+    height = highest;
     return new Ast.Call(function, List.copyOf(arguments), from(function.region().start()));
   }
 
   private Ast.Path path() {
+    Nesting.check(depth);
     Name head = name();
     List<Ast.Selector> selectors = new ArrayList<>();
-    int below = 0;
+    int highest = 1;
     while (at(Kind.DOT) || at(Kind.OPEN_BRACKET)) {
+      // Each selector is a level around those before it.
+      highest++;
+      Nesting.check(depth, highest);
       Token token = advance();
       if (token.kind() == Kind.DOT) {
         selectors.add(new Ast.Member(name()));
       } else {
-        Expression index = expression();
-        below = Math.max(below, height);
+        Expression index = innerExpression();
+        highest = Math.max(highest, height);
         expect(Kind.CLOSE_BRACKET);
         selectors.add(new Ast.Subscript(index, from(token.start())));
       }
     }
-    nest(below);
+    height = highest;
     return new Ast.Path(head, List.copyOf(selectors), from(head.region().start()));
   }
 
@@ -1121,11 +1159,11 @@ public final class Parser {
   private Expression number(Token number, int start, boolean negative) {
     Region region = new Region(start, number.end());
     return switch (number.kind()) {
-      case INT -> new Ast.IntLiteral(checkedInt(number, start, negative), region);
+      case INT -> new Ast.IntLiteral(checkedInt(number, start, negative), negative, region);
       case BIG -> {
         String digits = number.value().substring(0, number.value().length() - 1);
         BigInteger value = BigIntegers.parse(digits);
-        yield new Ast.BigLiteral(negative ? value.negate() : value, region);
+        yield new Ast.BigLiteral(negative ? value.negate() : value, negative, region);
       }
       default -> {
         String text = negative ? "-" + number.value() : number.value();

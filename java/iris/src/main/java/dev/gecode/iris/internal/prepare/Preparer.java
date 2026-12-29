@@ -9,7 +9,7 @@ import dev.gecode.iris.internal.syntax.Ast.Expression;
 import dev.gecode.iris.internal.syntax.Declaration;
 import dev.gecode.iris.internal.syntax.LargeStack;
 import dev.gecode.iris.internal.syntax.Names;
-import dev.gecode.iris.internal.syntax.Parser;
+import dev.gecode.iris.internal.syntax.Nesting;
 import dev.gecode.iris.internal.syntax.Region;
 import dev.gecode.iris.internal.syntax.Text;
 import java.math.BigInteger;
@@ -88,7 +88,7 @@ public final class Preparer {
   /** The uses of fields so far, from which each section arm takes the arms it needs before it. */
   private final List<Use> uses = new ArrayList<>();
 
-  /** The nesting of the reader being prepared, with the definitions of named readers. */
+  /** The number of levels around the next reader, with those around each named reader. */
   private int nesting;
 
   /** The number of named readers around the reader being prepared. */
@@ -521,10 +521,21 @@ public final class Preparer {
     }
   }
 
+  /** Stops if the reader spec nests too deeply for {@code expression} to stand here. */
+  void checkNesting(Expression expression) {
+    Nesting.check(nesting, Nesting.height(expression));
+  }
+
+  /** Enters a level, or stops if what is one may not stand here. */
+  private void enterLevel() {
+    Nesting.check(nesting);
+    nesting++;
+  }
+
   /** Enters the preparation of a reader, or stops if it nests too deeply or there are too many. */
   private void enter() {
     LargeStack.stopIfInterrupted();
-    Parser.checkNesting(++nesting);
+    enterLevel();
     if (expansions > 0 && ++expanded > MAX_READERS) {
       throw new ResourceStopException(
           "the reader spec expands to too many fields, more than " + MAX_READERS + " readers");
@@ -1049,7 +1060,7 @@ public final class Preparer {
             pattern.source().region());
       }
       // The record of an arm nests in the variant.
-      Parser.checkNesting(++nesting);
+      enterLevel();
       Scope.Fields record = new Scope.Fields(startColumns++);
       Scope inner = Scope.block(scope, depth, record);
       List<Plan.Part> parts = pattern == null ? null : pattern(pattern, inner);
@@ -1204,11 +1215,11 @@ public final class Preparer {
   private Plan.Count sentinel(
       Region until, Expression sentinel, Plan.Reader element, Region elementRegion) {
     Plan.ScalarKind kind = element instanceof Plan.Scalar scalar ? scalar.kind() : null;
-    if (sentinel instanceof Ast.IntLiteral(long value, Region region)
+    if (sentinel instanceof Ast.IntLiteral(long value, boolean signed, Region region)
         && kind == Plan.ScalarKind.INT) {
       return new Plan.UntilSentinel(until, value, null);
     }
-    if (sentinel instanceof Ast.BigLiteral(BigInteger value, Region region)
+    if (sentinel instanceof Ast.BigLiteral(BigInteger value, boolean signed, Region region)
         && kind == Plan.ScalarKind.BIGINT) {
       return new Plan.UntilSentinel(until, literal(value), null);
     }
@@ -1315,6 +1326,13 @@ public final class Preparer {
   }
 
   private PreparedArm arm(Ast.Arm arm, Scope scope, Context context) {
+    enterLevel();
+    PreparedArm prepared = armBody(arm, scope, context);
+    nesting--;
+    return prepared;
+  }
+
+  private PreparedArm armBody(Ast.Arm arm, Scope scope, Context context) {
     Expression when = arm.condition();
     Plan.Expr condition = when == null ? null : expressions.condition(when, scope);
     Ast.Name name = arm.name();
@@ -1418,7 +1436,7 @@ public final class Preparer {
       }
     } else if (reader instanceof Plan.Scalar scalar) {
       Map<String, Long> words = scalar.words();
-      if (literal instanceof Ast.IntLiteral(long value, Region at)
+      if (literal instanceof Ast.IntLiteral(long value, boolean signed, Region at)
           && scalar.type() == Type.Scalar.INT
           && words != null
           && words.containsValue(value)) {
@@ -1436,7 +1454,7 @@ public final class Preparer {
   /** Returns {@code literal} as {@code scalar} stores it, or null if it reads no such number. */
   private @Nullable Long number(Expression literal, Plan.Scalar scalar) {
     if (literal instanceof Ast.BigLiteral || scalar.kind() == Plan.ScalarKind.BIGINT) {
-      return literal instanceof Ast.BigLiteral(BigInteger big, Region region)
+      return literal instanceof Ast.BigLiteral(BigInteger big, boolean signed, Region region)
               && scalar.kind() == Plan.ScalarKind.BIGINT
           ? Long.valueOf(literal(big))
           : null;
@@ -1444,7 +1462,7 @@ public final class Preparer {
     String text;
     double value;
     switch (literal) {
-      case Ast.IntLiteral(long number, Region region) -> {
+      case Ast.IntLiteral(long number, boolean signed, Region region) -> {
         if (scalar.kind() == Plan.ScalarKind.INT) {
           return number;
         }

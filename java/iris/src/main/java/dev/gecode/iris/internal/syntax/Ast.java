@@ -709,18 +709,30 @@ public final class Ast {
    * An integer literal, with a sign folded in where a minus sign precedes it directly.
    *
    * @param value the value
+   * @param signed whether it has a minus sign
    * @param region the literal, with its sign
    */
-  public record IntLiteral(long value, Region region) implements Expression {}
+  public record IntLiteral(long value, boolean signed, Region region) implements Expression {
+    /** Creates a literal without a sign. */
+    public IntLiteral(long value, Region region) {
+      this(value, false, region);
+    }
+  }
 
   /**
    * A big integer literal such as {@code 12n}, with a sign folded in where a minus sign precedes it
    * directly.
    *
    * @param value the value
+   * @param signed whether it has a minus sign
    * @param region the literal, with its sign
    */
-  public record BigLiteral(BigInteger value, Region region) implements Expression {}
+  public record BigLiteral(BigInteger value, boolean signed, Region region) implements Expression {
+    /** Creates a literal without a sign. */
+    public BigLiteral(BigInteger value, Region region) {
+      this(value, false, region);
+    }
+  }
 
   /**
    * A float literal, with a sign folded in where a minus sign precedes it directly.

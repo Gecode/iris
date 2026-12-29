@@ -112,10 +112,12 @@
   misuse, since catalog data has no dzn form. It writes the stop document for
   a resource stop and for a file that it
   cannot read, with exit status 3.
-- A reader spec that nests readers, blocks, expressions or operators more
-  than 256 deep, with its named readers expanded, is a resource stop
+- A reader spec whose readers or expressions stand inside more than 256
+  levels, with its named readers expanded, is a resource stop
   without a `StackOverflowError` behind it. So is one
-  whose named readers expand to more than 262144 readers.
+  whose named readers expand to more than 262144 readers. The levels are those
+  of the Rust, C++, Python and TypeScript readers, so all five accept the same
+  nesting.
 - An invalid character or string anywhere in a reader spec comes before a
   syntax error, the first of them in the source, NUL included, and a syntax
   error before every other error. The others are reported in source order,

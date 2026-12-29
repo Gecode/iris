@@ -14,9 +14,9 @@ import org.jspecify.annotations.Nullable;
  * Runs recursive work on a stack of known size.
  *
  * <p>The parser, preparation and reading recurse as deep as a reader spec nests its blocks, arrays
- * and expressions, so the stack of the caller cannot be relied on. The parser stops a reader spec
- * that nests more than {@code Parser.MAX_NESTING} deep, and this stack holds every reader spec
- * within that. A JVM may ignore the requested size; an overflow is then a resource stop too.
+ * and expressions, so the stack of the caller cannot be relied on. {@link Nesting} stops a reader
+ * spec that nests more than 256 levels deep, and this stack holds every reader spec within that. A
+ * JVM may ignore the requested size; an overflow is then a resource stop too.
  *
  * <p>At most {@link #THREAD_LIMIT} threads run the work, one per available processor. The work
  * computes on bytes already in memory and never blocks, so more threads than processors would add

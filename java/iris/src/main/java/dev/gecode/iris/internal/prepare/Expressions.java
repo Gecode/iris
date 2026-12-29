@@ -23,6 +23,8 @@ import org.jspecify.annotations.Nullable;
  * it; the region that a statement's own requirement reports is its caller's.
  */
 final class Expressions {
+  private static final String CONDITION = "a condition must be a bool";
+
   private final Preparer preparer;
   private final Facts facts;
   private final Map<String, Library> libraries;
@@ -95,7 +97,11 @@ final class Expressions {
    */
   Plan.Expr typed(
       Expression expression, Scope scope, Type.Scalar required, String message, Region region) {
-    Plan.Expr prepared = expression(expression, scope);
+    return required(expression(expression, scope), required, message, region);
+  }
+
+  private Plan.Expr required(
+      Plan.Expr prepared, Type.Scalar required, String message, Region region) {
     if (scalar(prepared) != required) {
       throw typeError(message, region);
     }
@@ -118,16 +124,24 @@ final class Expressions {
 
   /** Prepares {@code expression} as a condition, which is a bool. */
   Plan.Expr condition(Expression expression, Scope scope) {
-    return typed(expression, scope, Type.Scalar.BOOL, "a condition must be a bool");
+    return typed(expression, scope, Type.Scalar.BOOL, CONDITION);
   }
 
   /** Prepares {@code expression}. */
   Plan.Expr expression(Expression expression, Scope scope) {
+    // The parser counts the levels inside the expression, and the preparer those around it.
+    preparer.checkNesting(expression);
+    return nested(expression, scope);
+  }
+
+  /** Prepares {@code expression} inside another, whose nesting is checked. */
+  private Plan.Expr nested(Expression expression, Scope scope) {
     LargeStack.stopIfInterrupted();
     return switch (expression) {
-      case Ast.Grouped(Expression inner, Region region) -> expression(inner, scope);
-      case Ast.IntLiteral(long value, Region region) -> new Plan.Const(value, Type.Scalar.INT);
-      case Ast.BigLiteral(BigInteger value, Region region) ->
+      case Ast.Grouped(Expression inner, Region region) -> nested(inner, scope);
+      case Ast.IntLiteral(long value, boolean signed, Region region) ->
+          new Plan.Const(value, Type.Scalar.INT);
+      case Ast.BigLiteral(BigInteger value, boolean signed, Region region) ->
           new Plan.Const(preparer.literal(value), Type.Scalar.BIGINT);
       case Ast.FloatLiteral(String text, double value, Region region) -> constant(value);
       case Ast.BoolLiteral(boolean value, Region region) ->
@@ -137,8 +151,8 @@ final class Expressions {
       case Ast.Path path -> path(path, scope);
       case Ast.Comparison comparison -> comparison(comparison, scope);
       case Ast.Arithmetic arithmetic -> {
-        Plan.Expr left = expression(arithmetic.left(), scope);
-        Plan.Expr right = expression(arithmetic.right(), scope);
+        Plan.Expr left = nested(arithmetic.left(), scope);
+        Plan.Expr right = nested(arithmetic.right(), scope);
         Type.Scalar type = number(left);
         Region region = arithmetic.operatorRegion();
         if (type == null || type != scalar(right)) {
@@ -156,11 +170,11 @@ final class Expressions {
         yield new Plan.Arith(arithmetic.operator(), left, right, type, region);
       }
       case Ast.Logical logical -> {
-        Plan.Expr left = expression(logical.left(), scope);
+        Plan.Expr left = nested(logical.left(), scope);
         // The right operand is evaluated only if the left one does not decide the result.
         int assumed = scope.assumed();
         facts.suppose(left, logical.and(), scope);
-        Plan.Expr right = expression(logical.right(), scope);
+        Plan.Expr right = nested(logical.right(), scope);
         scope.forget(assumed);
         if (scalar(left) != Type.Scalar.BOOL || scalar(right) != Type.Scalar.BOOL) {
           throw typeError(
@@ -169,7 +183,7 @@ final class Expressions {
         yield new Plan.Logic(logical.and(), left, right);
       }
       case Ast.Negation negation -> {
-        Plan.Expr operand = expression(negation.operand(), scope);
+        Plan.Expr operand = nested(negation.operand(), scope);
         Type.Scalar type = number(operand);
         if (type == null) {
           throw typeError("a minus sign needs a number", region(negation.operand()));
@@ -177,14 +191,14 @@ final class Expressions {
         yield new Plan.Negate(operand, type, negation.operatorRegion());
       }
       case Ast.Not not -> {
-        Plan.Expr operand = expression(not.operand(), scope);
+        Plan.Expr operand = nested(not.operand(), scope);
         if (scalar(operand) != Type.Scalar.BOOL) {
           throw typeError("! needs a bool", region(not.operand()));
         }
         yield new Plan.Not(operand);
       }
       case Ast.TagTest(Expression operand, Ast.Name tag, Region region) -> {
-        Plan.Expr target = expression(operand, scope);
+        Plan.Expr target = nested(operand, scope);
         if (!(type(target) instanceof Shape shape
             && shape.content() instanceof Shape.VariantShape variant)) {
           throw typeError("a tag test needs the value of a choice", region(operand));
@@ -217,8 +231,8 @@ final class Expressions {
   }
 
   private Plan.Expr comparison(Ast.Comparison comparison, Scope scope) {
-    Plan.Expr left = expression(comparison.left(), scope);
-    Plan.Expr right = expression(comparison.right(), scope);
+    Plan.Expr left = nested(comparison.left(), scope);
+    Plan.Expr right = nested(comparison.right(), scope);
     Type.Scalar type = scalar(left);
     Region operator = comparison.operatorRegion();
     if (type == null || type != scalar(right)) {
@@ -254,7 +268,7 @@ final class Expressions {
     if (call.arguments().size() != 1) {
       throw typeError(name + " takes one argument", region);
     }
-    Plan.Expr argument = expression(call.arguments().getFirst(), scope);
+    Plan.Expr argument = nested(call.arguments().getFirst(), scope);
     Type.Scalar elements = elements(argument);
     return switch (name) {
       case "size" -> {
@@ -356,7 +370,7 @@ final class Expressions {
         };
     Ast.Name binder = aggregate.binder();
     preparer.checkLocalName(binder);
-    Plan.Expr collection = expression(aggregate.collection(), scope);
+    Plan.Expr collection = nested(aggregate.collection(), scope);
     Shape element = element(collection);
     if (element == null) {
       throw typeError(name + " ranges over an array or the rows of a matrix", region);
@@ -366,10 +380,15 @@ final class Expressions {
     inner.bind(binder.text(), new Scope.Slot(slot, element));
     Plan.Expr filter = null;
     if (aggregate.filter() != null) {
-      filter = condition(aggregate.filter(), inner);
+      filter =
+          required(
+              nested(aggregate.filter(), inner),
+              Type.Scalar.BOOL,
+              CONDITION,
+              region(aggregate.filter()));
       facts.suppose(filter, true, inner);
     }
-    Plan.Expr body = expression(aggregate.body(), inner);
+    Plan.Expr body = nested(aggregate.body(), inner);
     Type.Scalar type = scalar(body);
     if (type == null
         || (kind == Plan.FoldKind.SUM ? number(type) == null : type != Type.Scalar.BOOL)) {
@@ -380,6 +399,7 @@ final class Expressions {
 
   /** Prepares the path that locates a failed check, which must name a value. */
   Plan.Load location(Ast.Path path, Scope scope) {
+    preparer.checkNesting(path);
     if (path(path, scope) instanceof Plan.Load load) {
       return load;
     }
@@ -434,7 +454,7 @@ final class Expressions {
           if (!(type instanceof Shape shape && shape.content() instanceof Shape.Rows)) {
             throw typeError("only an array or a matrix has elements", region);
           }
-          Plan.Expr prepared = expression(index, scope);
+          Plan.Expr prepared = nested(index, scope);
           if (scalar(prepared) != Type.Scalar.INT) {
             throw typeError("an index must be an int", region);
           }
@@ -495,6 +515,6 @@ final class Expressions {
           };
       throw typeError("a constant has no fields or elements", second);
     }
-    return expression(constant, scope);
+    return nested(constant, scope);
   }
 }

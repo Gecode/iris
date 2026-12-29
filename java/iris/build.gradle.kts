@@ -46,6 +46,7 @@ tasks.withType<Test>().configureEach {
       listOf(
           "conformance/gaps/java.json",
           "conformance/gaps/java-tests.json",
+          "conformance/nesting.toml",
           "docs/1.0-reader-cases.md",
           "java/settings.gradle.kts",
           "spec/1.0/errors.md",

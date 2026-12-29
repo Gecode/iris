@@ -54,8 +54,8 @@ import org.jspecify.annotations.Nullable;
  * <p>Parsing and reading run on a shared pool of threads with large stacks, at most one per
  * available processor; further calls wait for a thread. A caller that is interrupted before or
  * while it waits throws {@link java.util.concurrent.CancellationException} with its interrupt
- * status set, and its work stops. A reader spec that nests readers, blocks or expressions more than
- * 256 deep is a resource stop, which parsing reports as a {@link ResourceStopException}.
+ * status set, and its work stops. A reader spec whose readers or expressions stand inside more than
+ * 256 levels is a resource stop, which parsing reports as a {@link ResourceStopException}.
  */
 public final class Spec {
   static {
