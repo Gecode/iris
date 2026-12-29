@@ -5,6 +5,13 @@
 - The CMake package accepts, from version 1.0, a request for any earlier
   minor version of the same major version. Within 0.x it still accepts only
   the same minor version.
+- The spec builder accepts a choice whose arms give one field different value
+  types or depths: `build()` checks a handle against the arm it was made in,
+  where it refused the handle of every such field. The new
+  `Field::any_depth()` leaves the depth to the data, as `dynamic()` leaves the
+  value type, and either reads the field of whichever arm was selected. A
+  field below a record of one arm is absent where the selected arm has another
+  value in its place.
 - A view and a builder program have one handle for a field that several arms
   of a choice reach by one path, also below an array that each arm has: the
   WCNF view reads the clauses of either form with precise handles, where

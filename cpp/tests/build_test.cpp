@@ -3,7 +3,8 @@
 // and call sites, handles that fit or do not fit the success schema,
 // `required`, locals without handles, handles and data that outlive the
 // builder and the spec, narrowing through handles, fields of another
-// arm below an array, and subnormal float literals.
+// arm below an array, choice arms that give one field different types, and
+// subnormal float literals.
 
 #include <iris/build.hpp>
 #include <iris/iris.hpp>
@@ -355,6 +356,145 @@ void a_field_of_another_arm_is_absent_below_an_array() {
         "the values of the selected arm");
 }
 
+void arms_of_different_value_types_read_through_a_dynamic_handle() {
+  SpecBuilder b;
+  const auto handles = std::get<1>(b.field("t").choice([](auto &c) {
+    const auto first = c.token("a", [](auto &s) {
+      s.pattern(pattern("a"));
+      auto y = s.field("y").read(int_());
+      // The handle keeps the type of its own arm in expressions.
+      s.check(y > 0, "positive");
+      return y;
+    });
+    const auto second = c.token("b", [](auto &s) {
+      s.pattern(pattern("b"));
+      auto y = s.field("y").read(float_());
+      s.check(y > 0.0, "positive");
+      return y;
+    });
+    return std::pair(first, second);
+  }));
+  const Field<std::int64_t, 0, Presence::Maybe> of_a = handles.first;
+  const Field<double, 0, Presence::Maybe> of_b = handles.second;
+  check_text(b, "t: choice {\n"
+                "  \"a\" => a {\n"
+                "    y: int\n"
+                "    check y > 0 \"positive\"\n"
+                "  }\n"
+                "  \"b\" => b {\n"
+                "    y: float\n"
+                "    check y > 0.0 \"positive\"\n"
+                "  }\n"
+                "}\n");
+  const iris::Spec spec = b.build();
+  const iris::Data first = spec.read_text("a 3");
+  const iris::Data second = spec.read_text("b 2.5");
+  for (const auto y : {of_a.dynamic(), of_b.dynamic()}) {
+    const auto an_int = first.get(y);
+    const auto a_float = second.get(y);
+    check(an_int && an_int->integer() == 3, "the int of the first arm");
+    check(a_float && a_float->number() == 2.5, "the float of the second arm");
+  }
+  // Neither static type holds for both arms.
+  check(!first.try_get(of_a).has_value(), "an int handle of both arms");
+  check(!second.try_get(of_b).has_value(), "a float handle of both arms");
+}
+
+void arms_of_different_depths_read_through_a_handle_of_any_depth() {
+  SpecBuilder b;
+  const auto handles = std::get<1>(b.field("t").each(2).choice([](auto &c) {
+    const auto first = c.token("a", [](auto &s) {
+      s.pattern(pattern("a"));
+      return s.field("y").read(int_());
+    });
+    const auto second = c.token("b", [](auto &s) {
+      s.pattern(pattern("b"));
+      return s.field("y").each(2).read(int_());
+    });
+    return std::pair(first, second);
+  }));
+  const Field<std::int64_t, 1, Presence::Maybe> of_a = handles.first;
+  const Field<std::int64_t, 2, Presence::Maybe> of_b = handles.second;
+  const iris::Data data = b.build().read_text("b 5 6 a 3");
+  for (const auto y : {of_a.any_depth(), of_b.any_depth()}) {
+    const auto positions = data.get(y);
+    check(positions.size() == 2, "one position for each element");
+    const auto row = positions[0];
+    const auto value = positions[1];
+    check(row && row->size() == 2, "the array of the deeper arm");
+    const auto element = row ? (*row)[1] : std::nullopt;
+    check(element && element->value() == 6, "an element of the deeper arm");
+    check(value && value->value() == 3, "the value of the other arm");
+  }
+  check(!data.try_get(of_a).has_value(), "a handle of one arm's depth");
+}
+
+void a_field_below_a_record_of_one_arm_is_absent_in_the_other() {
+  SpecBuilder b;
+  const auto handles = std::get<1>(b.field("t").choice([](auto &c) {
+    c.token("a", [](auto &s) {
+      s.pattern(pattern("a"));
+      static_cast<void>(s.field("y").read(int_()));
+    });
+    return c.token("b", [](auto &s) {
+      s.pattern(pattern("b"));
+      return s.field("y").block(
+          [](auto &r) { return r.field("z").read(int_()); });
+    });
+  }));
+  const Field<Record, 0, Presence::Maybe> y = std::get<0>(handles);
+  const Field<std::int64_t, 0, Presence::Maybe> z = std::get<1>(handles);
+  const iris::Spec spec = b.build();
+  const iris::Data first = spec.read_text("a 3");
+  const iris::Data second = spec.read_text("b 4");
+  check(!first.get(z), "absent below an int");
+  check(second.get(z) == 4, "the field of the record");
+  const auto an_int = first.get(y.dynamic());
+  const auto a_record = second.get(y.dynamic());
+  check(an_int && an_int->integer() == 3, "the int of the first arm");
+  check(a_record && a_record->kind() == iris::Kind::Record,
+        "the record of the second arm");
+}
+
+void a_field_of_an_arm_that_a_check_rules_out_builds() {
+  SpecBuilder b;
+  const auto [t, y] = b.field("t").choice([](auto &c) {
+    c.token("a", [](auto &s) {
+      s.pattern(pattern("a"));
+      static_cast<void>(s.field("y").read(float_()));
+    });
+    return c.token("b", [](auto &s) {
+      s.pattern(pattern("b"));
+      return s.field("y").read(int_());
+    });
+  });
+  b.check(is(t, "b"), "only b");
+  auto present = b.required(y);
+  check(b.build().read_text("b 4").get(present) == 4, "the arm that is left");
+}
+
+void a_handle_that_does_not_fit_its_own_arm_is_a_handle_error() {
+  // The other arm has the depth that the handle claims.
+  SpecBuilder b;
+  std::uint_least32_t line = 0;
+  b.field("t").choice([&](auto &c) {
+    c.token("a", [&](auto &s) {
+      s.pattern(pattern("a"));
+      static_cast<void>(s.field("y").read(int_()));
+    });
+    c.token("b", [&](auto &s) {
+      s.pattern(pattern("b"));
+      auto xs = s.field("xs").each(2).read(int_());
+      line = std::source_location::current().line() + 1;
+      static_cast<void>(s.compute("y", expr(xs)));
+    });
+  });
+  const auto error = build_error([&] { static_cast<void>(b.build()); });
+  check(error && error->kind() == BuildErrorKind::Handle &&
+            error->call_site() && error->call_site()->line() == line,
+        "a handle of another arm's depth");
+}
+
 void required_narrows_presence() {
   SpecBuilder b;
   auto w = b.sections(eof()).arms(
@@ -550,6 +690,11 @@ int main() {
     narrowing_through_handles();
     a_handle_must_fit_the_data();
     a_field_of_another_arm_is_absent_below_an_array();
+    arms_of_different_value_types_read_through_a_dynamic_handle();
+    arms_of_different_depths_read_through_a_handle_of_any_depth();
+    a_field_below_a_record_of_one_arm_is_absent_in_the_other();
+    a_field_of_an_arm_that_a_check_rules_out_builds();
+    a_handle_that_does_not_fit_its_own_arm_is_a_handle_error();
     required_narrows_presence();
     locals_have_no_handle_and_no_entry();
     subnormal_floats_build_and_read_back();

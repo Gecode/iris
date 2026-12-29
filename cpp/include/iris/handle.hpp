@@ -176,9 +176,13 @@ enum class Misfit {
 };
 
 /// Return why the handle of `path` with `leaf`, `depth` and `required` does
-/// not fit `schema`, or Misfit::None
+/// not fit `schema`, or Misfit::None. `own` has the tags of the choice arms
+/// that define the field, outermost first, when the handle comes from a
+/// statement in them: its value type and depth are then those of its own arm,
+/// whatever other arms give the field.
 [[nodiscard]] IRIS_API Misfit fit(const Schema &schema, std::string_view path,
-                                  Leaf leaf, std::size_t depth, bool required);
+                                  Leaf leaf, std::size_t depth, bool required,
+                                  std::span<const std::string_view> own = {});
 
 /// Throw AccessError, made at `call_site`, unless the handle fits `schema`
 IRIS_API void check_handle(const Schema &schema, std::string_view path,
@@ -484,8 +488,15 @@ public:
     return {path_, owner_, definition_};
   }
 
-  /// The same field, with its value type left to the data
+  /// The same field, with its value type left to the data; it reads a field
+  /// whose choice arms give it different value types
   [[nodiscard]] constexpr Field<Dynamic, D, P> dynamic() const {
+    return {path_, owner_, definition_};
+  }
+
+  /// The same field, with its depth left to the data; it reads a field whose
+  /// choice arms give it different depths
+  [[nodiscard]] constexpr Field<V, dynamic_depth, P> any_depth() const {
     return {path_, owner_, definition_};
   }
 

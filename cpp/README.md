@@ -195,7 +195,10 @@ depth 0, an `iris::Column` at depth 1, `iris::Rows` deeper down,
 `AccessError` when the data has another shape, and `try_get` returns a
 `std::expected`. `iris::narrow<int>` takes a required int `Column` or
 `Rows` of depth 2, and `params.set(handle, value)` sets a parameter
-through its handle with a value of its type.
+through its handle with a value of its type. When the arms of a choice give
+one field different value types or depths, `y.dynamic()` leaves the value
+type of a handle to the data and `y.any_depth()` its depth; a handle that a
+builder returns from an arm has the types of its own arm.
 
 ```cpp
 constexpr iris::Field<std::int64_t, 2> duration{"jobs.steps.duration"};

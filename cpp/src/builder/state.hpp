@@ -42,6 +42,8 @@ struct Returned {
   std::string_view path;
   std::source_location site;
   Typed typed;
+  /// The tags of the choice arms the field is defined in, outermost first
+  std::vector<std::string_view> arms;
 };
 
 struct RecordNode {
@@ -55,6 +57,8 @@ struct RecordNode {
 struct LexicalScope {
   std::optional<std::size_t> parent;
   std::size_t record = 0;
+  /// The tag of the choice arm that the scope is the block of, or empty
+  std::string_view tag{};
   std::vector<std::pair<std::string_view, std::size_t>> names{};
 };
 
@@ -111,9 +115,9 @@ struct State {
   /// `line { ... }` are in the enclosing block
   void export_to(std::size_t scope, std::size_t definition);
   [[nodiscard]] Origin origin(std::size_t definition) const;
-  /// Keep the handle of the field at `path`, defined in `record`, for
+  /// Keep the handle of the field `origin`, defined in `record`, for
   /// build() to check when the field is part of the result
-  void returned_handle(std::size_t record, std::string_view path,
+  void returned_handle(std::size_t record, Origin origin,
                        std::source_location site, Typed typed);
   /// The result path of a field defined in `record`
   [[nodiscard]] std::string_view path(std::size_t record,
@@ -131,6 +135,8 @@ struct State {
                         std::source_location site);
 
 private:
+  /// The tags of the choice arms `origin` is defined in, outermost first
+  [[nodiscard]] std::vector<std::string_view> arms(Origin origin) const;
   [[nodiscard]] bool in_result(std::size_t record) const;
   [[nodiscard]] std::optional<std::size_t> lookup(std::size_t scope,
                                                   std::string_view name) const;

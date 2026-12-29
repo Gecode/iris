@@ -123,9 +123,9 @@ BuildError from_issue(const detail::Issue &issue,
 /// The issue of a returned handle that does not fit `schema`, if any
 std::optional<detail::Issue> mismatch(const Schema &schema,
                                       const detail::Returned &returned) {
-  const iris::detail::Misfit misfit =
-      iris::detail::fit(schema, returned.path, returned.typed.leaf,
-                        returned.typed.depth, returned.typed.required);
+  const iris::detail::Misfit misfit = iris::detail::fit(
+      schema, returned.path, returned.typed.leaf, returned.typed.depth,
+      returned.typed.required, returned.arms);
   const std::string path(returned.path);
   detail::Issue issue{.kind = BuildErrorKind::Handle, .site = returned.site};
   switch (misfit) {
@@ -345,14 +345,14 @@ Finished finish_read(ReadCore &read, bool opens, Typed typed) {
   case TargetKind::Named: {
     const auto [made, own] =
         define_named(state, read.home, read.name, opens, read.site);
-    state.returned_handle(parent, made.path, read.site, typed);
+    state.returned_handle(parent, made.origin, read.site, typed);
     return {.field = made, .record = own};
   }
   case TargetKind::Discard:
     return {.record = opens ? state.record(parent, "_") : 0};
   case TargetKind::Inline:
-    state.returned_handle(read.inline_record, read.inline_field.path, read.site,
-                          typed);
+    state.returned_handle(read.inline_record, read.inline_field.origin,
+                          read.site, typed);
     return {.field = read.inline_field,
             .record = opens ? read.inline_record : 0};
   }
@@ -395,8 +395,12 @@ void if_else(const ReadCore &read) {
 
 std::size_t new_slot(State &state) { return state.slot(); }
 
-std::size_t enter(State &state, std::size_t parent, std::size_t record) {
-  return state.scope(parent, record);
+std::size_t enter(State &state, std::size_t parent, std::size_t record,
+                  std::string_view tag) {
+  const std::size_t made = state.scope(parent, record);
+  if (!tag.empty())
+    state.scopes[made].tag = intern(tag);
+  return made;
 }
 
 void open(State &state, std::size_t scope) { state.open.push_back(scope); }
@@ -420,7 +424,7 @@ Made compute(State &state, std::size_t scope, std::string_view name, Ops value,
   const std::size_t record = state.scopes[scope].record;
   Origin origin = state.origin(definition);
   origin.path = state.path(record, name);
-  state.returned_handle(record, origin.path, site, typed);
+  state.returned_handle(record, origin, site, typed);
   return {.path = origin.path, .origin = origin};
 }
 
@@ -511,7 +515,7 @@ Made capture(State &state, std::size_t scope, std::string_view name,
   const std::size_t record = state.scopes[scope].record;
   Origin origin = state.origin(definition);
   origin.path = state.path(record, name);
-  state.returned_handle(record, origin.path, site, typed);
+  state.returned_handle(record, origin, site, typed);
   return {.path = origin.path, .origin = origin};
 }
 
@@ -534,7 +538,7 @@ Made required(State &state, Origin origin, std::source_location site,
   if ((origin.owner == state.id) &&
       (origin.definition < state.definitions.size()))
     record = state.definitions[origin.definition].record;
-  state.returned_handle(record, origin.path, site, typed);
+  state.returned_handle(record, origin, site, typed);
   return {.path = origin.path, .origin = origin};
 }
 
@@ -593,7 +597,7 @@ std::pair<Made, std::size_t> define_arm(const ArmCore &arm, bool opens) {
 Finished arm_field(const ArmCore &arm, bool opens, std::optional<Typed> typed) {
   const auto [made, own] = define_arm(arm, opens);
   if (typed)
-    arm.state->returned_handle(arm.state->scopes[arm.arms].record, made.path,
+    arm.state->returned_handle(arm.state->scopes[arm.arms].record, made.origin,
                                arm.site, *typed);
   return {.field = made, .record = own};
 }

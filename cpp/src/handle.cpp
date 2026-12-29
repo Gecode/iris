@@ -62,12 +62,15 @@ bool accepts(Leaf leaf, const Schema &schema) {
  * Visit the schemas at the end of `path` below `schema` with `leaf`, each
  * with the number of arrays the path crosses to it: one for each arm of a
  * variant that has the next field, in order. Below an arm, a field that the
- * arm lacks, as when a check leaves only other arms, reaches nothing and is
- * absent. Return the first misfit of the path or of `leaf`, which returns
- * Misfit::None for a schema that fits.
+ * arm lacks, as when a check leaves only other arms, or one below a value
+ * that is not a record, reaches nothing and is absent. The variants on the
+ * path enter only the arms with the tags `own`, outermost first, and every
+ * arm once `own` is used up. Return the first misfit of the path or of
+ * `leaf`, which returns Misfit::None for a schema that fits.
  */
 template <class Visit>
-Misfit reach(Schema schema, std::string_view path, std::size_t arrays,
+Misfit reach(Schema schema, std::string_view path,
+             std::span<const std::string_view> own, std::size_t arrays,
              bool in_arm, const Visit &leaf) {
   while (schema.kind() == Kind::Array) {
     schema = schema.element();
@@ -78,18 +81,24 @@ Misfit reach(Schema schema, std::string_view path, std::size_t arrays,
   const auto [name, rest] = split(path);
   if (schema.kind() == Kind::Record) {
     if (const std::optional<Schema> field = field_of(schema, name))
-      return reach(*field, rest, arrays, in_arm, leaf);
+      return reach(*field, rest, own, arrays, in_arm, leaf);
     return in_arm ? Misfit::None : Misfit::UnknownEntry;
   }
   if (schema.kind() == Kind::Variant) {
-    for (std::size_t i = 0; i < schema.arms(); i++)
+    const std::span<const std::string_view> inner =
+        own.empty() ? own : own.subspan(1);
+    for (std::size_t i = 0; i < schema.arms(); i++) {
+      if (!own.empty() && (schema.tag(i) != own.front()))
+        continue;
       if (const std::optional<Schema> field = field_of(schema.arm(i), name))
-        if (const Misfit misfit = reach(*field, rest, arrays, true, leaf);
+        if (const Misfit misfit =
+                reach(*field, rest, inner, arrays, true, leaf);
             misfit != Misfit::None)
           return misfit;
+    }
     return Misfit::None;
   }
-  return Misfit::ExpectedRecord;
+  return in_arm ? Misfit::None : Misfit::ExpectedRecord;
 }
 
 /// Whether every read has a value at the end of `path` below `schema`
@@ -154,11 +163,12 @@ std::string message(Misfit misfit, std::string_view path) {
 } // namespace
 
 Misfit fit(const Schema &schema, std::string_view path, Leaf leaf,
-           std::size_t depth, bool required) {
+           std::size_t depth, bool required,
+           std::span<const std::string_view> own) {
   // A misfit of the path comes before one of the schemas it reaches, which
   // a second walk tests in order, so that nothing is collected
   const auto any = [](const Schema &, std::size_t) { return Misfit::None; };
-  if (const Misfit misfit = reach(schema, path, 0, false, any);
+  if (const Misfit misfit = reach(schema, path, own, 0, false, any);
       misfit != Misfit::None)
     return misfit;
   const auto fits = [&](const Schema &reached, std::size_t arrays) {
@@ -168,7 +178,7 @@ Misfit fit(const Schema &schema, std::string_view path, Leaf leaf,
       return Misfit::Depth;
     return Misfit::None;
   };
-  if (const Misfit misfit = reach(schema, path, 0, false, fits);
+  if (const Misfit misfit = reach(schema, path, own, 0, false, fits);
       misfit != Misfit::None)
     return misfit;
   if (required && !always_present(schema, path))
@@ -186,7 +196,8 @@ void check_handle(const Schema &schema, std::string_view path, Leaf leaf,
 
 Step walk(const Value &value, std::string_view path, bool in_arm) {
   // Below an arm of a variant, also inside its arrays, a field that the
-  // arm's records lack is absent, as the schema check allows
+  // arm's records lack is absent, as the schema check allows, and so is one
+  // below a value that is a record only in another arm
   Value at = value;
   for (;;) {
     if (!at.present())
@@ -210,6 +221,8 @@ Step walk(const Value &value, std::string_view path, bool in_arm) {
       if (in_arm && !field_of(at.schema(), name))
         return {};
       at = at[name];
+    } else if (in_arm) {
+      return {};
     } else {
       unexpected_step("the path goes on below a value that is not a record");
     }

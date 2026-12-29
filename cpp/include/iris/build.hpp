@@ -1683,8 +1683,10 @@ IRIS_API void split_if(ReadCore &read);
 IRIS_API void if_else(const ReadCore &read);
 [[nodiscard]] IRIS_API std::size_t new_slot(State &state);
 
+/// Open the scope of a block, or of the choice arm `tag` when it has one
 [[nodiscard]] IRIS_API std::size_t enter(State &state, std::size_t parent,
-                                         std::size_t record);
+                                         std::size_t record,
+                                         std::string_view tag = {});
 IRIS_API void open(State &state, std::size_t scope);
 IRIS_API void close(State &state, const Context &context);
 
@@ -2704,7 +2706,7 @@ private:
     const std::optional<std::size_t> pattern =
         detail::begin_branch(*state_, id_, kind, tag, site);
     Scope<D, Presence::Maybe> block(state_,
-                                    detail::enter(*state_, id_, record_),
+                                    detail::enter(*state_, id_, record_, tag),
                                     {.pattern = pattern, .site = site});
     detail::open(*state_, block.id_);
     using Result = std::invoke_result_t<F &, Scope<D, Presence::Maybe> &>;

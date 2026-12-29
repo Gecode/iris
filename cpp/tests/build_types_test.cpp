@@ -70,12 +70,15 @@ static_assert(
     std::same_as<Get<std::int64_t, iris::dynamic_depth, Presence::Maybe>,
                  iris::Values<std::int64_t>>);
 
-// maybe() and dynamic() keep the path and change the type.
+// maybe(), dynamic() and any_depth() keep the path and change the type.
 constexpr iris::Field<std::int64_t, 2> machine{"jobs.steps.machine"};
 static_assert(std::same_as<decltype(machine.maybe()),
                            iris::Field<std::int64_t, 2, Presence::Maybe>>);
 static_assert(
     std::same_as<decltype(machine.dynamic()), iris::Field<iris::Dynamic, 2>>);
+static_assert(std::same_as<decltype(machine.any_depth()),
+                           iris::Field<std::int64_t, iris::dynamic_depth>>);
+static_assert(machine.any_depth().path() == "jobs.steps.machine");
 static_assert(machine.maybe().path() == "jobs.steps.machine");
 static_assert(machine.name() == "machine");
 

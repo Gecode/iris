@@ -121,10 +121,27 @@ Origin State::origin(std::size_t definition) const {
   return {.owner = id, .definition = static_cast<std::uint32_t>(definition)};
 }
 
-void State::returned_handle(std::size_t record, std::string_view path,
+void State::returned_handle(std::size_t record, Origin origin,
                             std::source_location site, Typed typed) {
   if (in_result(record))
-    returned.push_back({.path = path, .site = site, .typed = typed});
+    returned.push_back({.path = origin.path,
+                        .site = site,
+                        .typed = typed,
+                        .arms = arms(origin)});
+}
+
+std::vector<std::string_view> State::arms(Origin origin) const {
+  std::vector<std::string_view> tags;
+  if ((origin.owner != id) || (origin.definition >= definitions.size()))
+    return tags;
+  std::optional<std::size_t> scope = definitions[origin.definition].scope;
+  while (scope) {
+    if (!scopes[*scope].tag.empty())
+      tags.push_back(scopes[*scope].tag);
+    scope = scopes[*scope].parent;
+  }
+  std::ranges::reverse(tags);
+  return tags;
 }
 
 bool State::in_result(std::size_t record) const {
