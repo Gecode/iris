@@ -292,5 +292,5 @@ test("every plain read of the corpus writes the canonical data with matrices as 
     }
     counts.read++;
   }
-  assert.deepEqual(counts, { read: 237, unsafe: 4, skipped: 35 });
+  assert.deepEqual(counts, { read: 239, unsafe: 4, skipped: 35 });
 });

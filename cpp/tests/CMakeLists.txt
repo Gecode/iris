@@ -457,6 +457,16 @@ if(IRIS_CONFORMANCE_TESTS AND IRIS_CARGO)
       -P "${CMAKE_CURRENT_SOURCE_DIR}/gecode-example-views.cmake")
   set_tests_properties(gecode-example-views PROPERTIES TIMEOUT 1800)
 
+  # The driver accepts what the formatter in rust/ writes at each width from
+  # 20 to 100, for every reader spec of the repository that Rust accepts.
+  add_test(NAME formatted-specs
+    COMMAND "${CMAKE_COMMAND}" -E env
+      "IRIS_CPP_DRIVER=$<TARGET_FILE:iris-driver>"
+      "${IRIS_CARGO}" test --locked
+        --manifest-path "${PROJECT_SOURCE_DIR}/../rust/Cargo.toml"
+        -p iris-driver --test formatted_specs_cpp -- --ignored --nocapture)
+  set_tests_properties(formatted-specs PROPERTIES TIMEOUT 1800)
+
   # Tests of rust/ that generate C++ and build it with this build's
   # compiler: the builder round trip, every accepted 1.0 case spec through a
   # generated builder program, and the generated views of those specs. Both

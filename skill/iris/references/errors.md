@@ -156,6 +156,7 @@ Evaluation, check and export errors:
 | `E-EVAL-LAYOUT` | A triangular layout for a matrix that is not square |
 | `E-CHECK-FAILED` | A check was false |
 | `E-EXPORT-SCHEMA`, `E-EXPORT-NAME` | `--dzn` cannot express the record or a field name |
+| `E-EXPORT-VALUE` | `--dzn` cannot express a string that contains NUL |
 
 ## Building inputs that fail on purpose
 

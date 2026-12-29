@@ -43,8 +43,9 @@ pub enum LiteralValue {
 /// Parse a portable library declaration. A malformed declaration fails with
 /// `E-LIBRARY-SYNTAX` at its first forbidden character or invalid string, a
 /// NUL before others, then at its first unexpected token, or at the
-/// zero-width end for a missing one. In a declaration without such an
-/// error, a literal that its type cannot represent, or a second constant of
+/// zero-width end for a missing one, which is the end of its line for a break
+/// that cannot stand there. In a declaration without such an error, a literal
+/// that its type cannot represent, a reserved name, or a second constant of
 /// one name, fails with `E-LIBRARY-CONSTANT`. Invalid UTF-8 fails with
 /// `E-SPEC-UTF8`, as in a reader spec.
 pub fn parse_library(source: &[u8], origin: &str) -> Result<LibraryDeclaration, Diagnostic> {
@@ -84,6 +85,7 @@ pub fn parse_library(source: &[u8], origin: &str) -> Result<LibraryDeclaration, 
         origin,
         tokens,
         pos: 0,
+        separated: 0,
         constant_error: None,
     }
     .declaration()
@@ -95,7 +97,10 @@ struct LibraryParser<'a> {
     /// The significant tokens.
     tokens: Vec<Token>,
     pos: usize,
-    /// The first constant that is repeated or not representable, which a
+    /// The token before which a line break may stand: the first one, and one
+    /// after a separator.
+    separated: usize,
+    /// The first constant that is reserved, repeated or not representable, which a
     /// syntax error after it precedes.
     constant_error: Option<Diagnostic>,
 }
@@ -108,7 +113,12 @@ impl LibraryParser<'_> {
         while self.pos < self.tokens.len() {
             self.keyword("let")?;
             let (name, name_range) = self.name()?;
-            if constants.iter().any(|constant| constant.name == name) {
+            if lexer::is_reserved_name(&name) {
+                self.constant_error(
+                    "a library constant cannot have a reserved name",
+                    range(name_range),
+                );
+            } else if constants.iter().any(|constant| constant.name == name) {
                 self.constant_error(
                     "the library already declares this constant",
                     range(name_range),
@@ -171,18 +181,16 @@ impl LibraryParser<'_> {
     }
     /// A newline, or a comma with an optional newline after it.
     fn separator(&mut self) -> Result<(), Diagnostic> {
-        let previous = self.tokens[self.pos - 1].range.end;
+        if self.forbidden_break().is_some() {
+            self.separated = self.pos;
+            return Ok(());
+        }
         if let Some(token) = self.token()
             && token.kind == K::Punct
             && self.spelling(token) == ","
         {
             self.pos += 1;
-            return Ok(());
-        }
-        let next = self
-            .token()
-            .map_or(self.text.len(), |token| token.range.start);
-        if self.text[previous..next].contains('\n') {
+            self.separated = self.pos;
             return Ok(());
         }
         Err(self.unexpected("expected a new line or a comma"))
@@ -192,9 +200,6 @@ impl LibraryParser<'_> {
         let Some(first) = self.token().cloned() else {
             return Err(self.unexpected("expected a literal"));
         };
-        if first.line != self.tokens[self.pos - 1].line {
-            return Err(self.unexpected("expected a literal on the same line"));
-        }
         let spelling = self.spelling(&first).to_owned();
         let single = text_range(first.range.start, first.range.end);
         match first.kind {
@@ -216,10 +221,7 @@ impl LibraryParser<'_> {
             self.pos += 1;
         }
         let number = match self.token() {
-            Some(token)
-                if token.line == first.line
-                    && matches!(token.kind, K::Integer | K::BigInteger | K::Float) =>
-            {
+            Some(token) if matches!(token.kind, K::Integer | K::BigInteger | K::Float) => {
                 token.clone()
             }
             _ => return Err(self.unexpected("expected a literal")),
@@ -256,17 +258,41 @@ impl LibraryParser<'_> {
         self.pos += 1;
         Ok((value, text_range(whole.start, whole.end)))
     }
+    /// The current token, unless a line break that cannot stand there
+    /// precedes it.
     fn token(&self) -> Option<&Token> {
+        if self.forbidden_break().is_some() {
+            return None;
+        }
         self.tokens.get(self.pos)
+    }
+    /// The end of the previous token's line, if the line ends before the
+    /// current token and no separator allows it.
+    fn forbidden_break(&self) -> Option<usize> {
+        if self.pos == self.separated {
+            return None;
+        }
+        let previous = self.tokens[self.pos - 1].range.end;
+        let next = self
+            .tokens
+            .get(self.pos)
+            .map_or(self.text.len(), |token| token.range.start);
+        let passed = &self.text[previous..next];
+        let line = &passed[..passed.find('\n')?];
+        Some(previous + line.strip_suffix('\r').unwrap_or(line).len())
     }
     fn spelling(&self, token: &Token) -> &str {
         &self.text[token.range.clone()]
     }
-    /// A syntax error at the current token, or at the zero-width end.
+    /// A syntax error at the current token, or at the zero-width end of the
+    /// file or of a line that cannot end there.
     fn unexpected(&self, message: &str) -> Diagnostic {
         let at = match self.token() {
             Some(token) => token.range.clone(),
-            None => self.text.len()..self.text.len(),
+            None => {
+                let end = self.forbidden_break().unwrap_or(self.text.len());
+                end..end
+            }
         };
         self.error(DiagnosticCode::LibrarySyntax, message, at)
     }
@@ -335,8 +361,18 @@ mod tests {
         use DiagnosticCode::{LibraryConstant, LibrarySyntax};
         assert_eq!(failure("library A"), (LibrarySyntax, 9..9));
         assert_eq!(failure("library A let x = 1"), (LibrarySyntax, 10..13));
-        assert_eq!(failure("library A\nlet x =\n1"), (LibrarySyntax, 18..19));
-        assert_eq!(failure("library A\nlet x = -\n1"), (LibrarySyntax, 20..21));
+        assert_eq!(failure("library A\nlet x =\n1"), (LibrarySyntax, 17..17));
+        assert_eq!(failure("library A\nlet x = -\n1"), (LibrarySyntax, 19..19));
+        assert_eq!(
+            failure("library # n\r\nA\nlet x = 1"),
+            (LibrarySyntax, 11..11)
+        );
+        assert_eq!(failure("library A\nlet x =\n"), (LibrarySyntax, 17..17));
+        assert_eq!(failure("library A\n, let x = 1"), (LibrarySyntax, 10..11));
+        assert_eq!(
+            failure("library A,\n\nlet line = 1"),
+            (LibraryConstant, 16..20)
+        );
         // `1e` is the int 1 and then the name e.
         assert_eq!(failure("library A\nlet x = 1e\n"), (LibrarySyntax, 19..20));
         assert_eq!(failure("library A\nlet x = 1.\n"), (LibrarySyntax, 19..20));

@@ -285,9 +285,9 @@ clause: [until 0] -9..9
 
 [Alternatives](../spec/1.0/reading.md#alternatives) define conditional
 readers, vocabularies, layouts tables and ordered choices. Keep `then` and `else` on the
-line of the reader before them when it fits. Join `} else {` as for
-blocks (R9). After `} else`, an `else if` condition, its `then` and
-`else` groups and a scalar `else` reader break as a header of their own
+line of the reader before them. Join `} else {` as for
+blocks (R9). After `} else`, an `else if` condition and a scalar `else`
+reader break as a header of their own
 (see [Line breaking](#line-breaking)). Put one space on each side of `|` between labels, and of
 `=>` in a layouts table, whose entries each take a line, like the
 statements of a body (R16). A choice puts each branch on its own line in
@@ -507,33 +507,31 @@ the statement or arm's indentation, with another two spaces for each
 nested broken expression. Continuations never align with an earlier token.
 Existing comments and blank lines are hard breaks and take priority.
 
+The Specification permits a line break inside a statement only
+[at a few places](../spec/1.0/reading.md#source): inside parentheses and
+brackets, after a binary operator, after the `:` or `=` of a declaration,
+after the `|` between labels, before a check's message and before the
+reader of an `after` arm. The formatter breaks nowhere else. Options and
+the string arguments of a setting therefore stay on their statement's line
+(R8, R13), and so do `then` and `else` (R16).
+
 1. If a check has a message, move the message to a continuation line before
    breaking its expression. Keep an attached trailing comment after the
    message.
-2. For a declaration, type, check or sections header, move its option
-   groups onto continuation lines before breaking expressions in its
-   head. Break every group onto its own line: `layout path`, a
-   conditional reader's `then reader` and `else reader` (R16), a check's
-   `at path`, and a sections header's `until` terminator and `skip other`.
-   Keep keyword pairs such as `until eof`, `skip other`, and
-   `ignore blank lines` together. The header ends at its first `{`. When
-   a conditional's `then` reader has a block, the text after its `} else`
-   is a header of its own, up to its next `{` or the conditional's end:
-   it breaks by these rules at the indentation of the closing brace, and
-   `else` stays on the brace's line.
-3. If a string list still needs wrapping, break before its first string
-   and put every string on a separate continuation line. This applies to
-   `comment` and to labels, whose `|` ends the line before each label
-   (R17). For a single string argument to another keyword, break before
-   that argument if doing so makes the line fit. Keep format-name
-   components glued.
-4. Within an expression, break at its loosest binary precedence level
+2. If labels still need wrapping, keep the first after `one of` or the arm's
+   colon and put every other label on a continuation line. The `|` ends the
+   line before it (R17).
+3. Within an expression, break at its loosest binary precedence level
    that has an operator outside parentheses. Break after every operator
    at that level, keeping the operator on the preceding line. Recursively
    break operands that still exceed the width. Never break after `..` or
    `..<`: a newline there would end an open range. Break inside the
-   bounds instead.
-5. If a call still needs wrapping, break after `(`, put every argument
+   bounds instead. The header of a statement ends at its first `{`. When
+   a conditional's `then` reader has a block, the text after its `} else`
+   is a header of its own, up to its next `{` or the conditional's end:
+   its expressions break at the indentation of the closing brace, and
+   `else` stays on the brace's line.
+4. If a call still needs wrapping, break after `(`, put every argument
    on its own continuation line, and put `)` on a separate line at the
    call's starting indentation. For a comprehension, first break after
    its colon; if its binding, domain and filter still do not fit, also
@@ -541,16 +539,17 @@ Existing comments and blank lines are hard breaks and take priority.
    indent the filter two more spaces (R18). Put its closing `)` on a
    separate line. Apply the expression rules to the domain, filter and
    body.
-6. Parenthesized expressions, complex indices and a repetition's count
+5. Parenthesized expressions, complex indices and a repetition's count
    may break after their opener and before their closer in the same way
    (R19). A matrix's dimensions break only when one is not a plain name
    or literal. Keep unary operators with their operands and keep postfix
-   names, dots, and simple bracket suffixes together. If an expression
-   has no internal break, break before it, after its introducing keyword,
-   `=`, or declaration `:`, when this makes the line fit. An expression
-   inside a nested reader, such as a matrix's element range or a
-   conditional's condition, does not move. If none of these breaks
-   helps, allow the remaining indivisible group to exceed the width.
+   names, dots, and simple bracket suffixes together. If the reader or
+   expression after the `:` or `=` of a declaration has no internal break,
+   break before it when this makes the line fit. No other expression
+   moves: one after a keyword, such as an option's argument, and one inside
+   a nested reader, such as a conditional's condition, stay in place. If
+   none of these breaks helps, allow the remaining indivisible group to
+   exceed the width.
 
 A sections arm never breaks, except that an `after` arm may break before
 its reader when the arm's first line does not fit (R10). Put an opening
@@ -581,12 +580,10 @@ type Packing = layouts {
 }
 packing: Packing
 dimension: 1..
-weights: matrix[dimension, dimension] 0..
-  layout packing
+weights: matrix[dimension, dimension] 0.. layout packing
 use_coordinates: 0..1
-node: if use_coordinates == 1
-  then 0..100
-  else 0..1000000
+node: if use_coordinates ==
+  1 then 0..100 else 0..1000000
 ```
 
 ### An expression and message at width 40
@@ -611,8 +608,8 @@ check first_value > 0 &&
   second_value > 0 &&
   third_value > 0
   "all values must be positive"
-check first_value <= second_value
-  at second_value
+check first_value <=
+  second_value at second_value
   "values must not decrease"
 ```
 
@@ -629,12 +626,8 @@ metric:Metric
 After:
 
 ```iris
-comment
-  "LONG_COMMENT_PREFIX"
-  "ANOTHER_COMMENT_PREFIX"
-  "THIRD_COMMENT_PREFIX"
-type Metric = one of
-  "EXPLICIT" |
+comment "LONG_COMMENT_PREFIX" "ANOTHER_COMMENT_PREFIX" "THIRD_COMMENT_PREFIX"
+type Metric = one of "EXPLICIT" |
   "EUC_2D" |
   "CEIL_2D" |
   "GEO"
@@ -693,10 +686,9 @@ sections until "EOF" skip other {
 }
 ```
 
-Apart from an open range, line breaks do not end expressions. The
-formatter uses the parsed
-structure to distinguish a continuation from the next statement.
-Whitespace changes must preserve both tokenization and the syntax tree.
+The formatter uses the parsed structure to distinguish a continuation from
+the next statement. Whitespace changes must preserve both tokenization and
+the syntax tree.
 
 ## Survey of Iris 0.1 examples
 
@@ -780,16 +772,16 @@ hand predates them, so their reasons rest on consistency with R1–R14.
 | R5: expression and dimension punctuation | Tight brackets, dots, parentheses, and call openers; one space after commas. Keep a separating space on both sides of a field dot when gluing would change tokens. | Space inside delimiters, compact commas, or break postfix chains freely. | Gecode has 7 tight bracket openers, 5 tight field dots, and 20 tight calls, with no competing style. The Specification has 228, 25, and 102 respectively. Its 51 commas are compact; comma spacing is a deliberate readability departure. The token-boundary exception is required for meaning, with zero surveyed examples. |
 | R6: colons | No space before `:`, one after, for declarations and comprehensions. | Compact colons or spaces on both sides. | Gecode uses this for all 18 source colons; the Specification has 100 spaced-after and 359 compact. Keeping Gecode's style changes common reader specs least. Capture colons remain inside unchanged strings. |
 | R7: ranges | Attach `..` and `..<` to present bounds; when wrapping, break after the range operator. | Spaces around the range operator, or a break before it. | All 9 Gecode and 26 Specification source range operators attach to their bounds. Neither sample has a wrapped range; breaking after the operator follows Gecode's one binary-expression continuation. |
-| R8: keyword arguments and options | One separating space; keep arguments and options flat when they fit and in source order. | Put every option or message on its own line even when short. | All 6 Gecode input settings, 6 format declarations, and its 2 declaration options use one separating space. The Specification has 26 settings with string arguments, 3 format declarations, and 47 declaration or alphabet options with the same spacing. No option or message is wrapped separately. Preserving order is required for meaning. |
+| R8: keyword arguments and options | One separating space; keep arguments and options on the statement's line and in source order. | Put every option or message on its own line even when short. | All 6 Gecode input settings, 6 format declarations, and its 2 declaration options use one separating space. The Specification has 26 settings with string arguments, 3 format declarations, and 47 declaration or alphabet options with the same spacing. No option or message is wrapped separately. Preserving order is required for meaning. The 1.0 Specification permits no line break before an option. |
 | R9: braces and conditional joins | Opening brace after the header; expand nonempty blocks; compact empty `{}`; join `} else` and `} else if` unless comments or blank lines intervene. Keep an else-declaration on that line. | Keep short bodies inline, expand empty bodies, or put braces and `else` on separate lines. | Gecode has 15 multiline and 8 inline bodies. Expanding the latter makes the settled one-statement-per-line rule uniform. All 15 multiline openings follow the header; its sole `else` and all 10 in the Specification share a closing-brace line. The Specification has 24 compact empty bodies; Gecode has none. |
 | R10: sections arms | One arm per line, modifiers on its pattern line, expanded body indented another two spaces. Preserve bodyless arms. In 1.0, an arm keeps its modifier, name, labels and reader on one line; only an `after` arm, which the Specification lets break before its reader, breaks there. | Inline short arms or put modifiers on separate lines. | All 9 Gecode bodyless arms occupy their own line; both multiline and inline arm bodies occur. The two inline nonogram arm bodies expand under R9. There are no comments between arms in the sample. |
-| R11: width measurement and overflow | Count Unicode scalar values; permit overflow for protected tokens, comments, and groups with no useful permitted break. | Count UTF-8 bytes or terminal display cells; treat the width as a hard limit. | Gecode already has 3 lines over 100; the Specification has 10. Neither has a Unicode-width layout example. Scalar counting is predictable without a terminal or font; a hard limit would require rewriting some string or comment contents. |
+| R11: width measurement and overflow | Count Unicode scalar values; permit overflow for protected tokens, comments, and groups with no useful permitted break. | Count UTF-8 bytes or terminal display cells; treat the width as a hard limit. | Gecode already has 3 lines over 100; the Specification has 10. Neither has a Unicode-width layout example. Scalar counting is predictable without a terminal or font; a hard limit would require rewriting some string or comment contents. A line that has no permitted break exceeds the width too. |
 | R12: continuation indentation and expressions | Two additional spaces per continuation level; break after every operator at the loosest available precedence before recursing. Keep fitting constructs flat. | Align continuations under an operand, use four extra spaces, or put operators at line starts. | Gecode's only wrapped expression uses a trailing `||` and six additional spaces. Two additional spaces follows the settled brace indentation without column alignment. There is only one wrapped expression in the Specification too. The exact recursive policy has no existing example. |
-| R13: messages, options, and string lists | Move a check message first, then option groups, then string items, before breaking expressions; vertical lists when broken, brace after last header token. | Break expressions first, greedily pack continued list items, or move the opening brace to its own line. | Neither corpus supplies a wrapped message, option list, or string list. This keeps checks and declarations readable while retaining Gecode's compact common case. The priority and vertical layout are design choices rather than surveyed conventions. |
-| R14: calls, comprehensions, and delimiters | Broken calls have one argument per line and a separate closer. Break comprehensions after `:` first. Break inside parentheses and brackets only as needed, retaining unary and simple postfix groups. Move an expression with no internal break after its introducer if that makes it fit. | Pack arguments on continuation lines or align them under the opener. | All 20 Gecode calls and 102 Specification calls attach the opener; neither corpus supplies a wrapped argument list or an expression moved after its introducer. This supplies a consistent fallback at narrow widths without introducing alignment or changing tokens. |
+| R13: messages, options, and string lists | Move a check message to its own line before breaking its expression. Options and the strings of `comment` do not move, and the brace follows the last header token. | Move option groups and string items to their own lines, break expressions first, or move the opening brace to its own line. | Neither corpus supplies a wrapped message, option list, or string list. Moving the message keeps checks readable while retaining Gecode's compact common case. Until 2026-12-29 option groups and string items moved too; the 1.0 Specification permits no line break before them. |
+| R14: calls, comprehensions, and delimiters | Broken calls have one argument per line and a separate closer. Break comprehensions after `:` first. Break inside parentheses and brackets only as needed, retaining unary and simple postfix groups. Move an expression with no internal break after its introducer if that makes it fit and the introducer is the `:` or `=` of a declaration. | Pack arguments on continuation lines or align them under the opener. | All 20 Gecode calls and 102 Specification calls attach the opener; neither corpus supplies a wrapped argument list or an expression moved after its introducer. This supplies a consistent fallback at narrow widths without introducing alignment or changing tokens. The 1.0 Specification permits no line break after a keyword. |
 | R15: statement commas | Keep each comma after the statement, field or arm it ends, with no space before it, and start the next on its own line. | Remove commas, or keep comma-separated statements on one line. | The formatter changes only whitespace, so a comma stays. One statement per line is a fixed point, and R9 already expands the short records that the draft Specification writes on one line. |
-| R16: conditional readers, layouts tables and choices | Treat `then reader` and `else reader` as option groups: flat when they fit, otherwise each on its own continuation line. Join `} else {` as in R9. Put each layouts entry and each choice branch on its own line, like a body. | Break inside the condition first, or keep a layouts table or a choice inline. | Breaking option groups first follows R13. Joining `} else` follows the 0.1 `if` statement. A layouts table maps words to orders like a small body, and the TSPLIB tables have up to nine entries. A choice's branches are ordered like statements, and each has a block of its own. |
-| R17: labels | One space around `\|`. When labels overflow, put each on its own continuation line, ending the line before it with `\|`. | Put `\|` at the start of a line, or pack several labels per line. | Labels are a string list (R13), and R12 keeps operators at line ends. TSPLIB's metric vocabulary has five labels. |
+| R16: conditional readers, layouts tables and choices | Keep `then reader` and `else reader` on the statement's line, like options. Join `} else {` as in R9. Put each layouts entry and each choice branch on its own line, like a body. | Give `then` and `else` each a continuation line, or keep a layouts table or a choice inline. | The 1.0 Specification permits no line break before `then` or `else`. Joining `} else` follows the 0.1 `if` statement. A layouts table maps words to orders like a small body, and the TSPLIB tables have up to nine entries. A choice's branches are ordered like statements, and each has a block of its own. |
+| R17: labels | One space around `\|`. When labels overflow, keep the first in place and put each other label on its own continuation line, ending the line before it with `\|`. | Put `\|` at the start of a line, or pack several labels per line. | R12 keeps operators at line ends, and the 1.0 Specification permits a line break after `\|` but none before the first label. TSPLIB's metric vocabulary has five labels. |
 | R18: comprehension filters | One space around `where`. When the head still overflows after breaking after `(`, break before `where` and indent the filter two more spaces. | Break inside the filter's condition first. | The filter belongs to the binding's line, so it continues that line rather than starting a new item; R14 breaks a comprehension's head before its parts. |
 | R19: repetition counts | Keep `[count]` attached and tight. When it overflows, break after `[` and before `]`, like parenthesized expressions, then break the count inside. A nested reader's expressions do not move after their keyword. | Break the count's operators first, leaving `]` on the last operand's line, or move a matrix's element range to its own line. | A repetition count is the only bracketed expression a 1.0 reader prefix has; R14 already breaks delimiters this way. Moving a nested range would separate it from the reader it bounds. |
 

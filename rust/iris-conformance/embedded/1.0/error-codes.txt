@@ -43,3 +43,4 @@ E-EVAL-LAYOUT evaluation
 E-CHECK-FAILED check
 E-EXPORT-SCHEMA export
 E-EXPORT-NAME export
+E-EXPORT-VALUE export

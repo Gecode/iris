@@ -188,6 +188,46 @@ pub(crate) fn is_name(text: &str) -> bool {
         && text.bytes().all(is_name_character)
 }
 
+/// Names that a declaration, a `let` or a library constant may not have.
+const RESERVED_NAMES: &[&str] = &[
+    "true",
+    "false",
+    "until",
+    "line",
+    "int",
+    "float",
+    "word",
+    "rest",
+    "format",
+    "comment",
+    "stop",
+    "ignore",
+    "separators",
+    "param",
+    "instances",
+    "let",
+    "type",
+    "check",
+    "expect",
+    "skip",
+    "sections",
+    "if",
+    "raw",
+    "chars",
+    "keyed",
+    "matrix",
+    "choice",
+    "bigint",
+    "decimal",
+    "one",
+    "layouts",
+];
+/// Whether Source reserves the name `text`.
+#[doc(hidden)]
+pub fn is_reserved_name(text: &str) -> bool {
+    RESERVED_NAMES.contains(&text)
+}
+
 /// A scanned string literal: where its token ends, and its first failure.
 struct StringScan {
     end: usize,
@@ -259,7 +299,9 @@ fn scan_string(source: &str, start: usize) -> StringScan {
                         ),
                         end,
                     });
-                    offset = end;
+                    // A quote or line break that ends the escape also ends
+                    // the string.
+                    offset = end - usize::from(end > offset + 2 && ends_string(bytes[end - 1]));
                 }
             },
             _ => offset += source[offset..].chars().next().expect("not EOF").len_utf8(),
@@ -268,9 +310,14 @@ fn scan_string(source: &str, start: usize) -> StringScan {
     unclosed(offset, failure)
 }
 
+/// Whether `byte` ends a string literal, closed or not.
+fn ends_string(byte: u8) -> bool {
+    matches!(byte, b'"' | b'\n' | b'\r')
+}
+
 /// The offset after the valid escape at `offset`, or the end of the invalid
 /// escape there: the character after the backslash, or more of a `\u{...}`
-/// escape. An escape cannot run into a quote or a line break.
+/// escape.
 fn scan_escape(source: &str, offset: usize) -> Result<usize, usize> {
     let bytes = source.as_bytes();
     match bytes.get(offset + 1) {
@@ -286,7 +333,7 @@ fn scan_escape(source: &str, offset: usize) -> Result<usize, usize> {
 
 /// Scans `{h...}` at `offset`: one to six hex digits naming a Unicode scalar.
 /// An invalid escape ends after the first character that cannot continue
-/// it, unless that character ends the string or its line.
+/// it, also when that character ends the string or its line.
 fn scan_unicode_escape(source: &str, offset: usize) -> Result<usize, usize> {
     let bytes = source.as_bytes();
     if bytes.get(offset) != Some(&b'{') {
@@ -298,10 +345,7 @@ fn scan_unicode_escape(source: &str, offset: usize) -> Result<usize, usize> {
         end += 1;
     }
     if bytes.get(end) != Some(&b'}') {
-        return Err(match source[end..].chars().next() {
-            None | Some('"' | '\n' | '\r') => end,
-            Some(ch) => end + ch.len_utf8(),
-        });
+        return Err(end + source[end..].chars().next().map_or(0, char::len_utf8));
     }
     let digits = &bytes[digits_start..end];
     let scalar = (1..=6).contains(&digits.len()).then(|| {

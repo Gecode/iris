@@ -8,7 +8,7 @@ TypeScript bindings read 1.0 records through the Rust reader.
 Each entry gives a reason and the task that owns the missing behavior.
 The Rust driver test executes every case and rejects stale entries,
 unexpected passes and failures with no entry. The Rust reader has finished
-every step, so the file has no entries: all 271 cases of the opening job
+every step, so the file has no entries: all 272 cases of the opening job
 shop, DIMACS CNF and PSPLIB, QAPLIB and time windows, Nonogram and DIMACS
 colouring, TSPLIB and CVRPLIB, WCNF and ordered choices, whole files and
 instances, and libraries, parameters and dzn steps must pass. Transport
@@ -59,7 +59,7 @@ The historical workflow checks out
 runs its exact saved Rust tests, including corpus discovery, builder and
 view checks, formatting and archive integration. It preserves all 971
 historical cases, including the 49 format cases. The live workflow runs the
-current workspace and every draft case. The 269 extracted examples,
+current workspace and every draft case. The 270 extracted examples,
 the two hand-written opening failures, the carried cases and the `rules/`
 cases remain separate from the archive.
 
@@ -99,7 +99,7 @@ views and `view_soundness`, read the roots in `CORPUS_ROOTS` of
 
 `cpp.json` accounts for the C++ driver in the same form, with `"driver":
 "cpp"`. The C++ reader handles every step, so the file has no entries: all
-271 cases of the opening job shop, DIMACS CNF and PSPLIB, QAPLIB and time
+272 cases of the opening job shop, DIMACS CNF and PSPLIB, QAPLIB and time
 windows, Nonogram and DIMACS colouring, TSPLIB and CVRPLIB, WCNF and
 ordered choices, whole files and instances, and libraries, parameters and
 dzn steps must pass. A later draft case that the reader does not handle
@@ -114,7 +114,7 @@ accounting itself:
 It prints each unfinished case and each problem, and fails on a listed
 pass, an unlisted failure, a stale or malformed entry, or a crash, timeout
 or malformed output. The `conformance-gaps` and `conformance-required`
-tests of `cpp/` run it and the 271 required cases; `conformance-gaps` runs
+tests of `cpp/` run it and the 272 required cases; `conformance-gaps` runs
 the format cases too.
 
 The C++ test families that use the 0.1 API, corpus or tools are not in the

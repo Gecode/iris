@@ -24,6 +24,8 @@ pub use checks::{ParseCheck, ParseCheckKind};
 pub use diagnostic::{Diagnostic, DiagnosticCode, DiagnosticPhase, SourceLocation};
 pub use excerpt::{Excerpt, SHOWN_BYTES, shown_len, shown_text};
 pub use format::{FormatEdit, FormatError, FormatOptions, RangeFormat, format, format_range};
+#[doc(hidden)]
+pub use lexer::is_reserved_name;
 pub use library::{DeclaredConstant, LibraryDeclaration, LiteralValue, parse_library};
 pub use rowan::{TextRange, TextSize, WalkEvent};
 pub use suggestion::{SUGGESTION_CANDIDATES, closest_name};

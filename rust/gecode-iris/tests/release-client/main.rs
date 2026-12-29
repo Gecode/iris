@@ -138,7 +138,7 @@ fn preparation() -> Spec {
     assert_eq!(error.code.as_str(), "E-LIBRARY-SYNTAX");
     let location = error.spec_location().unwrap();
     assert_eq!(location.origin.as_deref(), Some("broken.iris-library"));
-    assert_eq!(location.line, Some(3));
+    assert_eq!(location.line, Some(2));
     declared
 }
 

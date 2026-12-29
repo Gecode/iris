@@ -119,6 +119,9 @@ struct Temporary {
 struct RecordStart {
   std::size_t entry{};
   std::optional<std::size_t> first_token{};
+  /// The computed values before the first token, whose input the record's
+  /// start will be
+  Seq<Cell> computed{};
 
   [[nodiscard]] std::size_t start() const {
     return first_token.value_or(entry);
@@ -294,6 +297,9 @@ private:
                            Bytes bytes);
   /// Note that the current record has read input at `start`
   void note_read(std::size_t start);
+  /// Return the origin of a computed value that is appended to `column`: the
+  /// start of the record being read, also when its first token comes later
+  Origin computed(std::size_t column);
   [[nodiscard]] std::string_view input_text(Bytes bytes) const {
     return input_.bytes.substr(bytes.start, bytes.end - bytes.start);
   }
@@ -425,8 +431,8 @@ private:
   /// fills only an optional place and elsewhere fails at `range`
   void copy(const Evaluated &value, std::size_t column, CopyMode mode,
             Bytes range);
-  [[nodiscard]] Origin copied(std::optional<Cell> location,
-                              CopyMode mode) const;
+  Origin copied(std::optional<Cell> location, std::size_t column,
+                CopyMode mode);
   /// Note the array that `column` just appended, which starts at its
   /// first element or else at `entry`
   void finish_collection(std::size_t column, std::size_t entry);

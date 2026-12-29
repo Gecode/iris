@@ -55,7 +55,7 @@ endif()
 # of the reader-case table. The last step runs to the end of the table
 # when no later step follows it.
 set(required_steps 8)
-set(required_count 271)
+set(required_count 272)
 file(READ "${REPOSITORY}/docs/1.0-reader-cases.md" table)
 string(FIND "${table}" "\n## 0. " start)
 math(EXPR last "${required_steps} - 1")

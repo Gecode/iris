@@ -1,0 +1,5 @@
+# Derivation: The literal has type int whatever its size, so + mixes bigint and int. That error,
+#   at [7,8), starts before the number.
+operation = "parse"
+section = "spec/1.0/operations.md#exact-diagnostic-spans"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"

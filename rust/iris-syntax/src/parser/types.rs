@@ -105,7 +105,7 @@ impl Parser<'_> {
         let lower = if self.at("..") || self.at("..<") {
             None
         } else {
-            Some(self.expression()?)
+            Some(self.sum()?)
         };
         if !self.at("..") && !self.at("..<") {
             return match lower {
@@ -137,31 +137,39 @@ impl Parser<'_> {
     /// `[n]`, `[n as i]`, a range such as `[0..]`, `[until blank]`,
     /// `[until blank or eof]` or a sentinel such as `[until 0]`.
     fn repetition(&mut self) -> PResult {
-        self.bump();
-        if self.at("until") {
-            self.start(K::Until);
-            self.bump();
-            let result = self.terminator();
-            self.finish();
-            result?;
-        } else if !self.at("]") {
-            let checkpoint = self.builder.checkpoint();
-            let lower = if self.at("..") || self.at("..<") {
-                None
-            } else {
-                Some(self.expression()?)
-            };
-            if self.at("..") || self.at("..<") {
-                self.builder.start_node_at(checkpoint, K::Range.into());
-                let result = self.range_tail(lower.is_some());
-                self.finish();
+        self.bracketed(|parser| {
+            if parser.at("until") {
+                parser.start(K::Until);
+                parser.bump();
+                let result = parser.terminator();
+                parser.finish();
                 result?;
-            } else if self.eat("as") {
-                self.described_name("a name for the index")?;
+            } else if !parser.at("]") {
+                parser.count()?;
             }
-        }
-        self.require("]")?;
+            parser.require("]")
+        })?;
         self.read_type()
+    }
+    /// `n`, `n as i` or a range, inside the brackets of a repetition.
+    fn count(&mut self) -> PResult {
+        let checkpoint = self.builder.checkpoint();
+        let lower = if self.at("..") || self.at("..<") {
+            None
+        } else {
+            Some(self.expression()?)
+        };
+        // A bound is a sum, so no range follows a condition.
+        if lower != Some(ExpressionForm::Condition) && (self.at("..") || self.at("..<")) {
+            self.builder.start_node_at(checkpoint, K::Range.into());
+            let result = self.range_tail(lower.is_some());
+            self.finish();
+            return result;
+        }
+        if self.eat("as") {
+            self.described_name("a name for the index")?;
+        }
+        Ok(())
     }
     /// The dimensions, the scalar element and the row boundary of a matrix:
     /// none, `strict`, `wrapped` or a `layout` path.
@@ -169,13 +177,16 @@ impl Parser<'_> {
         self.bump();
         self.trivia();
         self.start(K::Dimension);
-        let dimensions = (|| {
-            self.require("[")?;
-            self.expression()?;
-            self.require(",")?;
-            self.expression()?;
-            self.require("]")
-        })();
+        let dimensions = if self.at("[") {
+            self.bracketed(|parser| {
+                parser.expression()?;
+                parser.require(",")?;
+                parser.expression()?;
+                parser.require("]")
+            })
+        } else {
+            self.require("[")
+        };
         self.finish();
         dimensions?;
         if self.at("[") || self.at("{") || self.at("line") || self.at("matrix") {
@@ -246,7 +257,7 @@ impl Parser<'_> {
     /// matrix layouts.
     fn layouts(&mut self) -> PResult {
         self.bump();
-        self.require("{")?;
+        self.require_open("{")?;
         while !self.at("}") {
             if self.eof() {
                 return self.fail(C::Syntax, "missing '}'");
@@ -256,7 +267,7 @@ impl Parser<'_> {
             let result = self.packing();
             self.finish();
             result?;
-            if !self.eat(",") && !self.at("}") && !self.newline_before() {
+            if !self.separated() {
                 return self.fail(C::Syntax, "expected a newline or comma between layouts");
             }
         }
@@ -266,7 +277,7 @@ impl Parser<'_> {
     /// tagged record.
     fn choice(&mut self) -> PResult {
         self.bump();
-        self.require("{")?;
+        self.require_open("{")?;
         while !self.at("}") {
             if self.eof() {
                 return self.fail(C::Syntax, "missing '}'");
@@ -276,7 +287,7 @@ impl Parser<'_> {
             let result = self.branch();
             self.finish();
             result?;
-            if !self.eat(",") && !self.at("}") && !self.newline_before() {
+            if !self.separated() {
                 return self.fail(C::Syntax, "expected a newline or comma between branches");
             }
         }
@@ -377,15 +388,14 @@ impl Parser<'_> {
             _ => self.fail(C::Syntax, "expected 'blank' or a sentinel literal"),
         }
     }
-    /// After a range operator: the upper bound, which must start on the same
-    /// line, and is required unless the range has a lower bound and is
-    /// inclusive.
+    /// After a range operator: the upper bound, which a line break outside
+    /// brackets leaves out, and which is required unless the range has a
+    /// lower bound and is inclusive.
     fn range_tail(&mut self, has_lower: bool) -> PResult {
         let exclusive = self.at("..<");
-        let line = self.line();
         self.bump();
-        if self.line() == line && self.upper_bound_ahead() {
-            self.expression().map(|_| ())
+        if self.upper_bound_ahead() {
+            self.sum().map(|_| ())
         } else if exclusive || !has_lower {
             self.fail(C::Syntax, "expected an upper bound")
         } else {

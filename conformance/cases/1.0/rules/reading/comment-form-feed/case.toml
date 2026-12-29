@@ -1,0 +1,5 @@
+# Derivation: A form feed cannot occur in a comment either; it is the forbidden character at
+#   [10,11).
+operation = "parse"
+section = "spec/1.0/reading.md#source"
+source = "spec:spec/1.0/reading.md#source"

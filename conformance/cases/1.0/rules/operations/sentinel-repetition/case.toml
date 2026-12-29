@@ -1,0 +1,5 @@
+# Derivation: An int sentinel does not match an array. The span is the prefix of the element
+#   reader, its brackets [13,16).
+operation = "parse"
+section = "spec/1.0/operations.md#exact-diagnostic-spans"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"

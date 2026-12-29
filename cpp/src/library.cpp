@@ -115,6 +115,7 @@ public:
       : text_(text), tokens_(std::move(tokens)) {}
 
   Library parse(Library library) {
+    skip_break();
     keyword("library");
     const detail::Bytes name = this->name();
     separator();
@@ -124,6 +125,8 @@ public:
       keyword("let");
       const detail::Bytes member = this->name();
       const std::string_view member_name = spelling(member);
+      if (detail::is_reserved(member_name))
+        defer("a library constant cannot have a reserved name", member);
       for (const Library::Constant &constant : library.constants_)
         if (constant.name == member_name)
           defer("the library already declares this constant", member);
@@ -165,7 +168,8 @@ private:
       deferred_ = detail::source_error(ErrorCode::LibraryConstant, message,
                                        text_, range);
   }
-  /// Fail at the current token, or at the zero-width end
+  /// Fail at the current token, or at the zero-width end of the declaration
+  /// or of a line that cannot end there
   [[noreturn]] void unexpected(std::string_view message) const {
     fail(ErrorCode::LibrarySyntax, message, peek().range);
   }
@@ -185,23 +189,26 @@ private:
       unexpected("expected a name");
     return tokens_[at_++].range;
   }
-  /// A comma, or a new line before the next token or the end
-  void separator() {
-    if (at(detail::TokenKind::Punct, ",")) {
+  /// Skip the line break at the cursor, if there is one
+  void skip_break() {
+    if (peek().kind == detail::TokenKind::Break)
       at_++;
-      return;
-    }
-    if (!peek().after_break)
+  }
+  /// A new line, or a comma and an optional new line
+  void separator() {
+    if (at(detail::TokenKind::Punct, ","))
+      at_++;
+    else if (peek().kind != detail::TokenKind::Break)
       unexpected("expected a new line or a comma");
+    skip_break();
   }
 
   /// Read a signed number, a string or a boolean on the line of its name,
   /// and set `range` to its text, sign included
   Library::Value literal(detail::Bytes &range) {
     const detail::Token &first = peek();
-    if (first.after_break || (first.kind == detail::TokenKind::End))
-      unexpected(first.after_break ? "expected a literal on the same line"
-                                   : "expected a literal");
+    if (first.kind == detail::TokenKind::Break)
+      unexpected("expected a literal on the same line");
     range = first.range;
     if (first.kind == detail::TokenKind::String) {
       at_++;
@@ -222,7 +229,7 @@ private:
     const bool numeric = (number.kind == detail::TokenKind::Int) ||
                          (number.kind == detail::TokenKind::Big) ||
                          (number.kind == detail::TokenKind::Float);
-    if (!numeric || number.after_break)
+    if (!numeric)
       unexpected("expected a literal");
     range.end = number.range.end;
     const std::string_view digits = spelling(number.range);

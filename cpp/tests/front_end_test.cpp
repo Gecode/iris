@@ -32,11 +32,11 @@ void check(bool condition, std::string_view what,
 
 using iris::detail::TokenKind;
 
-/// The kinds, texts and line breaks of the tokens of `spec`
+/// The kinds and texts of the tokens of `spec`, and where they start
 struct Lexed {
   std::vector<TokenKind> kinds;
   std::vector<std::string> texts;
-  std::vector<bool> breaks;
+  std::vector<std::size_t> starts;
 };
 
 Lexed lex(std::string_view spec) {
@@ -49,7 +49,7 @@ Lexed lex(std::string_view spec) {
             ? std::string_view(token.text)
             : spec.substr(token.range.start,
                           token.range.end - token.range.start));
-    lexed.breaks.push_back(token.after_break);
+    lexed.starts.push_back(token.range.start);
   }
   return lexed;
 }
@@ -69,17 +69,28 @@ iris::Error lex_error(std::string_view spec) {
 void tokenizes_statements() {
   const Lexed lexed = lex("n: 1..<m # comment\r\nx = -3, y\n\"a\\tb\\u{41}\"");
   const std::vector<TokenKind> kinds{
-      TokenKind::Name, TokenKind::Punct, TokenKind::Int,   TokenKind::Punct,
-      TokenKind::Name, TokenKind::Name,  TokenKind::Punct, TokenKind::Punct,
-      TokenKind::Int,  TokenKind::Punct, TokenKind::Name,  TokenKind::String,
-      TokenKind::End};
+      TokenKind::Name,  TokenKind::Punct,  TokenKind::Int,   TokenKind::Punct,
+      TokenKind::Name,  TokenKind::Break,  TokenKind::Name,  TokenKind::Punct,
+      TokenKind::Punct, TokenKind::Int,    TokenKind::Punct, TokenKind::Name,
+      TokenKind::Break, TokenKind::String, TokenKind::End};
   check(lexed.kinds == kinds, "token kinds");
-  const std::vector<std::string> texts{"n", ":", "1", "..<", "m",     "x", "=",
-                                       "-", "3", ",", "y",   "a\tbA", ""};
+  const std::vector<std::string> texts{"n", ":", "1", "..<",   "m",
+                                       "",  "x", "=", "-",     "3",
+                                       ",", "y", "",  "a\tbA", ""};
   check(lexed.texts == texts, "token texts");
-  const std::vector<bool> breaks{false, false, false, false, false, true, false,
-                                 false, false, false, false, true,  false};
-  check(lexed.breaks == breaks, "line breaks before tokens");
+  // A break is at the end of its line, after a comment
+  check(lexed.starts[5] == 18, "the break after a comment");
+}
+
+void breaks_lines_outside_brackets() {
+  const Lexed lexed = lex("\n\nx = (1\n+ a[\n0]) # c\n\n");
+  const std::vector<std::string> texts{"",  "x", "=", "(", "1", "+", "a",
+                                       "[", "0", "]", ")", "",  ""};
+  check(lexed.texts == texts, "the breaks inside brackets are blanks");
+  check(lexed.kinds.front() == TokenKind::Break, "a leading break");
+  check(lexed.kinds[lexed.kinds.size() - 2] == TokenKind::Break,
+        "one break for two line ends");
+  check(lexed.starts[lexed.starts.size() - 2] == 21, "the final break");
 }
 
 void classifies_numbers() {
@@ -142,6 +153,7 @@ void limits_nesting() {
 int main() {
   try {
     tokenizes_statements();
+    breaks_lines_outside_brackets();
     classifies_numbers();
     rejects_characters_and_strings();
     limits_nesting();

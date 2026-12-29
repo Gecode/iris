@@ -103,7 +103,7 @@ fn a_library_from_standard_input_takes_its_name() {
     );
     assert_eq!(checked.status.code(), Some(1));
     assert!(
-        String::from_utf8_lossy(&checked.stderr).starts_with("shop.iris:3:1: "),
+        String::from_utf8_lossy(&checked.stderr).starts_with("shop.iris:2:12: "),
         "{checked:?}"
     );
 }

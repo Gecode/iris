@@ -75,7 +75,11 @@ sums = first.a + first.b
 ## 2 Source and settings
 
 A spec is UTF-8. A newline or a comma separates statements, and `#`
-starts a comment to the end of the line. Strings use double quotes with
+starts a comment to the end of the line. A statement continues on the next
+line only inside `(...)` or `[...]`, after a binary operator, after the `:` or
+`=` of a declaration, after the `|` between labels, before the message of a
+`check` and before the body of an `after` arm. So a long expression breaks
+after its operator, never before it. Strings use double quotes with
 the escapes `\n`, `\r`, `\t`, `\"`, `\\` and `\u{...}`. Names are
 case-sensitive ASCII identifiers.
 

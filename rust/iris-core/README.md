@@ -61,7 +61,8 @@ declaration order before any input: a supplied one is read with its token
 reader, and a missing one evaluates its default once. `Data::to_dzn` renders the translation of the Specification's dzn
 section, planned from the result schema before anything is rendered:
 `E-EXPORT-SCHEMA` or `E-EXPORT-NAME` names the first unsupported or colliding
-path, and `Data::write_dzn` writes nothing then.
+path, `E-EXPORT-VALUE` the first string that contains NUL, and
+`Data::write_dzn` writes nothing then.
 `Data::to_dzn_with_options` renders under the read's `ReadOptions`: it
 continues the work budget the read left and stops with
 `HostError::ResourceLimit` or `HostError::Cancelled`. Data a host builds from

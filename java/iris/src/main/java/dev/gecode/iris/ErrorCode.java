@@ -109,7 +109,9 @@ public enum ErrorCode {
   /** A result schema is outside the dzn subset. */
   E_EXPORT_SCHEMA("E-EXPORT-SCHEMA", ErrorClass.EXPORT),
   /** An exported or generated MiniZinc name is reserved, invalid or collides. */
-  E_EXPORT_NAME("E-EXPORT-NAME", ErrorClass.EXPORT);
+  E_EXPORT_NAME("E-EXPORT-NAME", ErrorClass.EXPORT),
+  /** An exported string holds NUL, which a MiniZinc string cannot. */
+  E_EXPORT_VALUE("E-EXPORT-VALUE", ErrorClass.EXPORT);
 
   private final String text;
   private final ErrorClass errorClass;

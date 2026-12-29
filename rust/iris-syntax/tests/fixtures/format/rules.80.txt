@@ -36,9 +36,8 @@ point: if metric == "EXPLICIT" then {
   x = 0,
   y = 0
 }
-size: if first_value == 1
-  then minimum_allowed_value..maximum_allowed_value
-  else 0..9
+size: if first_value ==
+  1 then minimum_allowed_value..maximum_allowed_value else 0..9
 nodes: keyed first_value by id from 1 line {
   id: int,
   x: float

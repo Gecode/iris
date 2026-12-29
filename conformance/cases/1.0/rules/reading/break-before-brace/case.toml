@@ -1,0 +1,5 @@
+# Derivation: A break may follow the opening brace of a choice, not come before it. The error is
+#   empty at the end of the first line, 9.
+operation = "parse"
+section = "spec/1.0/reading.md#source"
+source = "spec:spec/1.0/grammar.lark"

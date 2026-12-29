@@ -1,0 +1,5 @@
+# Derivation: b is computed before its record reads a token. The record starts at its first token,
+#   4, and so does b.
+operation = "read"
+section = "spec/1.0/operations.md#effective-input-sources-and-context"
+source = "spec:spec/1.0/operations.md#effective-input-sources-and-context"

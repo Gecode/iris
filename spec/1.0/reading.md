@@ -12,14 +12,31 @@ the productions that use them. At the start of a section arm `optional`,
 `key` introduces a key path. Write `instances (key)` to use a count
 called key. The grammar checker leaves reserved-name checks to resolution.
 Use LF or CRLF, space and tab. A `#` outside a string starts a comment to the
-end of the line. A newline or comma separates statements. An `after` arm may
-break before its body. Double-quoted strings use `\n`, `\r`, `\t`,
-`\"`, `\\` and `\u{...}` for one Unicode scalar in hex. No
-normalization. Labels use literal text and the whitespace rules below.
+end of the line. A comment holds any character except NUL, a lone CR, a
+vertical tab and a form feed, which source forbids everywhere. Double-quoted
+strings use `\n`, `\r`, `\t`, `\"`, `\\` and `\u{...}` for one Unicode scalar
+in hex. No normalization. Labels use literal text and the whitespace rules below.
 Only patterns allow captures. Parentheses group expressions. Reader
-prefixes apply to the entire reader on their right. A newline, comma,
-closing delimiter or following option ends an open range. The option
-words `subtract`, `layout`, `strict`, `wrapped` and `default` are reserved here.
+prefixes apply to the entire reader on their right. A newline outside
+brackets, a comma, a closing delimiter or a following option ends an open
+range. The option words `subtract`, `layout`, `strict`, `wrapped` and
+`default` are reserved here.
+
+A newline or comma separates statements. A line break, with any blank and
+comment lines after it, can also stand where a statement cannot be complete:
+
+- after `{` and after a comma;
+- inside `(...)` and `[...]`, where it is a blank;
+- after a binary operator, including `is`;
+- after the `:` or `=` of a field, `let`, `type` or `param`;
+- after the `|` between two labels;
+- before the message of a check;
+- before the body of an `after` arm.
+
+A break anywhere else is a syntax error or ends the statement. A line that
+starts with an operator therefore never continues the line before it, and an
+option such as `layout` stays on the line of its reader. Put a long condition
+in parentheses, or name a part of it with `let`.
 
 Put settings and parameters before the first executable
 statement. An optional `format "name"` comes first. Each setting occurs
@@ -169,12 +186,16 @@ A capture has the form
 `{name:T}` with a built-in token reader, a numeric range, `rest` or a
 named scalar reader. For example, `line "p {n:1..} {i:0..<n}"` reads a
 positive size and an index into it. The closing brace ends the range.
+The first closing brace also ends the capture, even inside a string of its
+reader. A named reader holds a vocabulary with a brace.
 Use `{{` and `}}` for literal braces. Check and bind captures from left
 to right. A final `rest` may be empty. Disallow adjacent captures.
 
 Trim outer space and tab. Match runs of pattern space and tab to one
-or more horizontal blanks, except immediately beside a literal colon
-where zero also suffices. Other literal text must match exactly.
+or more horizontal blanks, except immediately beside a literal colon and
+before an empty final `rest`, where zero also suffices. Thus
+`line "v {s:rest}"` accepts `v` with `s` empty. Other literal text must match
+exactly.
 A token capture ends at the next horizontal blank or the end of the
 line. When followed immediately by literal text, end it at the **first**
 occurrence of the first literal scalar within the token instead.

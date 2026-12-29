@@ -18,8 +18,9 @@ impl Data {
     /// Read data follows the translation of the Specification's dzn section,
     /// chosen once from the result schema. A schema outside the export subset
     /// fails with `E-EXPORT-SCHEMA` and an unusable or colliding name with
-    /// `E-EXPORT-NAME`, at the first such schema path and before anything is
-    /// rendered. This renders without a work budget or cancellation; see
+    /// `E-EXPORT-NAME`, at the first such schema path. A string that holds
+    /// NUL, which MiniZinc cannot, fails with `E-EXPORT-VALUE` at the first
+    /// such value. This renders without a work budget or cancellation; see
     /// [`Data::to_dzn_with_options`].
     ///
     /// Data that a host built from flat entries renders as the 0.1 appendix

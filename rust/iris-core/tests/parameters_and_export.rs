@@ -219,6 +219,46 @@ fn an_empty_record_and_a_nonscalar_top_level_record_are_outside_the_subset() {
 }
 
 #[test]
+fn a_string_that_holds_nul_fails_at_its_path_before_any_text() {
+    let value = "E-EXPORT-VALUE".to_owned();
+    let index = |name: &str, index| {
+        Some(vec![
+            PathElement::Field(name.into()),
+            PathElement::Index(index),
+        ])
+    };
+    assert_eq!(
+        export_error("n: int\nws: [2] word\nx: word", "1 a b\0 \0"),
+        (value.clone(), index("ws", 1))
+    );
+    // Columns are written after one another, but values fail in result order.
+    let mut path = index("rows", 0).unwrap();
+    path.push(PathElement::Field("b".into()));
+    assert_eq!(
+        export_error("rows: [2] { a: word, b: word }", "a b\0 c\0 d"),
+        (value.clone(), Some(path))
+    );
+    let mut path = index("cs", 1).unwrap();
+    path.push(PathElement::Field("w".into()));
+    assert_eq!(
+        export_error(
+            "cs: [2] choice { \"s\" => some { w: word }, \"n\" => none {} }",
+            "n s \0"
+        ),
+        (value, Some(path))
+    );
+    // A name error comes first, wherever it stands.
+    assert_eq!(
+        export_error("x: word\nvar: int", "\0 1"),
+        ("E-EXPORT-NAME".to_owned(), fields(&["var"]))
+    );
+    let data = data_of(&spec("a: int\nx: word"), "1 \0");
+    let mut out = Vec::new();
+    assert!(data.write_dzn(&mut out).is_err());
+    assert!(out.is_empty());
+}
+
+#[test]
 fn an_exponent_float_keeps_a_fractional_digit() {
     let data = data_of(&spec("x: float\nys: [2] float"), "1e300 1e17 -1e-5");
     assert_eq!(

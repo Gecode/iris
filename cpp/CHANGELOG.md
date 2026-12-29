@@ -9,6 +9,21 @@
   of a choice reach by one path, also below an array that each arm has: the
   WCNF view reads the clauses of either form with precise handles, where
   `formula_clauses` was one dynamic handle.
+- The parser follows the line break rule of the Specification. A break stands
+  after `{`, a comma, a binary operator, the `:` or `=` of a declaration and
+  the `|` between labels, anywhere inside `(...)` and `[...]`, and before a
+  check's message or the body of an `after` arm. A break anywhere else is an
+  `E-SOURCE-SYNTAX` error at the end of its line or ends the statement, so
+  `x = 1` and a line `- 2` are no longer one expression.
+- An empty final `rest` needs no blank before it. A portable library cannot
+  declare a constant with a reserved name (`E-LIBRARY-CONSTANT`).
+- A string that holds NUL fails dzn export with the new code
+  `E-EXPORT-VALUE` (`ErrorCode::ExportValue`) at its path; it used to be
+  written as `\x00`, where MiniZinc ends the string.
+- An error in the body of `instances` comes before one in its key path, which
+  is resolved after the body. A number beyond its type in a capture no longer
+  hides an earlier error of the pattern, and a misplaced `ignore blank lines`
+  no longer reaches the statements before it.
 - Bound nesting without crashing. Every recursive form, including flat
   chains of `+`, `*`, `&&` or `||` and named readers expanded inside one
   another, counts against the nesting maximum of 256, and a reader spec

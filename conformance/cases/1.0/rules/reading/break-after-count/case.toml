@@ -1,0 +1,5 @@
+# Derivation: The brackets of a repetition end before the break, which is outside them. The error
+#   is empty at the end of the line, after the comment: 12.
+operation = "parse"
+section = "spec/1.0/reading.md#source"
+source = "spec:spec/1.0/grammar.lark"

@@ -164,7 +164,12 @@ impl<'a> Execution<'a> {
                 PatternItem::Blank { optional } => {
                     let end = blanks(at);
                     self.charge_bytes(end - at)?;
-                    if end == at && !optional {
+                    // The blank before a final `rest` matches zero when the
+                    // rest is empty.
+                    let empty_rest = at == line.end
+                        && matches!(items.get(index + 1), Some(PatternItem::Capture { reader, .. })
+                            if matches!(reader.base().kind, R::Rest));
+                    if end == at && !optional && !empty_rest {
                         return Ok(None);
                     }
                     at = end;

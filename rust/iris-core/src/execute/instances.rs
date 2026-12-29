@@ -205,7 +205,7 @@ impl<'a> Execution<'a> {
         sink: &mut Sink<'_>,
     ) -> Result<(), Failure> {
         let entry = self.cursor.offset;
-        self.entered(entry, |this| {
+        self.entered(entry, 0, |this| {
             this.instances_from(entry, prefix, instances, sink)
         })
     }
@@ -236,6 +236,10 @@ impl<'a> Execution<'a> {
             .get(instances.first_field)
             .copied()
             .unwrap_or(self.columns.len());
+        let prefix_computed = self
+            .records
+            .last()
+            .map_or(0, |record| record.computed.len());
         let mut index = 0;
         loop {
             let more = match (count, instances.start) {
@@ -259,6 +263,9 @@ impl<'a> Execution<'a> {
                 *len = 0;
             }
             self.origins[0].pop();
+            if let Some(record) = self.records.last_mut() {
+                record.computed.truncate(prefix_computed);
+            }
             for column in first..self.columns.len() {
                 self.columns[column].clear();
                 self.origins[column].clear();

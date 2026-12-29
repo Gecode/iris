@@ -46,7 +46,7 @@ impl<'a> Execution<'a> {
             self.begin_line(keyed.line)?;
             let row = self.columns[temporary].len();
             let row_entry = self.cursor.offset;
-            self.entered(row_entry, |this| {
+            self.entered(row_entry, temporary, |this| {
                 this.frame(|this| {
                     // A bad key has the path of the whole array.
                     this.path.push(PathPart::Temporary(&keyed.row, temporary));

@@ -2,10 +2,11 @@
 
 import json
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 from typing import TypedDict
 
-from lark import Lark, UnexpectedInput
+from lark import Lark, Token, UnexpectedInput
 
 
 class CaseSource(TypedDict):
@@ -14,11 +15,31 @@ class CaseSource(TypedDict):
     library_syntax_error: bool
 
 
+class Breaks:
+    """Drop each line break inside parentheses or brackets, where it is a blank."""
+
+    always_accept = ("_NL",)
+
+    def process(self, stream: Iterator[Token]) -> Iterator[Token]:
+        depth = 0
+        for token in stream:
+            if token.type in ("LPAR", "LSQB"):
+                depth += 1
+            elif token.type in ("RPAR", "RSQB"):
+                depth = max(0, depth - 1)
+            if token.type != "_NL" or depth == 0:
+                yield token
+
+
+def open_grammar(path: str, start: str = "start") -> Lark:
+    return Lark.open(path, parser="lalr", start=start, postlex=Breaks())
+
+
 def main() -> None:
     sources: list[CaseSource] = json.load(sys.stdin)
-    grammar = Lark.open(sys.argv[1], parser="lalr")
+    grammar = open_grammar(sys.argv[1])
     library_grammar = (
-        Lark.open(sys.argv[1], parser="lalr", start="library_file")
+        open_grammar(sys.argv[1], start="library_file")
         if any(case["libraries"] for case in sources)
         else None
     )

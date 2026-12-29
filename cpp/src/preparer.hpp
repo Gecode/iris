@@ -218,6 +218,9 @@ private:
 
   // Statements and readers
   PlanInstances instances(const InstanceBlock &block, std::size_t root);
+  /// Throw the error of the parser that comes before the errors of the key
+  /// path `key`, which is resolved after the body, if there is one
+  void body_before_key(const Expr &key) const;
   Seq<Node<PlanStmt>> statements(const Seq<Node<Stmt>> &body,
                                  const Target &target, LineContext context);
   Node<PlanStmt> statement(const Stmt &stmt, const Target &target,
@@ -327,6 +330,8 @@ private:
   [[nodiscard]] std::optional<Type> rows_or_elements(const Type &type) const;
 
   const Text &spec_;
+  /// The error that the parser deferred, if there is one
+  const Error *deferred_ = nullptr;
   InputSettings input_;
   Seq<Namespace> namespaces_;
   Seq<Scope> scopes_;

@@ -1,0 +1,5 @@
+# Derivation: A break may follow the colon of a declaration, so y is the reader of x, and the
+#   second colon, [4,5), is unexpected.
+operation = "parse"
+section = "spec/1.0/reading.md#source"
+source = "spec:spec/1.0/grammar.lark"

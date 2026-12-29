@@ -1,9 +1,6 @@
 # formatting rules across widths
 format "rules-snapshot"
-comment
-  "LONG_COMMENT_PREFIX"
-  "ANOTHER_COMMENT_PREFIX"
-  "THIRD_COMMENT_PREFIX"
+comment "LONG_COMMENT_PREFIX" "ANOTHER_COMMENT_PREFIX" "THIRD_COMMENT_PREFIX"
 separators ","
 expect "BEGIN_RECORDS"
 line "{first_value:1 .. 9} {second_value: int} {third_value:int}"
@@ -13,8 +10,7 @@ let scale = 1.5E2
 let escaped = "a\nb\tc\\d\"e\u{e9}"
 let maximum_allowed_value = 100,
 let minimum_allowed_value = 0
-type Metric = one of
-  "EXPLICIT" |
+type Metric = one of "EXPLICIT" |
   "EUC_2D" |
   "CEIL_2D" |
   "GEO"
@@ -35,13 +31,10 @@ rows: [first_value as i] line {
   y: decimal places 2 in minimum_allowed_value..maximum_allowed_value
   check x >= 0 &&
     x <= maximum_allowed_value &&
-    y >= 0
-    at y
+    y >= 0 at y
     "all values must be in range"
 }
-weights: matrix[first_value, first_value] 0..
-  subtract 1
-  layout packing
+weights: matrix[first_value, first_value] 0.. subtract 1 layout packing
 point: if metric == "EXPLICIT" then {
   x: int,
   y: int
@@ -49,16 +42,13 @@ point: if metric == "EXPLICIT" then {
   x = 0,
   y = 0
 }
-size: if first_value == 1
-  then minimum_allowed_value..maximum_allowed_value
-  else 0..9
+size: if first_value ==
+  1 then minimum_allowed_value..maximum_allowed_value else 0..9
 nodes: keyed first_value by id from 1 line {
   id: int,
   x: float
 }
-sections
-  until "END_OF_THE_DATA_SECTION"
-  skip other {
+sections until "END_OF_THE_DATA_SECTION" skip other {
   optional title: "Title:" | "Name:" rest
   # an arm comment
   many notes: "NOTE" rest
@@ -85,6 +75,4 @@ let chosen = rows[first_value +
   second_value -
   first_value].x
 let present_title = present(title)
-grid: matrix[first_value, first_value] 0..999999
-  subtract 1
-  strict
+grid: matrix[first_value, first_value] 0..999999 subtract 1 strict

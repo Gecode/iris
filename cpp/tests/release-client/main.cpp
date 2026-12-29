@@ -245,7 +245,7 @@ iris::Spec preparation() {
   check(malformed && (malformed->code() == iris::ErrorCode::LibrarySyntax) &&
             malformed->spec_span() &&
             (malformed->spec_span()->origin == "broken.iris-library") &&
-            (malformed->spec_span()->line == 3),
+            (malformed->spec_span()->line == 2),
         "a malformed declaration");
   return declared;
 }

@@ -9,6 +9,7 @@ are spelled, and the names of comprehension variables and `as` indices.
 import json
 import sys
 import threading
+from collections.abc import Iterator
 from pathlib import Path
 
 from lark import Lark, Token, Tree, UnexpectedInput
@@ -37,9 +38,25 @@ INLINED = {
 }
 
 
+class Breaks:
+    """Drop each line break inside parentheses or brackets, where it is a blank."""
+
+    always_accept = ("_NL",)
+
+    def process(self, stream: Iterator[Token]) -> Iterator[Token]:
+        depth = 0
+        for token in stream:
+            if token.type in ("LPAR", "LSQB"):
+                depth += 1
+            elif token.type in ("RPAR", "RSQB"):
+                depth = max(0, depth - 1)
+            if token.type != "_NL" or depth == 0:
+                yield token
+
+
 def main() -> None:
     paths: list[str] = json.load(sys.stdin)
-    grammar = Lark.open(sys.argv[1], parser="lalr", keep_all_tokens=True)
+    grammar = Lark.open(sys.argv[1], parser="lalr", keep_all_tokens=True, postlex=Breaks())
     json.dump([lower_path(grammar, path) for path in paths], sys.stdout)
 
 

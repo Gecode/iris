@@ -14,42 +14,9 @@ use crate::{
 };
 use gecode_iris_syntax::{
     DecodedString, DiagnosticCode, SyntaxKind as K, SyntaxNode, SyntaxToken, TextRange,
+    is_reserved_name,
 };
 
-/// Names that a declaration or `let` may not bind.
-const RESERVED_NAMES: &[&str] = &[
-    "true",
-    "false",
-    "until",
-    "line",
-    "int",
-    "float",
-    "word",
-    "rest",
-    "format",
-    "comment",
-    "stop",
-    "ignore",
-    "separators",
-    "param",
-    "instances",
-    "let",
-    "type",
-    "check",
-    "expect",
-    "skip",
-    "sections",
-    "if",
-    "raw",
-    "chars",
-    "keyed",
-    "matrix",
-    "choice",
-    "bigint",
-    "decimal",
-    "one",
-    "layouts",
-];
 /// Where the statements of a scope write their fields.
 pub(super) struct Fields<'f> {
     pub fields: &'f mut Vec<Field>,
@@ -226,9 +193,21 @@ impl Resolver<'_> {
             key,
         })
     }
+    /// The value at a path, which the literals `true` and `false` are not.
+    fn value_path(&mut self, node: &SyntaxNode) -> Result<Expression, Error> {
+        let path = self.expression(node)?;
+        if matches!(path.kind, ExpressionKind::Bool(_)) {
+            return Err(self.error(
+                ErrorCode::Name,
+                path.span,
+                "a path starts with the name of a value",
+            ));
+        }
+        Ok(path)
+    }
     /// The key path of `instances`: an int or a string, possibly absent.
     fn instance_key(&mut self, node: &SyntaxNode) -> Result<Expression, Error> {
-        let key = self.expression(node)?;
+        let key = self.value_path(node)?;
         if !matches!(key.schema.required(), Schema::Int | Schema::String) {
             return Err(self.error(
                 ErrorCode::Type,
@@ -448,7 +427,7 @@ impl Resolver<'_> {
     }
     /// Fail when `name` is reserved or the discard name.
     pub(super) fn bindable(&self, name: &SyntaxToken) -> Result<(), Error> {
-        if RESERVED_NAMES.contains(&name.text()) || name.text() == "_" {
+        if is_reserved_name(name.text()) || name.text() == "_" {
             return Err(self.error(ErrorCode::Name, name.text_range(), "reserved name"));
         }
         Ok(())
@@ -646,7 +625,7 @@ impl Resolver<'_> {
     /// failure at its token, and a collection or record at the zero-width
     /// start of its input.
     fn check_location(&mut self, node: &SyntaxNode) -> Result<Expression, Error> {
-        let path = self.expression(node)?;
+        let path = self.value_path(node)?;
         if !matches!(
             path.kind,
             ExpressionKind::Binding { .. }

@@ -98,10 +98,7 @@ impl Resolver<'_> {
                         ExpressionKind::String(DecodedString::new(token.text()).text),
                         Schema::String,
                     ),
-                    K::Integer => (
-                        ExpressionKind::Int(self.integer(&spelling(token), span(node))?),
-                        Schema::Int,
-                    ),
+                    K::Integer => (ExpressionKind::Int(integer(&spelling(token))), Schema::Int),
                     K::BigInteger => (
                         ExpressionKind::BigInt(big_integer(&spelling(token))),
                         Schema::BigInt,
@@ -241,27 +238,24 @@ impl Resolver<'_> {
         })
     }
     fn unary(&mut self, node: &SyntaxNode) -> Result<Expression, Error> {
-        if let Some(literal) = self.negated_literal(node) {
-            return literal;
+        if let Some(literal) = Self::negated_literal(node) {
+            return Ok(literal);
         }
         let operand = self.expression(&operand(node, 0))?;
         self.unary_of(node, operand)
     }
     /// A negated integer literal, which may be the most negative int.
     #[inline(never)]
-    fn negated_literal(&self, node: &SyntaxNode) -> Option<Result<Expression, Error>> {
+    fn negated_literal(node: &SyntaxNode) -> Option<Expression> {
         if tokens(node)[0].text() != "-" {
             return None;
         }
         let literal = negative_literal(&operand(node, 0))?;
-        Some(
-            self.integer(&format!("-{literal}"), span(node))
-                .map(|value| Expression {
-                    kind: ExpressionKind::Int(value),
-                    schema: Schema::Int,
-                    span: span(node),
-                }),
-        )
+        Some(Expression {
+            kind: ExpressionKind::Int(integer(&format!("-{literal}"))),
+            schema: Schema::Int,
+            span: span(node),
+        })
     }
     #[inline(never)]
     fn unary_of(&self, node: &SyntaxNode, operand: Expression) -> Result<Expression, Error> {
@@ -427,16 +421,6 @@ impl Resolver<'_> {
         };
         let schema = if required { schema } else { schema.optional() };
         Ok((Selector::Member(member), schema))
-    }
-    /// An int literal, failing at `span` when it is unrepresentable.
-    fn integer(&self, text: &str, span: TextRange) -> Result<i64, Error> {
-        text.parse().map_err(|_| {
-            self.error(
-                ErrorCode::Syntax(DiagnosticCode::Number),
-                span,
-                "integer is outside the signed 64-bit range",
-            )
-        })
     }
     /// A float literal, rounded to nearest, ties to even. Subnormal and
     /// underflowing literals are valid; preparation has rejected one beyond
@@ -928,6 +912,12 @@ enum Selector {
     Field(usize),
     /// A member of the arms of a variant.
     Member(Member),
+}
+/// The int that `text` spells. `Resolver::literal_error` holds the error of
+/// one outside 64 bits; its value is 0 here, so that a type error before it
+/// is found.
+pub(super) fn integer(text: &str) -> i64 {
+    text.parse().unwrap_or(0)
 }
 /// The value of a bigint literal token such as `12n`.
 pub(super) fn big_integer(text: &str) -> BigInt {

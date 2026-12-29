@@ -154,10 +154,10 @@ fn source_trivia_and_token_boundaries() {
                 "sections until eof {\n\na: \"A\" int\n\nb: \"B\" {\n\n x:int\n\n} \n\n}",
                 "sections until eof {\n  a: \"A\" int\n\n  b: \"B\" {\n    x: int\n  }\n}\n",
             ),
-            ("let x=1\n\n+2", "let x = 1\n\n  + 2\n"),
+            ("let x=1+\n\n2", "let x = 1 +\n\n  2\n"),
             (
-                "let x=1 # same token  \r\n+2",
-                "let x = 1 # same token  \n  + 2\n",
+                "let x=1+ # same token  \r\n2",
+                "let x = 1 + # same token  \n  2\n",
             ),
             ("a:int , b:int", "a: int,\nb: int\n"),
             (
@@ -210,12 +210,12 @@ fn hard_trivia_at_punctuation_and_joins() {
     for width in [40, 80, 100] {
         for (source, expected) in [
             (
-                "x: [1] # header\n{a:int}",
-                "x: [1] # header\n  {\n  a: int\n}\n",
+                "x: [1 # count\n] {a:int}",
+                "x: [1 # count\n  ] {\n  a: int\n}\n",
             ),
             (
-                "x: if c then {} # join\nelse {}",
-                "x: if c then {} # join\n  else {}\n",
+                "x: # reader\nif c then {} else {}",
+                "x: # reader\n  if c then {} else {}\n",
             ),
             (
                 "x: [1] {\n\n# body\n\na:int\n\n}",
@@ -241,10 +241,8 @@ fn nested_headers_break_at_their_own_indentation() {
         checked(source, 36),
         "rows: [2] {\n  m: matrix[2, 2] int layout order\n  a_rather_long_field_name_for_overflow:\n    int\n}\n"
     );
-    assert_eq!(
-        checked(source, 30),
-        "rows: [2] {\n  m: matrix[2, 2] int\n    layout order\n  a_rather_long_field_name_for_overflow:\n    int\n}\n"
-    );
+    // Options stay on their reader's line, also where it is too long.
+    assert_eq!(checked(source, 30), checked(source, 36));
 }
 
 #[test]
@@ -253,12 +251,12 @@ fn readers_added_in_1_0_wrap_at_their_own_breaks() {
         (
             "x: if flag then 0..100 else 0..1000000",
             20,
-            "x: if flag\n  then 0..100\n  else 0..1000000\n",
+            "x: if flag then 0..100 else 0..1000000\n",
         ),
         (
             "x: one of \"alpha\" | \"beta\" | \"gamma\" as indices from 1",
             30,
-            "x: one of\n  \"alpha\" |\n  \"beta\" |\n  \"gamma\" as indices from 1\n",
+            "x: one of \"alpha\" |\n  \"beta\" |\n  \"gamma\" as indices from 1\n",
         ),
         (
             "x: [count_of_rows * count_of_columns] int",
@@ -268,12 +266,12 @@ fn readers_added_in_1_0_wrap_at_their_own_breaks() {
         (
             "x: matrix[2, 2] 0..1000 subtract 1 wrapped",
             24,
-            "x: matrix[2, 2] 0..1000\n  subtract 1\n  wrapped\n",
+            "x: matrix[2, 2] 0..1000 subtract 1 wrapped\n",
         ),
         (
             "check present(x) at x \"x must be present\"",
-            20,
-            "check present(x)\n  at x\n  \"x must be present\"\n",
+            22,
+            "check present(x) at x\n  \"x must be present\"\n",
         ),
         (
             "check all(v in values where v > 0: v < 9) \"small\"",
@@ -285,7 +283,7 @@ fn readers_added_in_1_0_wrap_at_their_own_breaks() {
              && another_flag_name > 0 then {b:int} else {c:int}",
             40,
             "x: if kind == 0 then {\n  a: int\n} else if kind == 1 &&\n  some_long_flag_name > 0 &&\n  \
-             another_flag_name > 0\n  then {\n  b: int\n} else {\n  c: int\n}\n",
+             another_flag_name > 0 then {\n  b: int\n} else {\n  c: int\n}\n",
         ),
         (
             "x: if c then {a:int} else 0..(some_rather_long_name_aaaa + another_rather_long_name_bbbb)",
@@ -296,7 +294,7 @@ fn readers_added_in_1_0_wrap_at_their_own_breaks() {
         (
             "x: if c then {a:int} else matrix[2, 2] 0..1000 subtract 1 wrapped",
             30,
-            "x: if c then {\n  a: int\n} else matrix[2, 2] 0..1000\n  subtract 1\n  wrapped\n",
+            "x: if c then {\n  a: int\n} else matrix[2, 2] 0..1000 subtract 1 wrapped\n",
         ),
         (
             "sections until eof {\nw: \"n\" keyed 1 .. 4 of 1.. default 1\n}",

@@ -809,6 +809,20 @@ void rejects_dzn_exports() {
                 .read_text(""))
                 .code() == iris::ErrorCode::ExportName,
         "a payload field named tag");
+  // The first string with NUL in result order, not in the order of the text
+  using namespace std::string_view_literals;
+  const iris::Error nul =
+      export_error(iris::Spec::parse("rows: [2] { a: word, b: word }\n")
+                       .read_text("a b\0 c\0 d"sv));
+  check(nul.code() == iris::ErrorCode::ExportValue &&
+            nul.path() == iris::Path{"rows", std::size_t{0}, "b"},
+        "a string that holds NUL");
+  check(export_error(
+            iris::Spec::parse("cs: [2] choice { \"s\" => some { w: word }, "
+                              "\"n\" => none {} }\n")
+                .read_text("n s \0"sv))
+                .path() == iris::Path{"cs", std::size_t{1}, "w"},
+        "NUL in a payload");
   bool thrown = false;
   try {
     static_cast<void>(iris::Spec::parse("e: {}\n").read_text("").dzn());

@@ -65,7 +65,7 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       # The ledger test reads the 0.1 format cases of the saved revision.
       - run: git fetch --depth=1 origin e32d9f308c9593116505843ef1f3cb432250cd56
-      # This includes the 271 required cases, every draft case, the format
+      # This includes the 272 required cases, every draft case, the format
       # library, exact development gaps, the coverage map and the ledger.
       - run: cargo test --workspace --locked --no-fail-fast
       - run: cargo test --locked -p gecode-iris-syntax --features editorconfig

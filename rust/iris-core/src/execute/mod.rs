@@ -58,9 +58,20 @@ enum Origin {
     Start(usize),
     /// A copy of the value at this location, whose path and input it keeps.
     Value(ValueLocation),
-    /// No input of its own, as for a computed total, a settled default or
-    /// an optional value.
+    /// A computed value of an unfinished record, which is located at its
+    /// field and at the start of that record. Finishing the record replaces
+    /// it by that start.
+    Computed,
+    /// No input of its own, as for a settled default or an optional value.
     None,
+}
+/// A record being read.
+struct OpenRecord {
+    /// The cursor where it was entered.
+    entry: usize,
+    column: usize,
+    /// Its values with [`Origin::Computed`].
+    computed: Vec<ValueLocation>,
 }
 #[derive(Debug, Clone)]
 struct Selection {
@@ -213,8 +224,8 @@ struct Execution<'a> {
     rejection: Option<Error>,
     /// The caller's arguments, by parameter name.
     params: &'a Params,
-    /// Where each record being read was entered, innermost last.
-    entries: Vec<usize>,
+    /// The records being read, innermost last.
+    records: Vec<OpenRecord>,
 }
 
 pub(crate) use instances::{Collect, Outcome};
@@ -255,7 +266,7 @@ pub(crate) fn run(
         instance: None,
         rejection: None,
         params,
-        entries: Vec::new(),
+        records: Vec::new(),
     };
     match &prepared.instances {
         None => {
@@ -378,18 +389,15 @@ impl<'a> Execution<'a> {
         error
     }
     /// The failure of a check at `span`, located by `witness` and carrying
-    /// its context, or else at the start of the record `column` being read.
-    fn check_failure(
-        &self,
-        message: &str,
-        span: TextRange,
-        witness: Option<&Witness>,
-        column: usize,
-    ) -> Error {
+    /// its context, or else at the start of the record being read.
+    fn check_failure(&self, message: &str, span: TextRange, witness: Option<&Witness>) -> Error {
         let location = witness.map(|witness| witness.location);
         let record = match witness {
             Some(_) => None,
-            None => self.record_start(column).map(|at| at..at),
+            None => self.records.last().map(|record| {
+                let at = self.record_start(record);
+                at..at
+            }),
         };
         let mut error = self.located(
             "E-CHECK-FAILED",
@@ -570,34 +578,55 @@ impl<'a> Execution<'a> {
     fn record(&mut self, statements: &'a [Statement], column: usize) -> Result<Selection, Failure> {
         let row = self.columns[column].len();
         let entry = self.cursor.offset;
-        self.entered(entry, |this| {
+        self.entered(entry, column, |this| {
             this.frame(|this| this.statements(statements, column))
         })?;
         self.finish_record(column, entry);
         Ok(Selection::new(column, row))
     }
-    /// Run `read` inside a record entered at `entry`.
+    /// Run `read` inside a record of `column` entered at `entry`.
     fn entered<T>(
         &mut self,
         entry: usize,
+        column: usize,
         read: impl FnOnce(&mut Self) -> Result<T, Failure>,
     ) -> Result<T, Failure> {
-        self.entries.push(entry);
+        self.open_record(entry, column);
         let result = read(self);
-        self.entries.pop();
+        self.close_record();
         result
     }
-    /// Where the record being written to `column` starts so far: at its
-    /// first field's input, or where it was entered.
-    fn record_start(&self, column: usize) -> Option<usize> {
-        let Column::Record { fields, .. } = &self.columns[column] else {
-            return self.entries.last().copied();
+    fn open_record(&mut self, entry: usize, column: usize) {
+        self.records.push(OpenRecord {
+            entry,
+            column,
+            computed: Vec::new(),
+        });
+    }
+    /// Leave the innermost record, and locate its computed values at its
+    /// start.
+    fn close_record(&mut self) {
+        let innermost = self.records.last().expect("an open record");
+        if !innermost.computed.is_empty() {
+            let start = self.record_start(innermost);
+            let computed = &mut self.records.last_mut().expect("an open record").computed;
+            for value in std::mem::take(computed) {
+                self.origins[value.column][value.row] = Origin::Start(start);
+            }
+        }
+        self.records.pop();
+    }
+    /// Where `record` starts so far: at its first field's input, or where it
+    /// was entered.
+    fn record_start(&self, record: &OpenRecord) -> usize {
+        let Column::Record { fields, .. } = &self.columns[record.column] else {
+            return record.entry;
         };
-        let row = self.origins[column].len();
+        let row = self.origins[record.column].len();
         fields
             .iter()
             .find_map(|field| self.start(*field, row))
-            .or_else(|| self.entries.last().copied())
+            .unwrap_or(record.entry)
     }
     /// Count the record whose fields were just written to `column`.
     fn finish_record(&mut self, column: usize, entry: usize) {
@@ -631,6 +660,7 @@ impl<'a> Execution<'a> {
             Origin::Token(bytes) => Some(bytes.start),
             Origin::Start(at) => Some(*at),
             Origin::Value(location) => self.start(location.column, location.row),
+            Origin::Computed => None,
             // A present optional value starts where its element does.
             Origin::None => match &self.columns[column] {
                 Column::Optional { offsets, element } if offsets[row + 1] > offsets[row] => {
@@ -663,6 +693,14 @@ impl<'a> Execution<'a> {
             Origin::Token(bytes) => Some(bytes.clone()),
             Origin::Start(at) => Some(*at..*at),
             Origin::Value(source) => self.input(*source),
+            Origin::Computed => {
+                let record = self
+                    .records
+                    .iter()
+                    .rfind(|record| record.computed.contains(&location))?;
+                let at = self.record_start(record);
+                Some(at..at)
+            }
             Origin::None => None,
         }
     }
@@ -715,10 +753,13 @@ impl<'a> Execution<'a> {
                 self.path.push(PathPart::Field(name));
                 let value = self.compute(expression)?;
                 self.path.pop();
-                if let Some(field) = field {
-                    let target = self.record_field(column, *field);
-                    self.store_computed(target, &value, expression.span)?;
-                }
+                let value = match field {
+                    Some(field) => {
+                        let target = self.record_field(column, *field);
+                        self.store_computed(target, &value, expression.span)?
+                    }
+                    None => value,
+                };
                 self.bindings.push(value);
             }
             Statement::Check {
@@ -738,7 +779,7 @@ impl<'a> Execution<'a> {
                         Some(path) => self.explicit_location(path)?.map(Witness::new),
                         None => witness,
                     };
-                    let failure = self.check_failure(message, *span, witness.as_ref(), column);
+                    let failure = self.check_failure(message, *span, witness.as_ref());
                     if self.instance.is_none() {
                         return Err(failure.into());
                     }
@@ -824,15 +865,18 @@ impl<'a> Execution<'a> {
             _ => None,
         }))
     }
-    /// Store the value of a computed field in `target`. A copied value
-    /// keeps the path and input of the value it copies.
+    /// Store the value of a computed field in `target`, and return the
+    /// stored value. A copied value keeps the path and input of the value it
+    /// copies.
     fn store_computed(
         &mut self,
         target: usize,
         value: &Evaluated,
         range: TextRange,
-    ) -> Result<(), Failure> {
-        self.copy(value, target, copy::Mode::Alias, range)
+    ) -> Result<Evaluated, Failure> {
+        let row = self.columns[target].len();
+        self.copy(value, target, copy::Mode::Alias, range)?;
+        Ok(self.resolve(Selection::new(target, row)))
     }
     // Readers nest through this function, so it dispatches the readers that
     // contain others, and `selection` reads the rest.
@@ -924,7 +968,7 @@ impl<'a> Execution<'a> {
             } => self.matrix(rows, columns, element, *boundary, layout.as_ref(), column)?,
             R::Pattern { keyword, pattern } => {
                 let entry = self.cursor.offset;
-                self.entered(entry, |this| {
+                self.entered(entry, column, |this| {
                     this.frame(|this| this.pattern(*keyword, pattern, column))
                 })?;
                 self.finish_record(column, entry);

@@ -1,0 +1,5 @@
+# Derivation: An int sentinel does not match a line reader. The span is its prefix, the keyword
+#   line at [13,17).
+operation = "parse"
+section = "spec/1.0/operations.md#exact-diagnostic-spans"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"

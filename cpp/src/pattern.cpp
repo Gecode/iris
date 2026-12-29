@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -79,9 +80,10 @@ constexpr bool is_pattern_blank(char c) { return (c == ' ') || (c == '\t'); }
 /// Splits a pattern into its parts
 class Scanner {
 public:
-  Scanner(const Text &spec, Bytes literal, std::size_t depth)
-      : spec_(spec), literal_(literal), decoded_(decode(spec, literal)),
-        text_(decoded_.text), depth_(depth) {}
+  Scanner(const Text &spec, Bytes literal, std::size_t depth,
+          std::optional<Error> &number)
+      : number_(number), spec_(spec), literal_(literal),
+        decoded_(decode(spec, literal)), text_(decoded_.text), depth_(depth) {}
 
   Seq<PatternPart> parts() {
     Seq<PatternPart> parts;
@@ -160,11 +162,9 @@ private:
                         spec_, text_.substr(reader_start, close - reader_start),
                         std::span<const std::size_t>(decoded_.offsets)
                             .subspan(reader_start, close - reader_start + 1),
-                        depth_)
-                  : parse_capture_reader(spec_, reader, depth_);
-    } catch (const Error &error) {
-      if (error.code() == ErrorCode::SourceNumber)
-        throw;
+                        depth_, number_)
+                  : parse_capture_reader(spec_, reader, depth_, number_);
+    } catch (const Error &) {
       invalid("the reader of a capture is malformed");
     }
     return {
@@ -193,6 +193,8 @@ private:
     return {.kind = PatternPartKind::Literal, .text = std::move(text)};
   }
 
+  /// The error of the first unrepresentable number, if there is one
+  std::optional<Error> &number_;
   const Text &spec_;
   Bytes literal_;
   Decoded decoded_;
@@ -251,8 +253,9 @@ bool spells(const PlanReader &reader, std::string_view text) {
 } // namespace
 
 Seq<PatternPart> parse_pattern(const Text &spec, Bytes literal,
-                               std::size_t depth) {
-  return Scanner(spec, literal, depth).parts();
+                               std::size_t depth,
+                               std::optional<Error> &number) {
+  return Scanner(spec, literal, depth, number).parts();
 }
 
 bool match_pattern(std::string_view input, Bytes line,
@@ -293,7 +296,11 @@ bool match_pattern(std::string_view input, Bytes line,
     }
     case PatternPartKind::Blank: {
       const std::size_t end = blanks(at);
-      if ((end == at) && !part.optional)
+      // A final `rest` may be empty, and then needs no blanks before it
+      const bool empty_rest = (at == line.end) && (i + 1 < parts.size()) &&
+                              (parts[i + 1].kind == PatternPartKind::Capture) &&
+                              (parts[i + 1].reader->scalar == ScalarKind::Rest);
+      if ((end == at) && !part.optional && !empty_rest)
         return false;
       at = end;
       break;

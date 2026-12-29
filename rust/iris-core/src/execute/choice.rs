@@ -76,12 +76,12 @@ impl<'a> Execution<'a> {
         let branch = &choice.branches[selected.arm];
         let record = self.open_arm(column, selected.arm);
         let start = selected.item.start;
-        self.entries.push(start);
+        self.open_record(start, record);
         let read = self.frame(|this| {
             this.arm_pattern(choice, branch, record, selected)
                 .and_then(|()| this.statements(&branch.block.statements, record))
         });
-        self.entries.pop();
+        self.close_record();
         read.map(|()| self.close_arm(column, record, start))
     }
     /// Add arm `arm` to the variant `column`, and return its record. The

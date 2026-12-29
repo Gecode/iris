@@ -84,6 +84,7 @@
       "tests/development_gaps.rs",
       "tests/format_conformance.rs",
       "tests/format_library.rs",
+      "tests/formatted_specs_cpp.rs",
       "tests/parse_conformance.rs",
       "tests/read_conformance.rs",
       "tests/test_inventory.rs"

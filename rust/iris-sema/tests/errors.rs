@@ -491,3 +491,34 @@ fn a_backslash_before_a_line_break_is_an_invalid_escape() {
         Some("E-SOURCE-STRING")
     );
 }
+
+#[test]
+fn a_key_path_is_resolved_after_the_body_and_names_a_field() {
+    for (source, code, start, end) in [
+        (
+            "instances key k { x: int, stop \"a\" }",
+            "E-SOURCE-CONTEXT",
+            26,
+            30,
+        ),
+        ("instances key f(1) { x: int }", "E-SOURCE-SYNTAX", 15, 16),
+        ("instances key true { x: int }", "E-SOURCE-NAME", 14, 18),
+        (
+            "x: int\ncheck x > 1 at x(1) \"m\"",
+            "E-SOURCE-SYNTAX",
+            23,
+            24,
+        ),
+        ("x: int\ncheck x > 1 at true \"m\"", "E-SOURCE-NAME", 22, 26),
+    ] {
+        let parsed = parse(source.as_bytes(), "reader", LanguageVersion::SUPPORTED).unwrap();
+        let analysis = gecode_iris_sema::analyze(&parsed);
+        let error = analysis.first_error().unwrap();
+        assert_eq!(error.code.as_str(), code, "{source}");
+        assert_eq!(
+            (u32::from(error.range.start()), u32::from(error.range.end())),
+            (start, end),
+            "{source}"
+        );
+    }
+}

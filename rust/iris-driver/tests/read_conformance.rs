@@ -5,7 +5,7 @@ use std::{path::PathBuf, time::Duration};
 /// shop, DIMACS CNF and PSPLIB, QAPLIB and time windows, Nonogram and DIMACS
 /// colouring, TSPLIB and CVRPLIB, WCNF and ordered choices, whole files and
 /// instances, and libraries, parameters and dzn, with the two read cases.
-const REQUIRED_CASES: usize = 271;
+const REQUIRED_CASES: usize = 272;
 
 #[test]
 fn all_cases_of_finished_steps_pass_without_gaps() {

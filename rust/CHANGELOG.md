@@ -4,6 +4,25 @@
 
 ### Breaking changes
 
+- The parser follows the line break rule of the Specification. A break stands
+  after `{`, a comma, a binary operator, the `:` or `=` of a declaration and
+  the `|` between labels, anywhere inside `(...)` and `[...]`, and before a
+  check's message or the body of an `after` arm. A break anywhere else is an
+  `E-SOURCE-SYNTAX` error at the end of its line or ends the statement, so
+  `x = 1` and a line `- 2` are no longer one expression. `iris fmt` breaks
+  only there: options, the strings of `comment`, `then` and `else` stay on the
+  line of their statement, which can exceed the width.
+- A failed check on a computed field names the field in its path. An empty
+  final `rest` needs no blank before it. A portable library cannot declare a
+  constant with a reserved name (`E-LIBRARY-CONSTANT`). A comparison is no
+  longer accepted as the bound of a range.
+- A string that holds NUL fails dzn export with the new code
+  `E-EXPORT-VALUE` at its path; it used to be written as `\x00`, where
+  MiniZinc ends the string.
+- A key path of `instances` and the location of a check cannot be `true` or
+  `false` (`E-SOURCE-NAME`), and a call there is a syntax error at its
+  bracket.
+
 - The error code enums are open: gecode-iris-core's and gecode-iris-sema's
   `ErrorCode` and gecode-iris-syntax's `DiagnosticCode` are
   `#[non_exhaustive]`, since later language versions add codes. To migrate,

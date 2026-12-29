@@ -79,6 +79,7 @@ public:
   SpecSyntax spec() {
     SpecSyntax syntax;
     Placement placement;
+    skip_break();
     while (peek().kind != TokenKind::End) {
       // Only a misplaced format, which says where it belongs, may follow
       if (syntax.instances && !at_name("format"))
@@ -124,14 +125,21 @@ public:
     return block;
   }
 
-  /// Parse the reader of a capture, which takes all of the tokens
-  Node<Reader> capture_reader() {
+  /// Parse the reader of a capture, which takes all of the tokens, and put
+  /// the error of its first unrepresentable number in `number` if that is
+  /// empty
+  Node<Reader> capture_reader(std::optional<Error> &number) {
     Node<Reader> reader = this->reader();
     if (peek().kind != TokenKind::End)
       throw source_error(ErrorCode::SourcePattern,
                          "unexpected text after the reader of the capture",
                          spec_, peek().range);
-    throw_deferred();
+    if (!deferred_)
+      return reader;
+    if (deferred_->code() != ErrorCode::SourceNumber)
+      throw Error(std::move(*deferred_));
+    if (!number)
+      number = std::move(deferred_);
     return reader;
   }
 
@@ -140,6 +148,12 @@ private:
     return tokens_[std::min(at_ + ahead, tokens_.size() - 1)];
   }
   Token &take() { return tokens_[std::min(at_++, tokens_.size() - 1)]; }
+  /// Skip the line break at the cursor, if there is one. Everywhere else a
+  /// Break is an unexpected token.
+  void skip_break() {
+    if (peek().kind == TokenKind::Break)
+      at_++;
+  }
   [[nodiscard]] std::string_view text(const Token &token) const {
     return spec_.bytes.substr(token.range.start,
                               token.range.end - token.range.start);
@@ -180,19 +194,22 @@ private:
     deferred_ = source_error(code, message, spec_, range);
     deferred_start_ = range.start;
   }
-  /// Throw the error that defer kept, if there is one
-  void throw_deferred() {
-    if (deferred_)
-      throw Error(std::move(*deferred_));
-  }
   /// Return the parts of the pattern at `literal`; a malformed pattern is
-  /// deferred, as its syntax is the string's. After a deferred error, the
-  /// pattern stays unread, as an error in it would come later.
+  /// deferred, as its syntax is the string's, and so is an unrepresentable
+  /// number in a capture. After a deferred error, the pattern stays unread,
+  /// as an error in it would come later.
   Seq<PatternPart> pattern(Bytes literal) {
     if (deferred_)
       return {};
     try {
-      return parse_pattern(spec_, literal, depth_);
+      std::optional<Error> number;
+      Seq<PatternPart> parts = parse_pattern(spec_, literal, depth_, number);
+      if (number) {
+        if (const auto &span = number->spec_span())
+          deferred_start_ = span->start;
+        deferred_ = std::move(number);
+      }
+      return parts;
     } catch (const Error &error) {
       deferred_ = error;
       deferred_start_ = literal.start;
@@ -244,8 +261,7 @@ private:
       expect_word("lines");
     } else {
       strings.push_back(&string());
-      while ((word == "comment") && (peek().kind == TokenKind::String) &&
-             !peek().after_break)
+      while ((word == "comment") && (peek().kind == TokenKind::String))
         strings.push_back(&take());
     }
     if (std::ranges::find(placement.seen, word) != placement.seen.end())
@@ -257,7 +273,8 @@ private:
     placement.seen.push_back(word);
     InputSettings &input = syntax.input;
     if (word == "ignore") {
-      input.ignore_blank_lines = true;
+      // A misplaced setting has no effect on the statements before it
+      input.ignore_blank_lines |= !placement.started;
     } else if (word == "separators") {
       separators(input, *strings.front());
     } else {
@@ -316,15 +333,15 @@ private:
 
   /// Consume the separator after a statement, if one is needed
   void separator(bool in_block) {
-    const Token &token = peek();
-    if ((token.kind == TokenKind::End) || (in_block && at_punct("}")))
+    const TokenKind kind = peek().kind;
+    if ((kind == TokenKind::End) || (in_block && at_punct("}")))
       return;
-    if (at_punct(",")) {
-      take();
-      return;
-    }
-    if (!token.after_break)
+    if ((kind != TokenKind::Break) && !at_punct(","))
       syntax("expected a newline or `,` after the statement");
+    // A break may follow a comma, but not come before one
+    take();
+    if (kind != TokenKind::Break)
+      skip_break();
   }
 
   Node<Stmt> statement(bool in_block) {
@@ -334,6 +351,7 @@ private:
     if (at_declaration()) {
       Name declared = name();
       const bool read = text(take()) == ":";
+      skip_break();
       auto stmt = make_filled<Stmt>([&](Stmt &made) {
         made.kind = read ? StmtKind::Read : StmtKind::Compute;
         made.name = std::move(declared);
@@ -389,6 +407,7 @@ private:
     take();
     Name declared = name();
     expect("=");
+    skip_break();
     auto stmt = make_filled<Stmt>([&](Stmt &made) {
       made.kind = StmtKind::Let;
       made.name = std::move(declared);
@@ -402,6 +421,7 @@ private:
     const Bytes keyword = take().range;
     Name declared = name();
     expect(":");
+    skip_break();
     auto stmt = make_filled<Stmt>([&](Stmt &made) {
       made.kind = StmtKind::Param;
       made.name = std::move(declared);
@@ -410,6 +430,7 @@ private:
     stmt->reader = reader();
     if (at_punct("=")) {
       take();
+      skip_break();
       stmt->expr = expression();
     }
     return stmt;
@@ -426,6 +447,7 @@ private:
       take();
       stmt->at = path();
     }
+    skip_break();
     if (peek().kind != TokenKind::String)
       syntax("expected the message of the check");
     stmt->message = std::move(take().text);
@@ -437,6 +459,7 @@ private:
     const Bytes keyword = take().range;
     Name declared = name();
     expect("=");
+    skip_break();
     auto stmt = make_filled<Stmt>([&](Stmt &made) {
       made.kind = StmtKind::Type;
       made.name = std::move(declared);
@@ -521,6 +544,7 @@ private:
       stmt->skip_other = true;
     }
     expect("{");
+    skip_break();
     while (!at_punct("}")) {
       if (peek().kind == TokenKind::End)
         syntax("expected `}`");
@@ -553,6 +577,7 @@ private:
       take();
       arm.after = true;
       arm.labels = labels();
+      skip_break();
       arm.reader = reader();
       return arm;
     }
@@ -565,7 +590,7 @@ private:
       expect_word("of");
     }
     arm.reader = reader();
-    if (at_name("default") && !peek().after_break) {
+    if (at_name("default")) {
       take();
       // An atom, of which preparation accepts only a bare literal
       const std::size_t start = peek().range.start;
@@ -579,8 +604,10 @@ private:
   Seq<Label> labels() {
     Seq<Label> labels;
     do {
-      if (!labels.empty())
+      if (!labels.empty()) {
         take();
+        skip_break();
+      }
       Token &label = string();
       labels.push_back({.text = std::move(label.text), .range = label.range});
     } while (at_punct("|"));
@@ -661,7 +688,7 @@ private:
     if (at_range())
       return range(nullptr);
     if (at_punct(",") || at_punct("}") || at_punct("]") || at_punct(")") ||
-        (first.kind == TokenKind::End) || first.after_break)
+        (first.kind == TokenKind::End) || (first.kind == TokenKind::Break))
       syntax("expected a reader");
     const TokenKind first_kind = first.kind;
     Node<Expr> lower = sum();
@@ -688,6 +715,7 @@ private:
       made.keyword = keyword;
     });
     expect("{");
+    skip_break();
     while (!at_punct("}")) {
       if (peek().kind == TokenKind::End)
         syntax("expected `}`");
@@ -741,7 +769,7 @@ private:
       reader->literal = peek().range;
       reader->words = symbols(take());
       index_base(*reader);
-    } else if (at_name("as") && !peek().after_break) {
+    } else if (at_name("as")) {
       syntax("'chars' needs an alphabet string before 'as indices'");
     }
     reader->range = {start, taken_end()};
@@ -770,7 +798,7 @@ private:
   /// Parse `as indices from INT` after a vocabulary or alphabet, if it
   /// follows on the same line
   void index_base(Reader &reader) {
-    if (!at_name("as") || peek().after_break)
+    if (!at_name("as"))
       return;
     reader.index_keyword = take().range;
     expect_word("indices");
@@ -799,8 +827,8 @@ private:
       made.places = take().range;
     });
     const std::optional<Comparison> op = comparison_ahead();
-    const bool ordered = op && (*op != Comparison::Equal) &&
-                         (*op != Comparison::NotEqual) && !peek().after_break;
+    const bool ordered =
+        op && (*op != Comparison::Equal) && (*op != Comparison::NotEqual);
     if (ordered) {
       take();
       Node<Expr> bound = sum();
@@ -811,7 +839,7 @@ private:
         reader->upper = std::move(bound);
         reader->exclusive = *op == Comparison::Less;
       }
-    } else if (at_name("in") && !peek().after_break) {
+    } else if (at_name("in")) {
       take();
       reader->lower = sum();
       if (!at_range())
@@ -828,16 +856,14 @@ private:
   Node<Reader> layouts() {
     const std::size_t start = take().range.start;
     expect("{");
+    skip_break();
     auto reader = make_filled<Reader>(
         [&](Reader &made) { made.kind = ReaderKind::Layouts; });
     while (!at_punct("}")) {
       if (peek().kind == TokenKind::End)
         syntax("expected `}`");
       reader->layouts.push_back(layout_entry());
-      if (at_punct(","))
-        take();
-      else if (!at_punct("}") && !peek().after_break)
-        syntax("expected a newline or `,` between layouts");
+      separator(true);
     }
     reader->range = {start, take().range.end};
     return reader;
@@ -953,8 +979,6 @@ private:
     if (at_punct("[") || at_punct("{") || at_name("line") || at_name("matrix"))
       syntax("expected a scalar reader");
     matrix->element = reader();
-    if (peek().after_break)
-      return matrix;
     if (at_name("strict") || at_name("wrapped")) {
       matrix->boundary =
           at_name("strict") ? RowBoundary::Strict : RowBoundary::Wrapped;
@@ -970,6 +994,7 @@ private:
     const std::size_t open = take().range.start;
     auto block = make_filled<Reader>(
         [&](Reader &made) { made.kind = ReaderKind::Block; });
+    skip_break();
     while (!at_punct("}")) {
       if (peek().kind == TokenKind::End)
         syntax("expected `}`");
@@ -1048,8 +1073,6 @@ private:
   /// Return whether an upper bound follows an open range
   [[nodiscard]] bool upper_ahead() const {
     const Token &token = peek();
-    if (token.after_break)
-      return false;
     switch (token.kind) {
     case TokenKind::Int:
     case TokenKind::Big:
@@ -1064,6 +1087,7 @@ private:
               statement_words.end()) &&
              (std::ranges::find(option_words, text(token)) ==
               option_words.end());
+    case TokenKind::Break:
     case TokenKind::End:
       return false;
     }
@@ -1107,6 +1131,7 @@ private:
     Node<Expr> left = operand();
     while (at_punct(spelling)) {
       const Bytes op_range = take().range;
+      skip_break();
       left = binary(ExprKind::Logical, op_range, std::move(left), operand());
       left->logical = op;
     }
@@ -1165,12 +1190,13 @@ private:
 
   Node<Expr> comparison() {
     Node<Expr> left = sum();
-    if (at_name("is") && !peek().after_break)
+    if (at_name("is"))
       return tag_test(std::move(left));
     const std::optional<Comparison> op = comparison_ahead();
     if (!op)
       return left;
     const Bytes op_range = take().range;
+    skip_break();
     Node<Expr> right = sum();
     if (comparison_ahead())
       syntax("comparisons do not chain");
@@ -1183,6 +1209,7 @@ private:
   /// Parse the rest of `operand is tag`
   Node<Expr> tag_test(Node<Expr> operand) {
     const Bytes is = take().range;
+    skip_break();
     Name tag = name();
     auto e = make_filled<Expr>([&](Expr &made) {
       made.kind = ExprKind::TagTest;
@@ -1224,6 +1251,7 @@ private:
     Node<Expr> left = operand();
     while (const std::optional<Arithmetic> op = arithmetic_ahead(product)) {
       const Bytes op_range = take().range;
+      skip_break();
       left = binary(ExprKind::Arithmetic, op_range, std::move(left), operand());
       left->arithmetic = *op;
     }
@@ -1372,6 +1400,7 @@ private:
       if (at_punct("(", 1))
         return call();
       return path();
+    case TokenKind::Break:
     case TokenKind::End:
       break;
     }
@@ -1439,7 +1468,7 @@ private:
     auto e = make_filled<Expr>([&](Expr &made) { made.kind = ExprKind::Path; });
     e->head = name();
     std::size_t end = e->head.range.end;
-    while ((at_punct(".") || at_punct("[")) && !peek().after_break) {
+    while (at_punct(".") || at_punct("[")) {
       if (at_punct(".")) {
         take();
         Name field = name();
@@ -1475,20 +1504,22 @@ SpecSyntax parse_spec(const Text &spec) {
 }
 
 Node<Reader> parse_capture_reader(const Text &spec, Bytes range,
-                                  std::size_t depth) {
-  return Parser(spec, tokenize(spec, range), depth).capture_reader();
+                                  std::size_t depth,
+                                  std::optional<Error> &number) {
+  return Parser(spec, tokenize(spec, range), depth).capture_reader(number);
 }
 
 Node<Reader> parse_capture_reader(const Text &spec, std::string_view decoded,
                                   std::span<const std::size_t> offsets,
-                                  std::size_t depth) {
+                                  std::size_t depth,
+                                  std::optional<Error> &number) {
   // Lex the decoded text, whose strings carry their decoded text, then move
   // every token to the reader-spec bytes it was decoded from
   Seq<Token> tokens = tokenize(Text{.origin = spec.origin, .bytes = decoded});
   for (Token &token : tokens)
     token.range = {.start = offsets[token.range.start],
                    .end = offsets[token.range.end]};
-  return Parser(spec, std::move(tokens), depth).capture_reader();
+  return Parser(spec, std::move(tokens), depth).capture_reader(number);
 }
 
 } // namespace iris::detail

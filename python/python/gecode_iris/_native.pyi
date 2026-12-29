@@ -330,9 +330,9 @@ class Data(Record):
         """The MiniZinc data text of the Specification's dzn section.
 
         ``max_work`` continues the read's work budget. Raises
-        ``gecode_iris.Error`` with ``E-EXPORT-SCHEMA`` or ``E-EXPORT-NAME``
-        when the data has no dzn form, and ``gecode_iris.ResourceStop`` at a
-        limit.
+        ``gecode_iris.Error`` with ``E-EXPORT-SCHEMA``, ``E-EXPORT-NAME`` or
+        ``E-EXPORT-VALUE`` when the data has no dzn form, and
+        ``gecode_iris.ResourceStop`` at a limit.
         """
 
     @property

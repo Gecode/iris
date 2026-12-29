@@ -580,7 +580,8 @@ public:
    *
    * The whole translation is checked before anything is written, so it
    * fails with no output: with `E-EXPORT-SCHEMA` for a value outside the
-   * export subset and `E-EXPORT-NAME` for a name that is no MiniZinc
+   * export subset, `E-EXPORT-VALUE` for a string that holds NUL and
+   * `E-EXPORT-NAME` for a name that is no MiniZinc
    * identifier, is reserved or is already exported, each at the path of
    * the field. Rendering continues the work of the read and throws
    * ResourceStop when it runs out. The text is allocated from the memory

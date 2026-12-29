@@ -303,7 +303,8 @@
             "E-EVAL-LAYOUT",
             "E-CHECK-FAILED",
             "E-EXPORT-SCHEMA",
-            "E-EXPORT-NAME"
+            "E-EXPORT-NAME",
+            "E-EXPORT-VALUE"
           ]
         },
         "class": {
@@ -1083,6 +1084,22 @@
             "properties": {
               "code": {
                 "const": "E-EXPORT-NAME"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "class": {
+                "const": "export"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "code": {
+                "const": "E-EXPORT-VALUE"
               }
             }
           },

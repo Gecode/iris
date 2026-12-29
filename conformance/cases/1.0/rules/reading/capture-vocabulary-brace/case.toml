@@ -1,0 +1,5 @@
+# Derivation: The first closing brace ends a capture, also inside a string of its reader, so the
+#   capture is {v:one of "}, a malformed pattern over the whole string.
+operation = "parse"
+section = "spec/1.0/reading.md#patterns"
+source = "spec:spec/1.0/reading.md#patterns"

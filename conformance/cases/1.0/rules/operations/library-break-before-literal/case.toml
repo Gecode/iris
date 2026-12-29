@@ -1,0 +1,6 @@
+# Derivation: A constant and its literal stay on one line, so the missing literal is empty at the
+#   end of that line, after its comment: 30.
+operation = "parse"
+section = "spec/1.0/operations.md#prepare-once"
+source = "spec:spec/1.0/grammar.lark"
+libraries = ["library-0.iris-library"]

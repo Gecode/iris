@@ -1,0 +1,4 @@
+# Derivation: The blanks may match nothing only at the end of the line, so vx does not match.
+operation = "read"
+section = "spec/1.0/reading.md#patterns"
+source = "spec:spec/1.0/reading.md#patterns"

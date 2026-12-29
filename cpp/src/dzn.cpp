@@ -423,6 +423,42 @@ Value field_of(const Value &value, std::size_t position) {
   return Fields(value)[position].value;
 }
 
+/// Thrown at a string that holds NUL, which MiniZinc ends the string at
+struct UnwritableText {};
+
+/// Find the first string with NUL below `value` in result order, extend
+/// `path` to it, and return whether there is one
+bool find_nul(const Value &value, Path &path, detail::Work &work) {
+  work.charge();
+  if (!value.present())
+    return false;
+  switch (value.kind()) {
+  case Kind::String:
+    return value.text().contains('\0');
+  case Kind::Record:
+  case Kind::Variant: {
+    const Fields fields(value);
+    for (const FieldValue field : fields) {
+      path.emplace_back(std::string(field.name));
+      if (find_nul(field.value, path, work))
+        return true;
+      path.pop_back();
+    }
+    return false;
+  }
+  case Kind::Array:
+    for (std::size_t i = 0; i < value.size(); i++) {
+      path.emplace_back(i);
+      if (find_nul(value[i], path, work))
+        return true;
+      path.pop_back();
+    }
+    return false;
+  default:
+    return false;
+  }
+}
+
 /// Writes the planned assignments, charging the remaining work of the read
 class Renderer {
 public:
@@ -623,9 +659,13 @@ private:
     case Kind::Bool:
       out_ += value.boolean() ? "true" : "false";
       return;
-    default:
-      quoted(value.text());
+    default: {
+      const std::string_view text = value.text();
+      if (text.contains('\0'))
+        throw UnwritableText();
+      quoted(text);
       return;
+    }
     }
   }
 
@@ -699,7 +739,15 @@ std::pmr::string Data::dzn() const {
   const detail::Seq<Assignment> assignments = Planner().plan(schema());
   detail::Work work = columns.work;
   std::pmr::string out(columns.memory);
-  Renderer(out, work).render(root(), assignments);
+  try {
+    Renderer(out, work).render(root(), assignments);
+  } catch (const UnwritableText &) {
+    // Columns are not in result order, so look for the first string
+    Path path;
+    static_cast<void>(find_nul(root(), path, work));
+    throw Error(ErrorCode::ExportValue, "a MiniZinc string cannot hold NUL",
+                {.path = std::move(path)});
+  }
   return out;
 }
 

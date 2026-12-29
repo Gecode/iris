@@ -4,6 +4,11 @@
 
 ### Breaking changes
 
+- Line breaks follow the rule of the Specification: a break stands inside
+  brackets, after a binary operator, the `:` or `=` of a declaration, `{`, a
+  comma or the `|` between labels, and before a check's message or the body of
+  an `after` arm, and nowhere else. A string that holds NUL fails dzn export
+  with the new code `E-EXPORT-VALUE`.
 - The package reads Iris 1.0, and `languageVersion()` returns `"1.0"`. `Data`
   is the record of a read: `data.get(["jobs", 0, "steps"])` selects a value by
   a path of field names and indices, `data.project([...])` collects a field

@@ -193,6 +193,8 @@ than the read language.
 - Emit int as decimal, bool as lowercase, float as a round-trip decimal
   with a decimal point and at least one fractional digit, string as a
   quoted MiniZinc string with backslash, quote and control escapes.
+  A MiniZinc string cannot hold NUL. Fail export at the path of the
+  first string with NUL in result order, before writing any text.
   Index mappings and exact decimals are already ints.
 - For unsupported shapes such as optional collections, nested
   matrices, empty records, which MiniZinc cannot write, or a top-level

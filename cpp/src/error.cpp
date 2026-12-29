@@ -111,6 +111,8 @@ Registered registered(ErrorCode code) {
     return {.name = "E-EXPORT-SCHEMA", .error_class = ErrorClass::Export};
   case ErrorCode::ExportName:
     return {.name = "E-EXPORT-NAME", .error_class = ErrorClass::Export};
+  case ErrorCode::ExportValue:
+    return {.name = "E-EXPORT-VALUE", .error_class = ErrorClass::Export};
   }
   std::unreachable();
 }

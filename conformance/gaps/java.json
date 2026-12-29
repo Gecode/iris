@@ -862,19 +862,99 @@
       "task": "v1-040",
       "kind": "language"
     },
+    "conformance/cases/1.0/rules/data/dzn-name-before-value": {
+      "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
+      "task": "v1-043",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/rules/data/dzn-nul-order": {
+      "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
+      "task": "v1-043",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/rules/operations/check-computed-before-read": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-097",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/rules/operations/check-computed-field": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-097",
+      "kind": "language"
+    },
     "conformance/cases/1.0/rules/operations/instance-field-collision": {
       "reason": "Whole-file operations, selectors and instance results need step 6.",
       "task": "v1-042",
       "kind": "language"
+    },
+    "conformance/cases/1.0/rules/operations/library-break-before-literal": {
+      "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
+      "task": "v1-043",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/rules/operations/library-reserved-constant": {
+      "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
+      "task": "v1-043",
+      "kind": "transport"
     },
     "conformance/cases/1.0/rules/operations/parenthesized-count": {
       "reason": "The driver transport does not accept this request yet. Whole-file operations, selectors and instance results need step 6.",
       "task": "v1-042",
       "kind": "transport"
     },
+    "conformance/cases/1.0/rules/operations/sentinel-line": {
+      "reason": "The Java grammar admits only a scalar reader after a sentinel, so it answers E-SOURCE-SYNTAX.",
+      "task": "v1-097",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/rules/operations/sentinel-matrix": {
+      "reason": "The Java grammar admits only a scalar reader after a sentinel, so it answers E-SOURCE-SYNTAX.",
+      "task": "v1-097",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/rules/operations/sentinel-named-reader": {
+      "reason": "Named readers, physical-line settings, counts and scalar expressions need step 1.",
+      "task": "v1-097",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/rules/operations/sentinel-repetition": {
+      "reason": "The Java grammar admits only a scalar reader after a sentinel, so it answers E-SOURCE-SYNTAX.",
+      "task": "v1-097",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/rules/operations/type-before-number": {
+      "reason": "The Java reader checks that a number is representable while it parses, so it answers E-SOURCE-NUMBER before the type error of an earlier operator.",
+      "task": "v1-097",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/rules/reading/break-after-count": {
+      "reason": "The Java lexer and parser follow the line break rule from before task v1-085: a break inside brackets and after an operator or a colon, and the span of a break that cannot stand there.",
+      "task": "v1-097",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/rules/reading/break-after-keyword": {
+      "reason": "The Java lexer and parser follow the line break rule from before task v1-085: a break inside brackets and after an operator or a colon, and the span of a break that cannot stand there.",
+      "task": "v1-097",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/rules/reading/break-before-brace": {
+      "reason": "The Java lexer and parser follow the line break rule from before task v1-085: a break inside brackets and after an operator or a colon, and the span of a break that cannot stand there.",
+      "task": "v1-097",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/rules/reading/breaks-permitted": {
+      "reason": "The Java lexer and parser follow the line break rule from before task v1-085: a break inside brackets and after an operator or a colon, and the span of a break that cannot stand there.",
+      "task": "v1-097",
+      "kind": "language"
+    },
     "conformance/cases/1.0/rules/reading/capture-vocabulary": {
       "reason": "Sections, keyed data and presence checks need step 3.",
       "task": "v1-039",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/rules/reading/capture-vocabulary-brace": {
+      "reason": "Line patterns need step 1.",
+      "task": "v1-097",
       "kind": "language"
     },
     "conformance/cases/1.0/rules/reading/capture-vocabulary-duplicate": {
@@ -890,6 +970,31 @@
     "conformance/cases/1.0/rules/reading/matrix-zero-rows-wide": {
       "reason": "Rectangular shapes, bounds adjustments and matrix layouts need step 2.",
       "task": "v1-038",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/rules/reading/missing-reader-before-break": {
+      "reason": "The Java lexer and parser follow the line break rule from before task v1-085: a break inside brackets and after an operator or a colon, and the span of a break that cannot stand there.",
+      "task": "v1-097",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/rules/reading/missing-token-before-break": {
+      "reason": "The Java lexer and parser follow the line break rule from before task v1-085: a break inside brackets and after an operator or a colon, and the span of a break that cannot stand there.",
+      "task": "v1-097",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/rules/reading/pattern-rest-empty": {
+      "reason": "Line patterns need step 1.",
+      "task": "v1-097",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/rules/reading/pattern-rest-no-blank": {
+      "reason": "Line patterns need step 1.",
+      "task": "v1-097",
+      "kind": "language"
+    },
+    "conformance/cases/1.0/rules/reading/string-unclosed-escape": {
+      "reason": "The Java lexer ends the span of an unclosed Unicode escape before the character that ends it.",
+      "task": "v1-097",
       "kind": "language"
     },
     "conformance/cases/1.0/rules/values/float-subnormal-literal": {
@@ -1588,6 +1693,11 @@
       "kind": "transport"
     },
     "conformance/cases/1.0/spec-examples/errors--error-export-schema": {
+      "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
+      "task": "v1-043",
+      "kind": "transport"
+    },
+    "conformance/cases/1.0/spec-examples/errors--error-export-value": {
       "reason": "The driver transport does not accept this request yet. Libraries, parameters and dzn export need step 7.",
       "task": "v1-043",
       "kind": "transport"

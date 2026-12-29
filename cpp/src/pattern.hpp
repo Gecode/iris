@@ -5,6 +5,7 @@
 #include "plan.hpp"
 #include "syntax.hpp"
 
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -19,11 +20,11 @@ namespace iris::detail {
  * alternate; `{{` and `}}` are literal braces. Leading and trailing blanks
  * are dropped, and a blank beside a literal colon may be empty. Throws
  * E-SOURCE-PATTERN over the quoted string for a malformed pattern and for
- * an escape inside a capture, and the error of a malformed capture reader
- * at its bytes.
+ * a malformed capture reader. The first number of a capture that no value
+ * represents gives its error in `number`, which is empty before the call.
  */
 Seq<PatternPart> parse_pattern(const Text &spec, Bytes literal,
-                               std::size_t depth);
+                               std::size_t depth, std::optional<Error> &number);
 
 /**
  * Match the line at `line` of `input`, without its outer blanks, against

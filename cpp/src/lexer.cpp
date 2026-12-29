@@ -41,38 +41,45 @@ public:
 
   Seq<Token> tokens() {
     Seq<Token> tokens;
-    bool after_break = false;
+    // The open parentheses and brackets, inside which a break is a blank
+    std::size_t depth = 0;
     while (true) {
-      after_break = skip_trivia() || after_break;
+      const std::optional<std::size_t> line_end = skip_trivia();
+      if (line_end && (depth == 0))
+        tokens.push_back(
+            {.kind = TokenKind::Break, .range = {*line_end, *line_end}});
       if (at_ >= bytes_.size()) {
-        tokens.push_back({.kind = TokenKind::End,
-                          .range = {at_, at_},
-                          .after_break = after_break});
+        tokens.push_back({.kind = TokenKind::End, .range = {at_, at_}});
         return tokens;
       }
       Token token = next();
-      token.after_break = after_break;
-      after_break = false;
+      if (token.kind == TokenKind::Punct) {
+        const char c = bytes_[token.range.start];
+        if ((c == '(') || (c == '['))
+          depth++;
+        else if (((c == ')') || (c == ']')) && (depth > 0))
+          depth--;
+      }
       tokens.push_back(std::move(token));
     }
   }
 
 private:
-  /// Skip spaces, tabs, comments and line breaks, and return whether a line
-  /// break was among them
-  bool skip_trivia() {
-    bool broke = false;
+  /// Skip spaces, tabs, comments and line breaks, and return where the first
+  /// line break starts, if there is one
+  std::optional<std::size_t> skip_trivia() {
+    std::optional<std::size_t> line_end;
     while (at_ < bytes_.size()) {
       const char c = bytes_[at_];
       if ((c == ' ') || (c == '\t')) {
         at_++;
       } else if (c == '\n') {
+        line_end = line_end.value_or(at_);
         at_++;
-        broke = true;
       } else if ((c == '\r') && (at_ + 1 < bytes_.size()) &&
                  (bytes_[at_ + 1] == '\n')) {
+        line_end = line_end.value_or(at_);
         at_ += 2;
-        broke = true;
       } else if (c == '#') {
         // A comment ends before a line break or a character that cannot
         // occur in a reader spec, which the next token reports
@@ -82,7 +89,7 @@ private:
         break;
       }
     }
-    return broke;
+    return line_end;
   }
 
   Token next() {

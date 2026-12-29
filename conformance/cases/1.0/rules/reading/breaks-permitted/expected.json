@@ -1,0 +1,1 @@
+{"iris":"1.0","schema":{"record":[["n","int"],["ok","bool"],["rows",{"array":{"record":[["a","int"],["b","int"]]}}],["total","int"],["unit","string"],["p","int"],["r",{"array":"int"}]]},"data":{"n":2,"ok":true,"rows":[{"a":1,"b":5},{"a":3,"b":6}],"total":4,"unit":"s","p":7,"r":[8,9]}}

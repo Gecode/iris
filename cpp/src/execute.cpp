@@ -456,10 +456,10 @@ std::size_t Executor::block(const PlanReader &reader) {
 }
 
 std::size_t Executor::close_record() {
-  const RecordStart done = records_.back();
+  const RecordStart done = std::move(records_.back());
   records_.pop_back();
-  if (!records_.empty() && !records_.back().first_token)
-    records_.back().first_token = done.first_token;
+  if (done.first_token)
+    note_read(*done.first_token);
   return done.start();
 }
 
@@ -800,8 +800,22 @@ std::size_t Executor::store_text(std::size_t column, Bytes bytes) {
 }
 
 void Executor::note_read(std::size_t start) {
-  if (!records_.empty() && !records_.back().first_token)
-    records_.back().first_token = start;
+  if (records_.empty() || records_.back().first_token)
+    return;
+  RecordStart &record = records_.back();
+  record.first_token = start;
+  for (const Cell cell : record.computed)
+    origins_[cell.column][cell.row].bytes = {.start = start, .end = start};
+  record.computed.clear();
+}
+
+Origin Executor::computed(std::size_t column) {
+  RecordStart &record = records_.back();
+  if (!record.first_token && plan_.kept[column])
+    record.computed.push_back(
+        {.column = column, .row = origins_[column].size()});
+  const std::size_t at = record.start();
+  return {.kind = OriginKind::Start, .bytes = {.start = at, .end = at}};
 }
 
 void execute(const Plan &plan, const Text &spec, const Text &input,

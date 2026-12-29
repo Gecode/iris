@@ -1,0 +1,5 @@
+# Derivation: Source reserves line, so a library constant cannot have that name.
+operation = "parse"
+section = "spec/1.0/operations.md#prepare-once"
+source = "spec:spec/1.0/operations.md#prepare-once"
+libraries = ["library-0.iris-library"]

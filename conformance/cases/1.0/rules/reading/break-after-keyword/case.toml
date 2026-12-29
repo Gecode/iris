@@ -1,0 +1,5 @@
+# Derivation: No break may stand between check and its condition, so the error is empty at the end
+#   of that line, 12.
+operation = "parse"
+section = "spec/1.0/reading.md#source"
+source = "spec:spec/1.0/grammar.lark"

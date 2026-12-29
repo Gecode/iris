@@ -364,7 +364,7 @@ fn messages_quote_a_long_spec_token_in_part() {
             format!("{token}\n"),
             format!(
                 "expected ':' or '=' after the name '{shown}', which starts no statement, \
-                 found end of spec"
+                 found the end of the line"
             ),
         ),
         (

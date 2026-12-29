@@ -6,7 +6,7 @@ exercise it. Each section below matches one heading of
 [Values](../spec/1.0/values.md), [Reading](../spec/1.0/reading.md),
 [Operations](../spec/1.0/operations.md), [Data](../spec/1.0/data.md) and
 [Errors](../spec/1.0/errors.md). A row names one rule and some of the cases
-that test it, not every one. It has 193 rule rows in 34 sections.
+that test it, not every one. It has 206 rule rows in 34 sections.
 
 The kind of a case says where it comes from:
 
@@ -115,10 +115,14 @@ keeps its own [coverage map](COVERAGE.md).
 |---|---|---|
 | Source is UTF-8 without NUL; names are ASCII identifiers | [errors--error-source-utf8](cases/1.0/spec-examples/errors--error-source-utf8), [errors--error-source-character](cases/1.0/spec-examples/errors--error-source-character), [named-range-nul](cases/1.0/carried/pinned/named-range-nul), [source-nul-comment](cases/1.0/rules/reading/source-nul-comment) | Example, Carried, New |
 | Only LF, CRLF, space and tab are blank; a lone CR or a form feed is a forbidden character | [source-lone-cr](cases/1.0/rules/reading/source-lone-cr), [source-form-feed](cases/1.0/rules/reading/source-form-feed) | New |
+| A comment holds no vertical tab or form feed | [comment-vertical-tab](cases/1.0/rules/reading/comment-vertical-tab), [comment-form-feed](cases/1.0/rules/reading/comment-form-feed) | New |
 | Contextual words are ordinary names outside their productions | [types-5](cases/1.0/carried/reader-specs/types-5), [types-7](cases/1.0/carried/reader-specs/types-7) | Carried |
 | Strings decode `\n`, `\r`, `\t`, `\"`, `\\` and one-scalar `\u{...}` escapes | [strings-1](cases/1.0/carried/reader-specs/strings-1), [cases--unicode-scalar-escape](cases/1.0/spec-examples/cases--unicode-scalar-escape), [cases--surrogate-string-escape](cases/1.0/spec-examples/cases--surrogate-string-escape), [strings-2](cases/1.0/carried/reader-specs/strings-2), [strings-3](cases/1.0/carried/reader-specs/strings-3) | Example, Carried |
 | A string holds no raw control character; a malformed escape spans through the character that ends it | [string-raw-tab](cases/1.0/rules/reading/string-raw-tab), [string-escape-character](cases/1.0/rules/reading/string-escape-character) | New |
+| An escape that `\u{` opens and no brace closes ends with the character that ends it | [string-unclosed-escape](cases/1.0/rules/reading/string-unclosed-escape) | New |
 | Statements are separated by a newline or comma; comments run to the line end | [reading--header-block](cases/1.0/spec-examples/reading--header-block), [errors-4](cases/1.0/carried/reader-specs/errors-4), [strings-4](cases/1.0/carried/reader-specs/strings-4) | Example, Carried |
+| A break can stand after `{`, a comma, a binary operator, the `:` or `=` of a declaration and the `\|` between labels, inside brackets, and before a check's message or the body of an `after` arm | [breaks-permitted](cases/1.0/rules/reading/breaks-permitted) | New |
+| A break anywhere else is a syntax error or ends the statement | [break-before-operator](cases/1.0/rules/reading/break-before-operator), [break-after-keyword](cases/1.0/rules/reading/break-after-keyword), [break-after-count](cases/1.0/rules/reading/break-after-count), [break-before-comma](cases/1.0/rules/reading/break-before-comma), [break-before-brace](cases/1.0/rules/reading/break-before-brace) | New |
 | Settings come before the first statement, `format` first, each at most once | [cases--settings-prefix](cases/1.0/spec-examples/cases--settings-prefix), [cases--late-setting](cases/1.0/spec-examples/cases--late-setting), [cases--repeated-setting](cases/1.0/spec-examples/cases--repeated-setting), [robustness-2](cases/1.0/carried/reader-specs/robustness-2) | Example, Carried |
 | A statement after `instances` is a context error at `instances` | [instances-12](cases/1.0/carried/reader-specs/instances-12) | Carried |
 | The name of `format` is a string | [format-bare-name](cases/1.0/rules/reading/format-bare-name) | New |
@@ -157,8 +161,10 @@ keeps its own [coverage map](COVERAGE.md).
 | A capture takes a token reader, range, `rest` or a named scalar reader | [cases--choice-is-not-capture](cases/1.0/spec-examples/cases--choice-is-not-capture), [alphabets-10](cases/1.0/carried/structure/alphabets-10), [errors-6](cases/1.0/carried/types/errors-6) | Example, Carried |
 | Malformed capture syntax selects the whole quoted string | [checks-3](cases/1.0/carried/structure/checks-3), [types-19](cases/1.0/carried/structure/types-19), [types-20](cases/1.0/carried/structure/types-20), [types-18](cases/1.0/carried/types/types-18) | Carried |
 | Capture syntax is read from the decoded pattern; other errors keep their code | [capture-vocabulary](cases/1.0/rules/reading/capture-vocabulary), [capture-vocabulary-duplicate](cases/1.0/rules/reading/capture-vocabulary-duplicate), [capture-number](cases/1.0/rules/reading/capture-number) | New |
+| The first closing brace ends a capture, even inside a string of its reader | [capture-vocabulary-brace](cases/1.0/rules/reading/capture-vocabulary-brace) | New |
 | `{{` and `}}` are literal braces | [literal-braces](cases/1.0/rules/reading/literal-braces) | New |
 | Pattern blanks match runs of blanks, or none beside a colon | [patterns-1](cases/1.0/carried/structure/patterns-1), [pattern-blank-tab](cases/1.0/carried/pinned/pattern-blank-tab), [patterns-2](cases/1.0/carried/structure/patterns-2) | Carried |
+| Blanks before an empty final `rest` match zero blanks | [pattern-rest-empty](cases/1.0/rules/reading/pattern-rest-empty), [pattern-rest-no-blank](cases/1.0/rules/reading/pattern-rest-no-blank) | New |
 | A token capture before literal text ends at its first scalar | [robustness-6](cases/1.0/carried/structure/robustness-6), [patterns-1](cases/1.0/carried/structure/patterns-1) | Carried |
 | A token capture before padding and a literal colon ends at its first colon | [capture-padded-colon](cases/1.0/rules/reading/capture-padded-colon), [capture-padded-colon-convert](cases/1.0/rules/reading/capture-padded-colon-convert) | New |
 | `line of "*"` requires copies of one scalar | [alphabets-2](cases/1.0/carried/types/alphabets-2), [psplib/four-jobs](../formats/psplib/cases/four-jobs) | Format, Carried |
@@ -225,10 +231,13 @@ keeps its own [coverage map](COVERAGE.md).
 | A reader spec is prepared before input; a broken one never runs | [parse-only](cases/1.0/carried/smoke/parse-only), [parse-line-error](cases/1.0/carried/smoke/parse-line-error) | Carried |
 | Syntax is validated before names, numbers and patterns, so a later syntax error wins | [syntax-before-name](cases/1.0/rules/operations/syntax-before-name), [syntax-before-number](cases/1.0/rules/operations/syntax-before-number), [syntax-before-pattern](cases/1.0/rules/operations/syntax-before-pattern) | New |
 | Other errors of the reader spec are reported in source order | [duplicate-before-number](cases/1.0/rules/operations/duplicate-before-number), [pattern-before-statement](cases/1.0/rules/operations/pattern-before-statement) | New |
+| An integer literal beyond 64 bits still has type int, so a type error at an earlier operator comes first | [type-before-number](cases/1.0/rules/operations/type-before-number) | New |
 | Libraries supply qualified constants, with an intrinsic `iris` namespace | [cases--portable-library](cases/1.0/spec-examples/cases--portable-library), [cases--library-all-scalars](cases/1.0/spec-examples/cases--library-all-scalars), [types-1](cases/1.0/carried/types/types-1) | Example, Carried |
 | The leading name of a path is looked up in lexical scope, so a field may be named `gecode` | [field-named-gecode](cases/1.0/rules/operations/field-named-gecode) | New |
 | Duplicate, reserved, missing or unknown libraries and members fail before reading | [cases--library-duplicate-namespace](cases/1.0/spec-examples/cases--library-duplicate-namespace), [cases--library-reserved-namespace](cases/1.0/spec-examples/cases--library-reserved-namespace), [cases--library-unknown-member](cases/1.0/spec-examples/cases--library-unknown-member), [cases--library-duplicate-constant](cases/1.0/spec-examples/cases--library-duplicate-constant) | Example |
 | Library declarations use literals only | [cases--library-nonliteral-library](cases/1.0/spec-examples/cases--library-nonliteral-library), [cases--library-nonfinite-library](cases/1.0/spec-examples/cases--library-nonfinite-library), [cases--library-mixed-library-bound](cases/1.0/spec-examples/cases--library-mixed-library-bound) | Example |
+| A library constant cannot have a name that source reserves | [library-reserved-constant](cases/1.0/rules/operations/library-reserved-constant) | New |
+| A library constant and its literal stay on one line | [library-break-before-literal](cases/1.0/rules/operations/library-break-before-literal) | New |
 | Parameters convert one token, take defaults lazily and add no fields | [params](cases/1.0/carried/smoke/params), [cases--lazy-default](cases/1.0/spec-examples/cases--lazy-default), [cases--default-division](cases/1.0/spec-examples/cases--default-division), [operations--library-limit](cases/1.0/spec-examples/operations--library-limit) | Example, Carried |
 | Unknown, invalid or missing arguments are caller errors | [unknown-parameter](cases/1.0/carried/smoke/unknown-parameter), [cases--supplied-negative-count](cases/1.0/spec-examples/cases--supplied-negative-count), [errors--error-call-parameter](cases/1.0/spec-examples/errors--error-call-parameter) | Example, Carried |
 
@@ -277,6 +286,7 @@ language decides.
 | No descent through `!` or `==` into a compound operand | [failure-locations-8](cases/1.0/carried/expressions/failure-locations-8), [failure-locations-10](cases/1.0/carried/expressions/failure-locations-10) | Carried |
 | A failing `any` selects the collection; `distinct` its first repeat | [failure-locations-7](cases/1.0/carried/expressions/failure-locations-7), [jobshop/duplicate-machine](../formats/jobshop/cases/duplicate-machine) | Format, Carried |
 | Outside a binder: a direct path, then a selected input, then the record | [check-plain](cases/1.0/carried/smoke/check-plain), [failure-locations-11](cases/1.0/carried/expressions/failure-locations-11), [records-13](cases/1.0/carried/expressions/records-13) | Carried |
+| A computed field is a direct operand: its path names the field and its span is the record's | [check-computed-field](cases/1.0/rules/operations/check-computed-field), [check-computed-before-read](cases/1.0/rules/operations/check-computed-before-read) | New |
 | Keyed placement changes the path, never the span | [cases--keyed-original-line](cases/1.0/spec-examples/cases--keyed-original-line) | Example |
 
 ### [Exact diagnostic spans](../spec/1.0/operations.md#exact-diagnostic-spans)
@@ -284,6 +294,8 @@ language decides.
 | Rule | Cases | Kind |
 |---|---|---|
 | Source errors select the token, name, keyword or construct the table names | [errors--error-source-syntax](cases/1.0/spec-examples/errors--error-source-syntax), [errors--error-source-name](cases/1.0/spec-examples/errors--error-source-name), [errors--error-source-context](cases/1.0/spec-examples/errors--error-source-context), [errors--error-source-type](cases/1.0/spec-examples/errors--error-source-type), [unexpected-token-after-name](cases/1.0/rules/operations/unexpected-token-after-name) | Example, New |
+| A break that cannot stand there is zero-width at the end of its line, after a comment | [missing-token-before-break](cases/1.0/rules/reading/missing-token-before-break), [missing-reader-before-break](cases/1.0/rules/reading/missing-reader-before-break), [break-after-keyword](cases/1.0/rules/reading/break-after-keyword) | New |
+| A sentinel of another type than its element selects the element reader, or only its prefix for `line`, a repetition or a matrix | [sentinel-line](cases/1.0/rules/operations/sentinel-line), [sentinel-repetition](cases/1.0/rules/operations/sentinel-repetition), [sentinel-matrix](cases/1.0/rules/operations/sentinel-matrix), [sentinel-named-reader](cases/1.0/rules/operations/sentinel-named-reader) | New |
 | A bad subscript selects the bracketed subscript | [expressions-6](cases/1.0/carried/expressions/expressions-6), [expressions-8](cases/1.0/carried/expressions/expressions-8), [spec-record-lists-24](cases/1.0/carried/expressions/spec-record-lists-24) | Carried |
 | A compound scalar reader spans its tokens and bounds, excluding `subtract` | [cases--sentinel-bound](cases/1.0/spec-examples/cases--sentinel-bound), [types-2](cases/1.0/carried/types/types-2) | Example, Carried |
 | A captured reader uses its substring in the source string | [types-3](cases/1.0/carried/types/types-3), [cases--label-bound](cases/1.0/spec-examples/cases--label-bound) | Example, Carried |
@@ -352,6 +364,7 @@ TypeScript and Java. The cases below fix the values those hosts read.
 | Nested repetitions are split into columns with offsets | [cases--opening-offsets](cases/1.0/spec-examples/cases--opening-offsets), [cases--empty-middle-offsets](cases/1.0/spec-examples/cases--empty-middle-offsets), [dzn-cross-parent-shape](cases/1.0/carried/pinned/dzn-cross-parent-shape) | Example, Carried |
 | Floats keep a point and a fractional digit, and negative zero | [cases--float-negative-zero-dzn](cases/1.0/spec-examples/cases--float-negative-zero-dzn), [dzn](cases/1.0/carried/smoke/dzn) | Example, Carried |
 | Reserved names and collisions fail before any text | [errors--error-export-name](cases/1.0/spec-examples/errors--error-export-name), [output-2](cases/1.0/carried/dzn/output-2), [dzn-keyword-set](cases/1.0/carried/pinned/dzn-keyword-set) | Example, Carried |
+| A string that contains NUL fails at its path, after schema and name errors and before any text | [errors--error-export-value](cases/1.0/spec-examples/errors--error-export-value), [dzn-nul-order](cases/1.0/rules/data/dzn-nul-order), [dzn-name-before-value](cases/1.0/rules/data/dzn-name-before-value) | Example, New |
 | An unsupported shape fails with its path | [errors--error-export-schema](cases/1.0/spec-examples/errors--error-export-schema) | Example |
 
 ### [Job shop](../spec/1.0/data.md#job-shop)
@@ -467,3 +480,4 @@ rejection. The `errors--` cases are the registry's own reproducers.
 | `E-CHECK-FAILED` | check | [errors--error-check-failed](cases/1.0/spec-examples/errors--error-check-failed), [comprehensions-1](cases/1.0/carried/expressions/comprehensions-1), [control-3](cases/1.0/carried/expressions/control-3) |
 | `E-EXPORT-SCHEMA` | export | [errors--error-export-schema](cases/1.0/spec-examples/errors--error-export-schema) |
 | `E-EXPORT-NAME` | export | [errors--error-export-name](cases/1.0/spec-examples/errors--error-export-name), [output-2](cases/1.0/carried/dzn/output-2), [dzn-keyword-set](cases/1.0/carried/pinned/dzn-keyword-set) |
+| `E-EXPORT-VALUE` | export | [errors--error-export-value](cases/1.0/spec-examples/errors--error-export-value), [dzn-nul-order](cases/1.0/rules/data/dzn-nul-order) |

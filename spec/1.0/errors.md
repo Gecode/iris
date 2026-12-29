@@ -100,6 +100,7 @@ name resolution and library preparation require the additional prose rules.
 | `E-CHECK-FAILED` | check | A well-typed check condition evaluates to false. | `x: int, check x > 0 "positive"` on `0`. |
 | `E-EXPORT-SCHEMA` | export | A result schema is outside the dzn subset. | An array of choices containing array payloads, even when empty. |
 | `E-EXPORT-NAME` | export | An exported or generated MiniZinc name is reserved, invalid or collides. | A simple choice with a payload field named tag. |
+| `E-EXPORT-VALUE` | export | An exported string holds NUL, which a MiniZinc string cannot. | `x: word` on `a`, NUL and `b`. |
 
 ## Mapping from 0.1
 
@@ -686,4 +687,15 @@ items: [0] choice { "a" => a { tag: int } }
 
 --- expected error
 {"iris":"1.0","code":"E-EXPORT-NAME","class":"export","message":"","spec_span":null,"input_span":null,"path":["items","tag"],"instance":null,"context":[]}
+```
+
+```iris example
+id: error-export-value
+operation: dzn
+--- spec
+x: word
+--- input hex
+61 00 62 0a
+--- expected error
+{"iris":"1.0","code":"E-EXPORT-VALUE","class":"export","message":"","spec_span":null,"input_span":null,"path":["x"],"instance":null,"context":[]}
 ```

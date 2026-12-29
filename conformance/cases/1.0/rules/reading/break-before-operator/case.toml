@@ -1,0 +1,5 @@
+# Derivation: A break may follow a binary operator, not come before it: the break ends the
+#   statement y = x, and + at [15,16) starts none.
+operation = "parse"
+section = "spec/1.0/reading.md#source"
+source = "spec:spec/1.0/grammar.lark"

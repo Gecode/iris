@@ -65,3 +65,7 @@ path = "tests/parse_conformance.rs"
 [[test]]
 name = "test_inventory"
 path = "tests/test_inventory.rs"
+
+[[test]]
+name = "formatted_specs_cpp"
+path = "tests/formatted_specs_cpp.rs"

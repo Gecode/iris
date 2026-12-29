@@ -1,0 +1,3 @@
+x: int
+check
+  x > 0 "positive"

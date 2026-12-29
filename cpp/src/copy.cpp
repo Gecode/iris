@@ -75,27 +75,27 @@ void Executor::copy(const Evaluated &value, std::size_t column, CopyMode mode,
   switch (node.kind) {
   case Kind::Int:
     columns_.columns[column].ints.push_back(present.integer);
-    origin = copied(location(present), mode);
+    origin = copied(location(present), column, mode);
     break;
   case Kind::Float:
     columns_.columns[column].floats.push_back(present.number);
-    origin = copied(location(present), mode);
+    origin = copied(location(present), column, mode);
     break;
   case Kind::Bool:
     columns_.columns[column].ints.push_back(present.truth ? 1 : 0);
-    origin = copied(location(present), mode);
+    origin = copied(location(present), column, mode);
     break;
   case Kind::String: {
     // The text may be in a column that grows; copy it first
     const String text(text_of(present));
     columns_.columns[column].push_text(text);
-    origin = copied(location(present), mode);
+    origin = copied(location(present), column, mode);
     break;
   }
   case Kind::BigInt: {
     const String text(bigint_of(present));
     columns_.columns[column].push_text(text);
-    origin = copied(location(present), mode);
+    origin = copied(location(present), column, mode);
     break;
   }
   case Kind::Variant: {
@@ -111,14 +111,14 @@ void Executor::copy(const Evaluated &value, std::size_t column, CopyMode mode,
     target.rows.push_back(columns_.columns[record].records);
     columns_.columns[record].owners.push_back(row);
     copy(resolve(arm_record), record, mode, range);
-    origin = copied(location(present), mode);
+    origin = copied(location(present), column, mode);
     break;
   }
   case Kind::Record:
     for (std::size_t index = 0; index < node.children.size(); index++)
       copy(field(present, index), node.children[index], mode, range);
     columns_.columns[column].records++;
-    origin = copied(location(present), mode);
+    origin = copied(location(present), column, mode);
     break;
   case Kind::Array: {
     const std::size_t element = node.children.front();
@@ -128,13 +128,14 @@ void Executor::copy(const Evaluated &value, std::size_t column, CopyMode mode,
       copy(element_of(present, index), element, mode, range);
     columns_.columns[column].offsets.push_back(columns_.size(element));
     // A copy of a whole stored array keeps its location; a computed one
-    // starts at its first element
+    // starts at its first element, or at its record without one
     if (present.stored && (present.element == no_node) &&
         present.fields.empty()) {
-      origin = copied(location(present), mode);
+      origin = copied(location(present), column, mode);
+    } else if (size == 0) {
+      origin = copied(std::nullopt, column, mode);
     } else if (const std::optional<std::size_t> at =
-                   (size > 0) ? start({.column = element, .row = first})
-                              : std::nullopt) {
+                   start({.column = element, .row = first})) {
       origin = {.kind = OriginKind::Start, .bytes = {.start = *at, .end = *at}};
     }
     break;
@@ -150,27 +151,27 @@ void Executor::copy(const Evaluated &value, std::size_t column, CopyMode mode,
     Column &target = columns_.columns[column];
     target.shapes.push_back(columns_.columns[from.column].shapes[from.row]);
     target.offsets.push_back(columns_.size(element));
-    origin = copied(location(present), mode);
+    origin = copied(location(present), column, mode);
     break;
   }
   }
   added(column, origin);
 }
 
-Origin Executor::copied(std::optional<Cell> location, CopyMode mode) const {
+Origin Executor::copied(std::optional<Cell> location, std::size_t column,
+                        CopyMode mode) {
   if (!location) {
     if (mode == CopyMode::Move)
       return {};
     // A computed value without a location is located at its record
-    const std::size_t at = records_.back().start();
-    return {.kind = OriginKind::Start, .bytes = {.start = at, .end = at}};
+    return computed(column);
   }
   if ((mode == CopyMode::Move) && detached(location->column)) {
     if (!plan_.kept[location->column])
       return {};
     const Origin &origin = origins_[location->column][location->row];
     if (origin.kind == OriginKind::Value)
-      return copied(origin.cell, mode);
+      return copied(origin.cell, column, mode);
     return origin;
   }
   return {.kind = OriginKind::Value, .cell = *location};

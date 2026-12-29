@@ -1,0 +1,5 @@
+# Derivation: An int sentinel does not match a matrix. The span is its prefix through the
+#   dimensions, [13,25).
+operation = "parse"
+section = "spec/1.0/operations.md#exact-diagnostic-spans"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"

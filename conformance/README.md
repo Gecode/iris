@@ -445,6 +445,9 @@ cargo run --locked -p gecode-iris-conformance -- check-grammar --version 1.0 \
   --spec-dir ../spec/1.0 ../conformance/cases/1.0 ../formats
 ```
 
+[`scripts/spec-grammar.py`](../scripts/README.md#check-the-reader-specs-against-the-grammar)
+checks the repository's other Iris 1.0 files with the same recognizer.
+
 The default version is `0.1`. Discovery checks `suite.toml` against the
 selected version before reading the grammar, just as the runner does.
 Roots for different language versions require separate invocations.
@@ -629,8 +632,8 @@ that no other case covered. The [format library](../formats/README.md)
 belongs to the same suite version and holds the format cases ported from
 0.1; select both roots together. [`COVERAGE-1.0.md`](COVERAGE-1.0.md) maps
 every rule heading of the Specification and every error code to cases.
-`cases/1.0` holds 681 cases: 269 extracted examples, two opening failures in
-`read/`, 371 carried cases and 39 in `rules/`.
+`cases/1.0` holds 707 cases: 270 extracted examples, two opening failures in
+`read/`, 371 carried cases and 64 in `rules/`.
 A published suite archive remains later work. The Rust and C++ drivers read
 every case, and [gaps](gaps/README.md) accounts for the other drivers.
 

@@ -5,6 +5,9 @@ pub(super) enum ExpressionForm {
     Name,
     /// A string literal alone.
     String,
+    /// A comparison, a tag test or a logical operation at the top, which a
+    /// range bound cannot be.
+    Condition,
     Other,
 }
 
@@ -47,10 +50,15 @@ impl Parser<'_> {
                     compared = true;
                 }
                 self.enter_expression()?;
-                form = ExpressionForm::Other;
+                form = if level <= COMPARISON {
+                    ExpressionForm::Condition
+                } else {
+                    ExpressionForm::Other
+                };
                 if tag_test {
                     self.builder.start_node_at(checkpoint, K::TagTest.into());
                     self.bump();
+                    self.pass_break();
                     let tag = self.require_kind(K::Ident);
                     self.finish();
                     tag?;
@@ -58,6 +66,7 @@ impl Parser<'_> {
                 }
                 self.builder.start_node_at(checkpoint, K::Binary.into());
                 self.bump();
+                self.pass_break();
                 let rhs = self.binary(if level == COMPARISON { SUM } else { level + 1 });
                 self.finish();
                 rhs?;
@@ -121,16 +130,17 @@ impl Parser<'_> {
                     checkpoint,
                     if field { K::Field } else { K::IndexExpression }.into(),
                 );
-                self.bump();
-                let result = (|| {
-                    self.enter_expression()?;
-                    if field {
-                        self.require_kind(K::Ident)
-                    } else {
-                        self.expression()?;
-                        self.require("]")
-                    }
-                })();
+                let result = if field {
+                    self.bump();
+                    self.enter_expression()
+                        .and_then(|()| self.require_kind(K::Ident))
+                } else {
+                    self.bracketed(|parser| {
+                        parser.enter_expression()?;
+                        parser.expression()?;
+                        parser.require("]")
+                    })
+                };
                 self.finish();
                 result?;
                 form = ExpressionForm::Other;
@@ -143,9 +153,15 @@ impl Parser<'_> {
     /// A path: a name with field and index suffixes, but not a call.
     pub(super) fn path(&mut self) -> PResult {
         self.trivia();
-        let call = self.token_at(self.stream.significant(self.position() + 1), "(");
-        if self.kind() != Some(K::Ident) || call {
+        if self.kind() != Some(K::Ident) {
             return self.fail(C::Syntax, "expected a path");
+        }
+        if self.next_is("(") {
+            self.start(K::Name);
+            self.bump();
+            self.finish();
+            self.trivia();
+            return self.fail(C::Syntax, "a path cannot call a function");
         }
         self.postfix().map(|_| ())
     }
@@ -164,12 +180,12 @@ impl Parser<'_> {
             }
             Some(K::Punct) if self.at("(") => {
                 self.start(K::Parenthesized);
-                self.bump();
                 // A parenthesized expression is no path, whatever it holds.
-                let result = self
-                    .expression()
-                    .and_then(|_| self.require(")"))
-                    .map(|()| ExpressionForm::Other);
+                let result = self.bracketed(|parser| {
+                    parser.expression()?;
+                    parser.require(")")?;
+                    Ok(ExpressionForm::Other)
+                });
                 self.finish();
                 result
             }
@@ -189,27 +205,27 @@ impl Parser<'_> {
             self.finish();
             return Ok(ExpressionForm::Name);
         }
-        self.bump();
-        let comprehension = self.kind() == Some(K::Ident)
-            && self.token_at(self.stream.significant(self.position() + 1), "in");
-        self.builder.start_node_at(
-            checkpoint,
-            if comprehension {
-                K::Comprehension
+        self.bracketed(|parser| {
+            let comprehension = parser.kind() == Some(K::Ident) && parser.next_is("in");
+            parser.builder.start_node_at(
+                checkpoint,
+                if comprehension {
+                    K::Comprehension
+                } else {
+                    K::Call
+                }
+                .into(),
+            );
+            let result = if comprehension {
+                parser.comprehension(crate::TextSize::new(
+                    parser.stream.raw_offset(token.range.start) as u32,
+                ))
             } else {
-                K::Call
-            }
-            .into(),
-        );
-        let result = if comprehension {
-            self.comprehension(crate::TextSize::new(
-                self.stream.raw_offset(token.range.start) as u32,
-            ))
-        } else {
-            self.arguments()
-        };
-        self.finish();
-        result.map(|_| ExpressionForm::Other)
+                parser.arguments()
+            };
+            parser.finish();
+            result.map(|_| ExpressionForm::Other)
+        })
     }
     fn comprehension(&mut self, target: crate::TextSize) -> PResult {
         let binding = self.raw_position();

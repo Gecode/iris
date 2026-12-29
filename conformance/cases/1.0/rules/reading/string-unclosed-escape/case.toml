@@ -1,0 +1,5 @@
+# Derivation: The quote ends the escape that \u{ opens, so the span runs from the opening quote
+#   through it: [4,11).
+operation = "parse"
+section = "spec/1.0/operations.md#exact-diagnostic-spans"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"

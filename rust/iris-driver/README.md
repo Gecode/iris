@@ -1,7 +1,7 @@
 # iris-driver
 
 The live Rust driver reports Iris 1.0 and uses its schema, data and error
-documents. Every draft case must pass, among them the 271 cases of the steps
+documents. Every draft case must pass, among them the 272 cases of the steps
 of the opening job shop, DIMACS CNF and PSPLIB, QAPLIB and time windows,
 Nonogram and DIMACS colouring, TSPLIB and CVRPLIB, WCNF and ordered choices,
 whole files and instances, and libraries, parameters and dzn. It answers `parse`, `read`,
@@ -14,6 +14,11 @@ on every case of `conformance/cases/1.0` and `formats`, and prints the counts:
 ```sh
 cargo test --locked -p iris-driver --test cli -- --nocapture
 ```
+
+The ignored `formatted_specs_cpp` test formats every accepted reader spec of
+the repository at each width from 20 to 100 and gives each distinct text to
+the C++ driver that `IRIS_CPP_DRIVER` names. The C++ `ctest` runs it as
+`formatted-specs`.
 
 See [development checks](../../conformance/gaps/README.md) for active checks,
 unfinished cases and the saved 0.1 test run. The API descriptions and examples

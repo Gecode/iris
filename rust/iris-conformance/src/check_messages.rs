@@ -48,8 +48,11 @@ pub(crate) fn fill(spec: &Path, expected: &mut Outcome) -> Result<(), String> {
 
 /// The message of the statement whose keyword `check` is at `start..end`.
 ///
-/// A check is `check EXPR [at PATH] "MESSAGE"` on one line. A comma outside
-/// brackets, a closing brace, a comment or the line's end ends it.
+/// A check is `check EXPR [at PATH] "MESSAGE"`. The message is the first
+/// string outside brackets that does not stand where an operand must, which
+/// is after a binary operator or after `check` itself. Line breaks are blanks
+/// inside brackets, after an operator and before the message; elsewhere a
+/// break, like a comma or a closing brace, ends a statement without a message.
 fn statement_message(source: &[u8], start: u64, end: u64) -> Option<String> {
     let (start, end) = (usize::try_from(start).ok()?, usize::try_from(end).ok()?);
     if source.get(start..end)? != b"check" {
@@ -58,30 +61,40 @@ fn statement_message(source: &[u8], start: u64, end: u64) -> Option<String> {
     let source = std::str::from_utf8(&source[end..]).ok()?;
     let mut rest = source;
     let mut depth = 0_usize;
-    // The string that ends the statement so far.
-    let mut last = None;
+    let mut operand_next = true;
+    // Whether a break came after a complete expression.
+    let mut after_break = false;
     while let Some(next) = rest.chars().next() {
         match next {
             ' ' | '\t' | '\r' => rest = &rest[1..],
+            '#' => rest = &rest[rest.find('\n')?..],
+            '\n' => {
+                after_break |= depth == 0 && !operand_next;
+                rest = &rest[1..];
+            }
             '"' => {
                 let (text, after) = string(rest)?;
-                last = Some(text);
+                if depth == 0 && !operand_next {
+                    return Some(text);
+                }
+                operand_next = false;
                 rest = after;
             }
-            '\n' | '#' | '}' => break,
-            ',' if depth == 0 => break,
+            _ if after_break => return None,
+            '}' => return None,
+            ',' if depth == 0 => return None,
             _ => {
                 match next {
                     '(' | '[' => depth += 1,
                     ')' | ']' => depth = depth.checked_sub(1)?,
                     _ => {}
                 }
-                last = None;
+                operand_next = "=<>!&|+-*/%".contains(next);
                 rest = &rest[next.len_utf8()..];
             }
         }
     }
-    last
+    None
 }
 
 /// The value of the string literal that starts `source`, and what follows it.
@@ -139,6 +152,18 @@ mod tests {
                 "a \"b\" \\ \t\u{e5}",
             ),
             ("# \u{e5}\ncheck x > 0 \"\"", ""),
+            ("check x > 0\n\"next line\"", "next line"),
+            (
+                "check x > 0 # why\n\n  # more\n  \"after comments\"",
+                "after comments",
+            ),
+            ("check k ==\n  \"a\"\n  \"must be a\"", "must be a"),
+            ("check k == \"a\" &&\r\n  x > 0 \"both\"", "both"),
+            (
+                "check one_of(k,\n  \"a\", # not \"this\"\n  \"b\"\n) at xs[\n0]\n\"known\"",
+                "known",
+            ),
+            ("check x > 0 \"first\"\nexpect \"END\"", "first"),
         ] {
             assert_eq!(message(source).as_deref(), Some(expected), "{source}");
         }
@@ -147,7 +172,8 @@ mod tests {
     #[test]
     fn a_span_without_a_message_has_none() {
         for source in [
-            "check x > 0\n\"next line\"",
+            "check x > 0\ny: word \"later\"",
+            "check x > 0, y: word \"later\"",
             "check \"a\" == x",
             "check x > 0 \"open\n",
             "check x) \"m\"",

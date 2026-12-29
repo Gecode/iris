@@ -73,15 +73,15 @@ test("a declaration round-trips", () => {
 
 test("a small bigint stays a bigint and ints keep 64 bits", () => {
   const library = Library.fromConstants("Sizes", {
-    one: { type: "bigint", value: 1n },
+    small: { type: "bigint", value: 1n },
     two: { type: "int", value: 2n },
     low: { type: "int", value: -(2n ** 63n) },
     zero: { type: "float", value: -0 },
   });
-  assert.deepEqual(library.constants.get("one"), { type: "bigint", value: 1n });
+  assert.deepEqual(library.constants.get("small"), { type: "bigint", value: 1n });
   assert.deepEqual(library.constants.get("low"), { type: "int", value: -(2n ** 63n) });
   assert.ok(Object.is(library.constants.get("zero")?.value, -0));
-  const spec = Spec.parse("a = Sizes.one\nb = Sizes.two", "s", { libraries: [library] });
+  const spec = Spec.parse("a = Sizes.small\nb = Sizes.two", "s", { libraries: [library] });
   assert.deepEqual(spec.schema.fields, [
     ["a", { kind: "bigint" }],
     ["b", { kind: "int", places: null }],

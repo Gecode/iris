@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `ErrorCode` has `E_EXPORT_VALUE`, the code of a string that holds NUL in a
+  dzn export.
 - `dev.gecode:iris` reads Iris 1.0 only, and `Spec.languageVersion()` returns
   `"1.0"`. It prepares and reads the opening subset: int scalars and ranges,
   records, counted arrays, `line` readers, checks with comparisons and

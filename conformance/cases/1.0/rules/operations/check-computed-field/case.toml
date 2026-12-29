@@ -1,0 +1,5 @@
+# Derivation: The witness is the direct operand len, a computed field, so the path is row[1].len
+#   and the input span is the start of that record, 2.
+operation = "read"
+section = "spec/1.0/operations.md#effective-input-sources-and-context"
+source = "spec:spec/1.0/operations.md#effective-input-sources-and-context"

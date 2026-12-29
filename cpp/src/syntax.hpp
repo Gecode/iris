@@ -498,16 +498,20 @@ SpecSyntax parse_spec(const Text &spec);
 
 /// Parse the reader of a capture at `range` of `spec`, the text between the
 /// colon and the closing brace inside a pattern string, at the nesting
-/// `depth` of the pattern. Throws Error for a source error.
+/// `depth` of the pattern. Throws Error for a source error, except that of a
+/// number that no value represents, which is the first in `number` if that
+/// is empty.
 Node<Reader> parse_capture_reader(const Text &spec, Bytes range,
-                                  std::size_t depth);
+                                  std::size_t depth,
+                                  std::optional<Error> &number);
 
 /// Parse the reader of a capture whose source contains an escape: `decoded`
 /// is its decoded text, and `offsets` gives the reader-spec offset of each
 /// decoded byte and of its end, so that every range refers to `spec`.
-/// Throws Error for a source error.
+/// The errors are those of the other overload.
 Node<Reader> parse_capture_reader(const Text &spec, std::string_view decoded,
                                   std::span<const std::size_t> offsets,
-                                  std::size_t depth);
+                                  std::size_t depth,
+                                  std::optional<Error> &number);
 
 } // namespace iris::detail

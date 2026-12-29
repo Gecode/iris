@@ -1,5 +1,6 @@
 #include "preparer.hpp"
 
+#include "lexer.hpp"
 #include "libraries.hpp"
 #include "numbers.hpp"
 #include "text.hpp"
@@ -15,16 +16,6 @@ namespace iris::detail {
 
 namespace {
 
-/// Names that a declaration may not bind and a library may not use
-/// (spec/1.0/reading.md, source)
-constexpr std::array<std::string_view, 31> reserved_names{
-    "true",       "false",  "until",     "line",    "int",     "float",
-    "word",       "rest",   "format",    "comment", "stop",    "ignore",
-    "separators", "param",  "instances", "let",     "type",    "check",
-    "expect",     "skip",   "sections",  "if",      "raw",     "chars",
-    "keyed",      "matrix", "choice",    "bigint",  "decimal", "one",
-    "layouts"};
-
 /// The most schema nodes a reader spec may expand to; named readers expand
 /// once for each use
 constexpr std::size_t max_nodes = std::size_t{1} << 18;
@@ -33,11 +24,6 @@ constexpr std::size_t max_nodes = std::size_t{1} << 18;
 bool is_identifier(std::string_view name) {
   return !name.empty() && (is_letter(name[0]) || (name[0] == '_')) &&
          std::ranges::all_of(name, is_alnum);
-}
-
-/// Test whether `name` is reserved
-bool is_reserved(std::string_view name) {
-  return std::ranges::find(reserved_names, name) != reserved_names.end();
 }
 
 /// The intrinsic constants of the namespace `iris`: the signed 64-bit
@@ -195,6 +181,8 @@ Preparer::Preparer(std::span<const Library> libraries, const Text &spec)
 }
 
 Plan Preparer::plan(const SpecSyntax &syntax) {
+  if (syntax.deferred)
+    deferred_ = &*syntax.deferred;
   input_ = syntax.input;
   auto root = make_filled<PlanReader>(
       [&](PlanReader &made) { made.kind = PlanReaderKind::Block; });
@@ -440,6 +428,16 @@ void Preparer::declarable(const Name &name, const Target &target) const {
  * Statements
  */
 
+void Preparer::body_before_key(const Expr &key) const {
+  // Numbers are checked before preparation, so their errors keep the order of
+  // the source
+  if (!deferred_ || (deferred_->code() == ErrorCode::SourceNumber))
+    return;
+  const auto &span = deferred_->spec_span();
+  if (span && (span->start > key.range.start))
+    throw Error(*deferred_);
+}
+
 /// Prepare `instances [COUNT] [key PATH] { ... }` after the prefix, whose
 /// body writes the fields of the root record `root` after the prefix's, in
 /// a scope inside the prefix's
@@ -459,6 +457,7 @@ PlanInstances Preparer::instances(const InstanceBlock &block,
   push_scope();
   plan.body = statements(block.body, target, LineContext::Unbounded);
   if (block.key) {
+    body_before_key(*block.key);
     // A rejected instance still has its key, which therefore relies on no
     // tag that the checks of the body establish
     forget(0);

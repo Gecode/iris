@@ -1,0 +1,5 @@
+# Derivation: No break may stand before the amount of subtract, so the missing token is empty at
+#   the end of the first line, after its comment and before its CRLF: 19.
+operation = "parse"
+section = "spec/1.0/reading.md#source"
+source = "spec:spec/1.0/grammar.lark"

@@ -83,6 +83,23 @@ This is a pragmatic CommonMark subset. HTML blocks, indented code blocks,
 tab-indented containers, block quotes inside lists, and reference definitions
 inside containers are not supported.
 
+## Check the reader specs against the grammar
+
+From any directory, with uv on `PATH`:
+
+```bash
+uv run --with lark==1.3.1 python -I scripts/spec-grammar.py
+```
+
+The script parses every tracked Iris 1.0 `.iris` file with
+[`spec/1.0/grammar.lark`](../spec/1.0/grammar.lark), as a reader spec or as a
+library declaration, and prints each one that the grammar rejects. It uses the
+recognizer of `iris-conformance check-grammar`, which checks the conformance
+cases. `SKIPPED` in the script lists those cases and the roots that still hold
+Iris 0.1; an entry that matches no file is an error, so remove a root when it
+is ported. The repository workflow runs the script on every push and pull
+request.
+
 ## Install actionlint
 
 The workflow lint commands in `AGENTS.md` and the component READMEs run

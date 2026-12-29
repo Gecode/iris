@@ -243,8 +243,8 @@ evaluated only when it is needed. An undeclared name, a value that its
 reader rejects or a missing value without a default fails with
 `E-CALL-PARAMETER` before the input is read. `Data::dzn()` writes the data
 as MiniZinc data, with nested arrays split into columns with shared
-offsets, and throws an `E-EXPORT-SCHEMA` or `E-EXPORT-NAME` error before it
-writes anything when the data has no dzn form; `try_dzn()` returns it. The
+offsets, and throws an `E-EXPORT-SCHEMA`, `E-EXPORT-NAME` or
+`E-EXPORT-VALUE` error before it writes anything when the data has no dzn form; `try_dzn()` returns it. The
 text is allocated from the memory resource of the spec that read the data.
 
 ## Instances
@@ -527,7 +527,7 @@ Add `-DBUILD_SHARED_LIBS=ON` for a shared library (see
 conformance runner in `rust/` or need Cargo: the two conformance tests,
 `format-builders`, `format-builder-sources`, `example-view`,
 `builder-round-trip`, `generated-views`, `release-client-views`,
-`release-client` and `gecode-example-views`. Without it, configuring fails
+`release-client`, `gecode-example-views` and `formatted-specs`. Without it, configuring fails
 when it finds no `cargo` and no runner is named (see below). Every other
 test of [Build and test](#build-and-test) needs only the compiler and CMake.
 
@@ -741,7 +741,7 @@ translates spec spans.
 DIMACS CNF and PSPLIB, QAPLIB and time windows, Nonogram and DIMACS
 colouring, TSPLIB and CVRPLIB, WCNF and ordered choices, whole files and
 instances, and libraries, parameters and dzn, with the hand-written cases
-in `conformance/cases/1.0/read`: 271 cases, which
+in `conformance/cases/1.0/read`: 272 cases, which
 must all pass. `conformance-gaps` runs every case in `conformance/cases/1.0`
 with `--gaps ../conformance/gaps/cpp.json`, which accounts for each
 failure with the task that owns it and fails on an unlisted failure, a
@@ -825,7 +825,10 @@ names clang-format 22.1.8, and `-DIRIS_CLANG_TIDY=PATH` adds clang-tidy.
 `generated-views` runs the C++ views test of that row the same way: it
 compiles the views of every accepted spec of `conformance/cases/1.0` and
 `formats` in one program, pins each `get` type and compares every entry
-with untyped access on each case. `release-client-views` generates the
+with untyped access on each case. `formatted-specs` runs the
+`formatted_specs_cpp` test of `iris-driver`: it formats every reader spec of
+the repository that Rust accepts at each width from 20 to 100 and requires
+the driver to accept each distinct text. `release-client-views` generates the
 views of the release client with the `iris` CLI, and `release-client`
 builds the client in `tests/release-client` against the prefix of
 `consumer-install` and runs it, with clang-tidy when `IRIS_CLANG_TIDY`

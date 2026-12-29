@@ -17,7 +17,7 @@ impl Parser<'_> {
         if self.eat("skip") {
             self.require("other")?;
         }
-        self.require("{")?;
+        self.require_open("{")?;
         while !self.eof() && !self.at("}") {
             self.arm();
             self.separator();
@@ -38,19 +38,19 @@ impl Parser<'_> {
             self.start(K::Error);
             let mut depth = 0usize;
             while !self.eof() {
-                let boundary = self.at("}")
-                    || self.at(",")
-                    || (self.position() > before && self.newline_before());
-                if depth == 0 && boundary {
+                let at_break = self.position() > before && self.at_break();
+                if depth == 0 && (at_break || self.at("}") || self.at(",")) {
                     break;
                 }
-                if self.at("{") || self.at("[") || self.at("(") {
-                    depth += 1;
-                }
-                if self.at("}") || self.at("]") || self.at(")") {
-                    depth = depth.saturating_sub(1);
-                }
-                self.bump();
+                self.across_breaks(|parser| {
+                    if parser.at("{") || parser.at("[") || parser.at("(") {
+                        depth += 1;
+                    }
+                    if parser.at("}") || parser.at("]") || parser.at(")") {
+                        depth = depth.saturating_sub(1);
+                    }
+                    parser.bump();
+                });
             }
             self.finish();
         }
@@ -69,6 +69,7 @@ impl Parser<'_> {
         if self.at("after") && self.next_kind_is(K::String) {
             self.bump();
             self.labels()?;
+            self.pass_break();
             return self.read_type();
         }
         self.labels()?;
@@ -85,9 +86,9 @@ impl Parser<'_> {
         self.start(K::SparseKeyed);
         let result = (|| {
             self.bump();
-            self.expression()?;
+            self.sum()?;
             self.require("..")?;
-            self.expression()?;
+            self.sum()?;
             self.require("of")?;
             self.read_type()?;
             self.default()
@@ -114,6 +115,7 @@ impl Parser<'_> {
         let result = (|| {
             self.string("a label")?;
             while self.eat("|") {
+                self.pass_break();
                 self.string("a label")?;
             }
             Ok(())
@@ -122,13 +124,12 @@ impl Parser<'_> {
         result
     }
     /// Whether the significant token after the current one is spelled `text`.
-    fn next_is(&self, text: &str) -> bool {
-        self.token_at(self.stream.significant(self.position() + 1), text)
+    pub(super) fn next_is(&self, text: &str) -> bool {
+        self.following()
+            .is_some_and(|next| self.token_at(next, text))
     }
     fn next_kind_is(&self, kind: K) -> bool {
-        self.stream
-            .tokens
-            .get(self.stream.significant(self.position() + 1))
-            .is_some_and(|token| token.kind == kind)
+        self.following()
+            .is_some_and(|next| self.stream.tokens[next].kind == kind)
     }
 }

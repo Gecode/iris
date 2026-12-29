@@ -1,0 +1,2 @@
+type T = [2] word
+x: [until 0] T

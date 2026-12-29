@@ -1,0 +1,5 @@
+# Derivation: The element is a named reader, so the span is the prefix of the reader in its
+#   definition, [9,12).
+operation = "parse"
+section = "spec/1.0/operations.md#exact-diagnostic-spans"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"

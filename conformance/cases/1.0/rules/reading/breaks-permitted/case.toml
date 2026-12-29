@@ -1,0 +1,7 @@
+# Derivation: A break may follow an opening brace, a comma, a binary operator, the : or = of a
+#   declaration, and the | between labels; it may stand anywhere inside (...) and [...], before the
+#   body of an after arm and before the message of a check. n = 2 reads two pairs with a = 1 and 3,
+#   so total is 4 = limit + 1 with limit = 3.
+operation = "read"
+section = "spec/1.0/reading.md#source"
+source = "spec:spec/1.0/grammar.lark"

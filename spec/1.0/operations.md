@@ -46,12 +46,14 @@ file search, callbacks or execution. The intrinsic `iris` namespace supplies
 the most negative and most positive finite binary64 values. Reject duplicate
 namespaces, replacement of `iris`, missing libraries and unknown members
 before reading. Use identical declarations for tools, generators and
-drivers. See [ADR 0024](../../docs/adr/0024-host-libraries.md).
+drivers. A constant cannot have a name that [source](reading.md#source)
+reserves. See [ADR 0024](../../docs/adr/0024-host-libraries.md).
 
 The [grammar](grammar.lark) entry `start` recognizes reader specs;
 `library_file` recognizes one portable declaration file. Its constants use
 `library_literal`, not expressions. Separate declarations with a newline or
-comma, as in source. A final separator is optional. Grammar recognition does
+comma, as in source. A constant and its literal stay on one line. A final
+separator is optional. Grammar recognition does
 not establish that a namespace can be registered, a literal is representable,
 or a referenced member exists.
 
@@ -211,6 +213,10 @@ the following deterministic witness.
    keeps its input location. For a computed total with several inputs
    use the defining record. A missing slot has no token to report.
 
+A field that an expression computes is a direct operand path like any other.
+With `row: [1] { a: int, len = a + 1 }` and `check len > 5 "short"` in the
+row, the path is `row[0].len` and the input span is the start of the row.
+
 For example, the depot check in [CVRPLIB](formats.md#cvrplib) first
 selects `depots[0]`, which contains 1. Its comparison reads
 `demands[0].amount`. On the [bad file](../../formats/cvrplib/cases/depot-demand/input.txt)
@@ -228,17 +234,21 @@ For a named scalar reader use its definition's scalar span. A captured reader
 uses the corresponding substring inside the source string, excluding braces
 and the capture name. Source offsets always refer to the unescaped reader-spec
 bytes. A malformed decoded pattern instead selects the entire quoted string.
+An integer literal beyond 64 bits still has type int, so
+`x = 1n + 99999999999999999999` is a type error at the operator, which comes
+before the literal in the source.
 
 | Failure | Source span | Input span and path |
 |---|---|---|
 | Encoding | Null for input; invalid byte sequence for source | First invalid sequence; null path because the physical line is validated before dispatch |
 | Forbidden source character | That Unicode scalar's bytes | Null |
-| Malformed source string | From opening quote through the invalid escape, or to source EOF if unclosed | Null |
-| Syntax | Unexpected token, or zero-width source EOF for a missing token | Null |
+| Malformed source string | From opening quote through the invalid escape, or to source EOF if unclosed. An escape that `\u{` opens includes the character that ends it, such as the closing quote; `\u` without a brace ends after the `u` | Null |
+| Syntax | Unexpected token, or zero-width source EOF for a missing token. A break that cannot stand there is zero-width at the end of its line, after a comment | Null |
 | Source number | The complete numeric literal, including its sign | Null |
 | Name or library reference | First unresolved or forbidden name component | Null |
 | Duplicate declaration | Second declared name or second setting keyword; second label string for overlapping labels; second prefix string for a repeated or overlapping comment or stop prefix | Null |
 | Incompatible type | The operator, function name, field name, range reader, count expression, conditional `if`, `subtract` keyword or bracketed subscript that requires the incompatible schemas | Null |
+| Sentinel of another type than its element | The element reader; only its prefix for `line`, `[...]` or `matrix[...]`, and the definition's reader for a name | Null |
 | Forbidden context | Keyword of the construct that violates its enclosing context, including a named reader's definition | Null |
 | Library syntax or constant | Unexpected token or offending literal/name in the supplied declaration | Null |
 | Missing or invalid argument | Parameter's declared name, when one applies | Null |
@@ -259,7 +269,7 @@ bytes. A malformed decoded pattern instead selects the entire quoted string.
 | Arithmetic, conversion or empty aggregate | Operator or function name | Null; computed field or local binding, the array or matrix path in a count or dimension expression, otherwise current record path |
 | Packed nonsquare matrix | `layout` | Null; matrix path |
 | False check | `check` keyword | Effective source of the selected witness; witness path |
-| Export schema or name | Null | Null; first unsupported schema or conflicting field path |
+| Export schema, name or value | Null | Null; first unsupported schema, conflicting field or unwritable value path |
 
 A local calculation has no result field, but an evaluation failure names that
 local binding in `path`. An error in a check uses its current record unless

@@ -55,8 +55,9 @@ enum class Listing {
 /// code of the highest value.
 constexpr Listing listing(iris::ErrorCode code) {
   switch (code) {
-  case iris::ErrorCode::ExportName:
+  case iris::ErrorCode::ExportValue:
     return Listing::Last;
+  case iris::ErrorCode::ExportName:
   case iris::ErrorCode::SpecUtf8:
   case iris::ErrorCode::SourceCharacter:
   case iris::ErrorCode::SourceString:

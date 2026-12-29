@@ -42,18 +42,54 @@ struct Stream {
     /// None for outer source; otherwise indexed by decoded byte boundary.
     raw_offsets: Option<Vec<usize>>,
     eof_line: usize,
+    /// For each token and the end, whether a line break stands between it
+    /// and the significant token before it.
+    after_break: Vec<bool>,
+    /// How many `(` and `[` are open. Inside them a line break is a blank.
+    brackets: usize,
+    /// The token before which a production has let a line break stand.
+    passed: Option<usize>,
 }
 
 impl Stream {
     fn new(text: String, tokens: Vec<Token>) -> Self {
         let eof_line = text.bytes().filter(|&byte| byte == b'\n').count() + 1;
+        let mut after_break = Vec::with_capacity(tokens.len() + 1);
+        let mut broken = false;
+        for token in &tokens {
+            after_break.push(broken);
+            broken = token.is_trivia() && (broken || text[token.range.clone()].contains('\n'));
+        }
+        after_break.push(broken);
         Self {
             text,
             tokens,
             pos: 0,
             raw_offsets: None,
             eof_line,
+            after_break,
+            brackets: 0,
+            passed: None,
         }
+    }
+    /// Whether a line break that no production has let stand comes before
+    /// the significant token at `pos`.
+    fn break_before(&self, pos: usize) -> bool {
+        self.brackets == 0 && self.passed != Some(pos) && self.after_break[pos]
+    }
+    /// The zero-width end of the line whose break comes before the token at
+    /// `pos`, after a comment on that line.
+    fn line_end(&self, pos: usize) -> Range<usize> {
+        let blanks = self.tokens[..pos]
+            .iter()
+            .rposition(|token| !token.is_trivia())
+            .map_or(0, |previous| self.tokens[previous].range.end);
+        let at = blanks
+            + self.text[blanks..]
+                .find('\n')
+                .expect("a break is a line feed, alone or after a carriage return");
+        let at = at - usize::from(self.text[..at].ends_with('\r'));
+        at..at
     }
     fn significant(&self, from: usize) -> usize {
         let mut pos = from;
@@ -127,6 +163,7 @@ pub(crate) fn parse(
         type_name_counts: HashMap::new(),
     };
     parser.start(K::Root);
+    parser.pass_break();
     while !parser.eof() {
         parser.statement(true);
         parser.separator();
@@ -137,21 +174,22 @@ pub(crate) fn parse(
 }
 
 impl Parser<'_> {
+    /// The range of the current token, or the zero-width range of a line
+    /// break or an end in its place.
+    fn current(&self) -> Range<usize> {
+        if self.at_break() {
+            return self.stream.line_end(self.position());
+        }
+        self.token()
+            .map_or(self.stream.text.len()..self.stream.text.len(), |token| {
+                token.range.clone()
+            })
+    }
     fn raw_position(&self) -> TextSize {
-        TextSize::new(
-            self.stream.raw_offset(
-                self.token()
-                    .map_or(self.stream.text.len(), |t| t.range.start),
-            ) as u32,
-        )
+        TextSize::new(self.stream.raw_offset(self.current().start) as u32)
     }
     fn checkpoint(&mut self, kind: Check, target: TextSize) {
-        let range = self
-            .token()
-            .map_or(self.stream.text.len()..self.stream.text.len(), |t| {
-                t.range.clone()
-            });
-        let range = self.stream.raw_range(range);
+        let range = self.stream.raw_range(self.current());
         self.checks.push(ParseCheck {
             kind,
             target,
@@ -181,11 +219,40 @@ impl Parser<'_> {
     fn position(&self) -> usize {
         self.stream.significant(self.stream.pos)
     }
+    /// The current significant token. A line break that cannot stand here
+    /// hides it, so that every production fails at the break.
     fn token(&self) -> Option<&Token> {
-        if self.stopped {
+        if self.stopped || self.at_break() {
             return None;
         }
         self.stream.tokens.get(self.position())
+    }
+    /// Whether a line break comes before the next token at a place where it
+    /// is no blank.
+    fn at_break(&self) -> bool {
+        !self.stopped && self.stream.break_before(self.position())
+    }
+    /// Let a line break stand here, with the blank and comment lines after it.
+    fn pass_break(&mut self) {
+        self.stream.passed = Some(self.position());
+    }
+    /// Parse `contents` with line breaks as blanks. The current token is `(`
+    /// or `[`, and `contents` includes the closing one.
+    fn bracketed<T>(&mut self, contents: impl FnOnce(&mut Self) -> PResult<T>) -> PResult<T> {
+        self.bump();
+        self.across_breaks(contents)
+    }
+    fn across_breaks<T>(&mut self, contents: impl FnOnce(&mut Self) -> T) -> T {
+        self.stream.brackets += 1;
+        let result = contents(self);
+        self.stream.brackets -= 1;
+        result
+    }
+    /// The position of the significant token after the current one, if they
+    /// are on one line or inside brackets.
+    fn following(&self) -> Option<usize> {
+        let next = self.stream.significant(self.position() + 1);
+        (next < self.stream.tokens.len() && !self.stream.break_before(next)).then_some(next)
     }
     fn kind(&self) -> Option<K> {
         self.token().map(|token| token.kind)
@@ -198,9 +265,24 @@ impl Parser<'_> {
         matches!(self.kind(), Some(K::Ident | K::Punct)) && self.text() == text
     }
     fn eof(&self) -> bool {
-        self.token().is_none()
+        self.stopped || self.position() == self.stream.tokens.len()
     }
     fn line(&self) -> usize {
+        if self.at_break() {
+            // Only blanks and comments stand between the break and the token
+            // after it, so the breaks of a whole source count in linear time.
+            let start = self.current().start;
+            let next = self.stream.tokens.get(self.position());
+            let (end, line) = next
+                .map_or((self.stream.text.len(), self.stream.eof_line), |token| {
+                    (token.range.start, token.line)
+                });
+            let breaks = self.stream.text[start..end]
+                .bytes()
+                .filter(|&byte| byte == b'\n')
+                .count();
+            return line - breaks;
+        }
         self.token()
             .map_or(self.stream.eof_line, |token| token.line)
     }
@@ -224,11 +306,18 @@ impl Parser<'_> {
             self.emit_current();
         }
     }
+    /// Take the next token, whatever comes before it.
     fn bump(&mut self) {
         self.trivia();
         if !self.eof() {
             self.emit_current();
         }
+    }
+    /// Take the token `text` and let a line break stand after it.
+    fn require_open(&mut self, text: &str) -> PResult {
+        self.require(text)?;
+        self.pass_break();
+        Ok(())
     }
     fn eat(&mut self, text: &str) -> bool {
         if self.at(text) {
@@ -265,12 +354,7 @@ impl Parser<'_> {
         }
     }
     fn diagnostic(&mut self, code: C, message: impl Into<String>) {
-        let range = self
-            .token()
-            .map_or(self.stream.text.len()..self.stream.text.len(), |token| {
-                token.range.clone()
-            });
-        let range = self.stream.raw_range(range);
+        let range = self.stream.raw_range(self.current());
         self.report(code, message.into(), range, self.line());
     }
     fn diagnostic_at(&mut self, code: C, message: impl Into<String>, token: &Token) {
@@ -312,6 +396,7 @@ impl Parser<'_> {
     }
     fn found(&self) -> String {
         match self.kind() {
+            None if self.at_break() => "the end of the line".into(),
             None => "end of spec".into(),
             Some(K::String) => format!(
                 "\"{}\"",
@@ -468,16 +553,17 @@ impl Parser<'_> {
             K::Expect => self.string("a literal token"),
             K::Param => {
                 self.described_name("a parameter name")?;
-                self.require(":")?;
+                self.require_open(":")?;
                 self.read_type()?;
-                if self.eat("=") {
+                if self.at("=") {
+                    self.require_open("=")?;
                     self.expression()?;
                 }
                 Ok(())
             }
             K::Let => {
                 self.name()?;
-                self.require("=")?;
+                self.require_open("=")?;
                 self.expression().map(|_| ())
             }
             K::Check => {
@@ -485,13 +571,14 @@ impl Parser<'_> {
                 if self.eat("at") {
                     self.path()?;
                 }
+                self.pass_break();
                 self.require_kind(K::String)
             }
             K::TypeDefinition => {
                 let target = self.raw_position();
                 let name = self.described_name("a type name")?;
                 self.checkpoint(Check::TypeDefinitionName, target);
-                self.require("=")?;
+                self.require_open("=")?;
                 self.read_type()?;
                 self.checkpoint(Check::TypeDefinitionComplete, target);
                 work::record();
@@ -565,26 +652,27 @@ impl Parser<'_> {
     }
     fn declaration(&mut self) -> PResult {
         self.name()?;
-        if self.eat("=") {
+        if self.at("=") {
+            self.require_open("=")?;
             self.expression().map(|_| ())
         } else {
-            self.require(":")?;
+            self.require_open(":")?;
             self.read_type()
         }
     }
     fn separator(&mut self) {
-        if self.eat(",") || self.eof() || self.at("}") {
-            return;
-        }
-        if !self.newline_before() {
+        if !self.separated() {
             self.diagnostic(C::Syntax, "expected a newline or comma between statements");
         }
     }
-    /// Whether the trivia before the current token contains a line break.
-    fn newline_before(&self) -> bool {
-        self.stream.tokens[self.stream.pos..self.position()]
-            .iter()
-            .any(|token| self.stream.text[token.range.clone()].contains('\n'))
+    /// Take a line break, or a comma and any break after it. A closing brace
+    /// or the end needs no separator.
+    fn separated(&mut self) -> bool {
+        let separated = self.at_break() || self.eat(",");
+        if separated {
+            self.pass_break();
+        }
+        separated || self.eof() || self.at("}")
     }
     fn expression_option(&mut self, keyword: &str, kind: K) -> PResult {
         if self.option(keyword) {
@@ -643,7 +731,7 @@ impl Parser<'_> {
     fn block(&mut self) -> PResult {
         self.start(K::Block);
         let result = (|| {
-            self.require("{")?;
+            self.require_open("{")?;
             if self.block_depth == MAX_BLOCK_DEPTH {
                 return self.stop("blocks are nested too deeply");
             }
@@ -698,21 +786,24 @@ impl Parser<'_> {
     }
     fn recover_statement(&mut self, before: usize, top: bool) {
         self.start(K::Error);
-        let mut depth = 0usize;
-        while !self.eof() {
-            if depth == 0
-                && ((self.at("}") && !top) || (self.position() > before && self.statement_ahead()))
-            {
-                break;
+        self.across_breaks(|parser| {
+            let mut depth = 0usize;
+            while !parser.eof() {
+                if depth == 0
+                    && ((parser.at("}") && !top)
+                        || (parser.position() > before && parser.statement_ahead()))
+                {
+                    break;
+                }
+                if parser.at("{") || parser.at("[") || parser.at("(") {
+                    depth += 1;
+                }
+                if parser.at("}") || parser.at("]") || parser.at(")") {
+                    depth = depth.saturating_sub(1);
+                }
+                parser.bump();
             }
-            if self.at("{") || self.at("[") || self.at("(") {
-                depth += 1;
-            }
-            if self.at("}") || self.at("]") || self.at(")") {
-                depth = depth.saturating_sub(1);
-            }
-            self.bump();
-        }
+        });
         self.finish();
     }
 }

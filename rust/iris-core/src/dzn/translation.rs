@@ -66,8 +66,8 @@ struct Assignment<'s> {
     source: Source<'s>,
 }
 
-/// The dzn document of `record`, failing with its first export error
-/// before anything is rendered, or when `work` stops.
+/// The dzn document of `record`, failing with its first export error, or
+/// when `work` stops. An error of the schema comes before one of a value.
 pub(super) fn render(record: &RecordData, work: &mut Work) -> Result<String, Failure> {
     let Schema::Record(fields) = record.schema() else {
         unreachable!("read data has a root record")
@@ -80,7 +80,26 @@ pub(super) fn render(record: &RecordData, work: &mut Work) -> Result<String, Fai
             &[Step::Field(&field.name, position)],
         )?;
     }
-    let root = record.root();
+    match write_document(&plan, record.root(), work) {
+        // Columns are not in result order, so look for the first string.
+        Err(Failure::Language(mut error)) => {
+            let mut path = Vec::new();
+            if find_nul(record.root(), &mut path, work)? {
+                error.details.path = Some(path);
+            }
+            Err(error.into())
+        }
+        written => written,
+    }
+}
+
+/// The text of the planned assignments. A string with NUL fails without a
+/// path.
+fn write_document(
+    plan: &Plan<'_>,
+    root: RecordRef<'_>,
+    work: &mut Work,
+) -> Result<String, Failure> {
     let mut out = String::new();
     for assignment in &plan.assignments {
         out.push_str(&assignment.name);
@@ -402,6 +421,40 @@ fn gather<'a>(
     Ok(values)
 }
 
+/// Whether `value` holds a string with NUL, extending `path` to the first
+/// one in result order.
+fn find_nul(
+    value: RecordRef<'_>,
+    path: &mut Vec<PathElement>,
+    work: &mut Work,
+) -> Result<bool, Failure> {
+    work.charge()?;
+    if let Ok(text) = value.as_str() {
+        return Ok(text.contains('\0'));
+    }
+    if let Ok(present) = value.optional() {
+        return present.map_or(Ok(false), |value| find_nul(value, path, work));
+    }
+    if let Ok(fields) = value.fields() {
+        for (field, member) in fields {
+            path.push(PathElement::Field(field.name.clone()));
+            if find_nul(member, path, work)? {
+                return Ok(true);
+            }
+            path.pop();
+        }
+    } else if let Ok(elements) = value.iter() {
+        for (index, element) in elements.enumerate() {
+            path.push(PathElement::Index(index));
+            if find_nul(element, path, work)? {
+                return Ok(true);
+            }
+            path.pop();
+        }
+    }
+    Ok(false)
+}
+
 /// `[a, b, ...]`.
 fn write_list<T>(
     out: &mut String,
@@ -538,7 +591,17 @@ fn write_scalar(
         } else {
             "false"
         }),
-        Schema::String => out.push_str(&quoted(value.as_str().expect("a string"))),
+        Schema::String => {
+            let text = value.as_str().expect("a string");
+            if text.contains('\0') {
+                return Err(Error::new(
+                    ErrorCode::Registered("E-EXPORT-VALUE"),
+                    "a MiniZinc string cannot hold NUL",
+                )
+                .into());
+            }
+            out.push_str(&quoted(text));
+        }
         _ => unreachable!("a planned scalar"),
     }
     Ok(())

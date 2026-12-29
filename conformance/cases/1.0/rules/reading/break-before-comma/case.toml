@@ -1,0 +1,4 @@
+# Derivation: The break already separates the statements, so the comma at [7,8) starts none.
+operation = "parse"
+section = "spec/1.0/reading.md#source"
+source = "spec:spec/1.0/grammar.lark"

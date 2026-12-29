@@ -1,7 +1,5 @@
 use std::ops::Range;
 
-use rowan::WalkEvent;
-
 use super::{expressions::is_expression, layout::Layout};
 use crate::{SyntaxKind as K, SyntaxNode};
 
@@ -29,16 +27,20 @@ pub(super) fn is_statement(kind: K) -> bool {
     )
 }
 
-/// Whether an expression in `node` may move to a continuation line after the
-/// keyword, `=` or `:` that introduces it. An expression in a nested reader,
-/// such as a matrix's element range or a conditional's condition, stays.
+/// Whether `kind` is a declaration, whose `:` or `=` a line break may follow.
+fn is_declaration(kind: K) -> bool {
+    matches!(kind, K::Declaration | K::Let | K::Param | K::TypeDefinition)
+}
+
+/// Whether an expression in `node` may move to a continuation line, which
+/// only one that the `:` or `=` of a declaration introduces does. One in a
+/// nested reader, such as a matrix's element range, or after a keyword stays.
 fn can_move_expressions(node: &SyntaxNode) -> bool {
     match node.kind() {
         K::Type => node
             .parent()
-            .is_some_and(|parent| is_statement(parent.kind())),
-        K::Layout | K::Offset | K::Bound | K::Adjustment | K::Terminators => true,
-        kind => is_statement(kind),
+            .is_some_and(|parent| is_declaration(parent.kind())),
+        kind => is_declaration(kind),
     }
 }
 
@@ -126,8 +128,8 @@ impl Layout<'_> {
     }
     /// After a `then` reader with a block, the statement's header has ended,
     /// so `} else` starts a header of its own. It runs to the next `{` or the
-    /// conditional's end, and its option groups and expressions break as in a
-    /// statement's header, from the closing brace's indentation.
+    /// conditional's end, and its expressions break as in a statement's
+    /// header, from the closing brace's indentation.
     fn format_else_after_block(&mut self, conditional: &SyntaxNode, indent: usize) {
         let then_has_block = conditional
             .children()
@@ -143,16 +145,7 @@ impl Layout<'_> {
         let header_end = (else_keyword..end)
             .find(|&i| self.atoms[i].text == "{")
             .map_or(end, |open| open + 1);
-        let header = else_keyword..header_end;
-        // The `else` itself stays joined to the closing brace (R9).
-        let mut groups = self.collect_option_groups(conditional, header.clone());
-        groups.retain(|group| group.start != else_keyword);
-        if self.overflows(header.clone()) {
-            for group in &groups {
-                self.set_line(group.start, indent + 2);
-            }
-        }
-        self.wrap_header_expressions(conditional, header, indent, &groups);
+        self.wrap_header_expressions(conditional, else_keyword..header_end, indent);
     }
 
     fn prepare_body(&mut self, node: &SyntaxNode, indent: usize) {
@@ -330,16 +323,7 @@ impl Layout<'_> {
         {
             self.set_line(message, indent + 2);
         }
-        let groups = self.collect_option_groups(node, header.clone());
-        if self.overflows(header.clone()) {
-            for group in &groups {
-                self.set_line(group.start, indent + 2);
-            }
-        }
-        self.wrap_strings(node, header.clone(), &groups, indent);
-        self.wrap_header_expressions(node, header.clone(), indent, &groups);
-        // Atomic arguments have no internal break; move only when useful.
-        self.move_atomic_argument(node, header.clone(), &sig, indent);
+        self.wrap_header_expressions(node, header, indent);
         for child in node.children() {
             match child.kind() {
                 K::Type => self.format_reader(&child, indent),
@@ -390,53 +374,6 @@ impl Layout<'_> {
         }
     }
 
-    fn collect_option_groups(&self, node: &SyntaxNode, header: Range<usize>) -> Vec<Range<usize>> {
-        let mut starts = Vec::new();
-        let mut descendants = node.preorder();
-        while let Some(event) = descendants.next() {
-            let WalkEvent::Enter(child) = event else {
-                continue;
-            };
-            match child.kind() {
-                K::Pattern | K::Capture | K::Block => descendants.skip_subtree(),
-                K::Layout | K::Offset | K::AlphabetOption | K::Adjustment => {
-                    // An option node can begin with the previous line's trailing
-                    // comment; the group starts at the option keyword after it.
-                    starts.extend(self.significant(self.atom_range(&child)).first());
-                }
-                K::Conditional => starts.extend(self.keyword_atoms(&child, &["then", "else"])),
-                K::Matrix => starts.extend(self.keyword_atoms(&child, &["strict", "wrapped"])),
-                _ => {}
-            }
-        }
-        let keywords: &[&str] = match node.kind() {
-            K::List | K::Repeat | K::Sections => &["until", "as", "skip"],
-            K::Check => &["at"],
-            _ => &[],
-        };
-        starts.extend(self.keyword_atoms(node, keywords));
-        if matches!(node.kind(), K::List | K::Repeat | K::Sections) {
-            for terminators in node.children().filter(|n| n.kind() == K::Terminators) {
-                let sig = self.significant(self.atom_range(&terminators));
-                if let Some(&store) = sig.iter().find(|&&i| self.atoms[i].text == "store") {
-                    starts.push(store);
-                }
-            }
-        }
-        starts.retain(|start| header.contains(start));
-        starts.sort_unstable();
-        starts.dedup();
-        let end = header
-            .clone()
-            .find(|&i| self.atoms[i].text == "{")
-            .unwrap_or(header.end);
-        starts
-            .iter()
-            .enumerate()
-            .map(|(i, &start)| start..starts.get(i + 1).copied().unwrap_or(end))
-            .collect()
-    }
-
     /// The atoms of `node`'s direct tokens spelled as one of `words`. These
     /// keywords are tokens of the grammar, never names in an expression.
     fn keyword_atoms(&self, node: &SyntaxNode, words: &[&str]) -> Vec<usize> {
@@ -447,56 +384,8 @@ impl Layout<'_> {
             .collect()
     }
 
-    fn wrap_strings(
-        &mut self,
-        node: &SyntaxNode,
-        header: Range<usize>,
-        groups: &[Range<usize>],
-        indent: usize,
-    ) {
-        let list = node.kind() == K::Expect
-            || (node.kind() == K::Setting
-                && matches!(self.atoms[header.start].text, "comment" | "stop"));
-        let lists: Vec<_> = if list {
-            vec![(header.clone(), indent)]
-        } else {
-            groups
-                .iter()
-                .filter(|g| self.atoms[g.start].text == "until")
-                .map(|g| {
-                    (
-                        g.clone(),
-                        if self.gaps[g.start].line {
-                            indent + 2
-                        } else {
-                            indent
-                        },
-                    )
-                })
-                .collect()
-        };
-        for (group, base) in lists {
-            let strings: Vec<_> = group
-                .clone()
-                .filter(|&i| self.atoms[i].kind == K::String)
-                .collect();
-            if !strings.is_empty() && self.overflows(group.clone()) {
-                for string in strings {
-                    self.set_line(string, base + 2);
-                }
-            }
-        }
-    }
-
-    /// Lays out the expressions in `header`, through the readers in it, at
-    /// the indentation of the option group that holds each one.
-    fn wrap_header_expressions(
-        &mut self,
-        node: &SyntaxNode,
-        header: Range<usize>,
-        indent: usize,
-        groups: &[Range<usize>],
-    ) {
+    /// Lays out the expressions in `header`, through the readers in it.
+    fn wrap_header_expressions(&mut self, node: &SyntaxNode, header: Range<usize>, indent: usize) {
         for child in node.children() {
             let span = self.atom_range(&child);
             if span.end <= header.start {
@@ -505,10 +394,6 @@ impl Layout<'_> {
             if span.start >= header.end {
                 break;
             }
-            let indent = groups
-                .iter()
-                .find(|group| group.contains(&span.start) && self.gaps[group.start].line)
-                .map_or(indent, |group| self.gaps[group.start].indent);
             if is_expression(child.kind()) || child.kind() == K::Range {
                 self.format_expression(&child, indent);
                 if can_move_expressions(node) {
@@ -518,16 +403,16 @@ impl Layout<'_> {
             }
             match child.kind() {
                 K::Type => {
-                    self.wrap_header_expressions(&child, header.clone(), indent, groups);
-                    // Only a statement's reader moves after its `:` or `=`.
-                    if is_statement(node.kind()) {
+                    self.wrap_header_expressions(&child, header.clone(), indent);
+                    // Only a declaration's reader moves after its `:` or `=`.
+                    if is_declaration(node.kind()) {
                         self.move_expression(&child, indent);
                     }
                 }
                 K::ArrayReader => {
                     self.wrap_count(&child, indent);
                     if let Some(element) = child.children().find(|c| c.kind() == K::Type) {
-                        self.wrap_header_expressions(&element, header.clone(), indent, groups);
+                        self.wrap_header_expressions(&element, header.clone(), indent);
                     }
                 }
                 K::Labels => self.wrap_labels(span, indent),
@@ -538,26 +423,11 @@ impl Layout<'_> {
                 | K::Decimal
                 | K::Bound
                 | K::Vocabulary
+                | K::Alphabet
                 | K::Adjustment
                 | K::Layout
                 | K::Offset
-                | K::Terminators => {
-                    self.wrap_header_expressions(&child, header.clone(), indent, groups)
-                }
-                K::Alphabet => {
-                    self.wrap_header_expressions(&child, header.clone(), indent, groups);
-                    // `chars` alone has no alphabet to move.
-                    let sig = self.significant(span.clone());
-                    if let Some(&alphabet) = sig.get(1) {
-                        self.move_single_argument(span.clone(), alphabet, indent);
-                    }
-                }
-                K::AlphabetOption => {
-                    let sig = self.significant(span.clone());
-                    if sig.len() == 2 && self.atoms[sig[1]].kind == K::String {
-                        self.move_single_argument(span, sig[1], indent);
-                    }
-                }
+                | K::Terminators => self.wrap_header_expressions(&child, header.clone(), indent),
                 K::Dimension => self.format_expression(&child, indent),
                 _ => {}
             }
@@ -582,8 +452,8 @@ impl Layout<'_> {
         self.format_bracketed(&count, brackets[0]..brackets[1] + 1, indent);
     }
 
-    /// Labels are a string list: when they overflow, each label starts a
-    /// continuation line, and every `|` ends the line before it.
+    /// Labels that overflow each take a line. The first stays after its
+    /// keyword, and every `|` ends the line of the label before it.
     fn wrap_labels(&mut self, labels: Range<usize>, indent: usize) {
         if !self.overflows(labels.clone()) {
             return;
@@ -591,32 +461,8 @@ impl Layout<'_> {
         let strings: Vec<_> = labels
             .filter(|&i| self.atoms[i].kind == K::String)
             .collect();
-        for label in strings {
+        for &label in &strings[1..] {
             self.set_line(label, indent + 2);
-        }
-    }
-
-    fn move_atomic_argument(
-        &mut self,
-        node: &SyntaxNode,
-        header: Range<usize>,
-        sig: &[usize],
-        indent: usize,
-    ) {
-        if matches!(node.kind(), K::Setting | K::Format | K::Line | K::Find)
-            && sig.len() == 2
-            && (node.kind() != K::Setting || self.atoms[sig[1]].kind == K::String)
-        {
-            self.move_single_argument(header, sig[1], indent);
-        }
-    }
-
-    fn move_single_argument(&mut self, span: Range<usize>, argument: usize, indent: usize) {
-        let suffix = self.suffix(argument + 1);
-        if self.overflows(span.start..argument + 1)
-            && indent + 2 + self.atoms[argument].text.chars().count() + suffix <= self.width
-        {
-            self.set_line(argument, indent + 2);
         }
     }
 }

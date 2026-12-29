@@ -64,6 +64,7 @@ enum class ErrorCode {
   CheckFailed,         ///< `E-CHECK-FAILED`
   ExportSchema,        ///< `E-EXPORT-SCHEMA`
   ExportName,          ///< `E-EXPORT-NAME`
+  ExportValue,         ///< `E-EXPORT-VALUE`
 };
 
 /// The class of an error code, which says what the error stops

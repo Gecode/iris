@@ -474,13 +474,7 @@ impl Resolver<'_> {
             .iter()
             .find(|token| token.kind() == K::Integer)
             .expect("key base");
-        let base = base.text().parse::<i64>().map_err(|_| {
-            self.error(
-                ErrorCode::Syntax(gecode_iris_syntax::DiagnosticCode::Number),
-                base.text_range(),
-                "integer is outside the signed 64-bit range",
-            )
-        })?;
+        let base = super::expressions::integer(base.text());
         let block_node = children.next().expect("row block");
         let block = self.record(&block_node, LineContext::Bounded)?;
         self.refer_row_key(&key, span(&block_node));
@@ -647,13 +641,7 @@ impl Resolver<'_> {
         else {
             return Ok(None);
         };
-        let base = super::spelling(&token).parse::<i64>().map_err(|_| {
-            self.error(
-                ErrorCode::Syntax(gecode_iris_syntax::DiagnosticCode::Number),
-                token.text_range(),
-                "integer is outside the signed 64-bit range",
-            )
-        })?;
+        let base = super::expressions::integer(&super::spelling(&token));
         let last = i64::try_from(symbols - 1)
             .ok()
             .and_then(|offset| base.checked_add(offset));
@@ -982,6 +970,33 @@ impl Resolver<'_> {
             span: span(node),
         })
     }
+    /// The span of `reader`, or of its definition for a named reader,
+    /// without the element that a `line`, a repetition or a matrix reads.
+    #[cold]
+    fn reader_prefix(&self, reader: &Reader) -> TextRange {
+        let reader = reader.base();
+        let kind = match reader.kind {
+            ReaderKind::Line { keyword, .. } | ReaderKind::Pattern { keyword, .. } => {
+                return keyword;
+            }
+            ReaderKind::Repeat { .. } => K::ArrayReader,
+            ReaderKind::Matrix { .. } => K::Matrix,
+            _ => return reader.span,
+        };
+        let start = reader.span.start();
+        self.parsed
+            .syntax()
+            .descendants()
+            .find(|node| node.kind() == kind && span(node).start() == start)
+            .and_then(|node| {
+                let dimension = node.children().find(|child| child.kind() == K::Dimension);
+                let head = dimension.unwrap_or(node);
+                tokens(&head).into_iter().find(|token| token.text() == "]")
+            })
+            .map_or(reader.span, |closing| {
+                TextRange::new(start, closing.text_range().end())
+            })
+    }
     /// `[until blank]`, `[until blank or eof]` or `[until sentinel]`.
     fn until(
         &self,
@@ -1020,7 +1035,7 @@ impl Resolver<'_> {
         if !matches {
             return Err(self.error(
                 ErrorCode::Type,
-                element.span,
+                self.reader_prefix(element),
                 "the sentinel does not match the element reader",
             ));
         }
@@ -1042,13 +1057,7 @@ impl Resolver<'_> {
                 } else {
                     super::spelling(&token)
                 };
-                text.parse().map(Constant::Int).map_err(|_| {
-                    self.error(
-                        ErrorCode::Syntax(gecode_iris_syntax::DiagnosticCode::Number),
-                        span(node),
-                        "integer is outside the signed 64-bit range",
-                    )
-                })
+                Ok(Constant::Int(super::expressions::integer(&text)))
             }
             K::BigInteger => {
                 let value = super::expressions::big_integer(&super::spelling(&token));

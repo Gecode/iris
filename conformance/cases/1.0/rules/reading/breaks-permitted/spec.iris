@@ -1,0 +1,33 @@
+n:
+  int
+ok =
+  n > 0 &&
+  n < 10
+let limit = # after a comment too
+  n +
+  1
+type Pair =
+  {
+    a: int,
+
+    b: int
+  }
+rows: [
+  n
+  as i
+] Pair
+total = sum(
+  rows
+  .a
+)
+check total ==
+  limit + 1
+  "a message on its own line"
+unit: one of "m" |
+  "s"
+sections until eof {
+  p: "P" |
+    "Q" int
+  r: after "R"
+    [2] int
+}

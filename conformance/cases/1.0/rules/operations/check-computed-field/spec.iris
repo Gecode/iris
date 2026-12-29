@@ -1,0 +1,2 @@
+row: [2] { a: int, len = a + 1
+  check len < 5 "short" }

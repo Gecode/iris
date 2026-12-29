@@ -225,6 +225,30 @@ void checks_sections_before_reading() {
   check(source_error_at(prepare_error("a: int\nparam n: 1e999..\n"),
                         iris::ErrorCode::SourceContext, 7, 12),
         "a late parameter, ahead of a number in it");
+  check(source_error_at(
+            prepare_error("xs: [until blank] line raw\nignore blank lines\n"),
+            iris::ErrorCode::SourceContext, 27, 33),
+        "a late setting, which does not reach the statements before it");
+  // A number in a capture is no pattern error and keeps its place
+  check(source_error_at(prepare_error("line \"{x:word} {x:0..1e999}\"\n"),
+                        iris::ErrorCode::SourceDuplicate, 16, 17),
+        "a repeated capture, ahead of a number after it");
+  check(source_error_at(
+            prepare_error("sections until \"{n:9223372036854775808..}\" "
+                          "{ optional a: \"a\" word }\n"),
+            iris::ErrorCode::SourceNumber, 19, 38),
+        "a number in the capture of a terminator");
+  // A key path is resolved after the body, whose errors come first
+  check(
+      source_error_at(prepare_error("instances key k { x: int, stop \"a\" }\n"),
+                      iris::ErrorCode::SourceContext, 26, 30),
+      "a setting in the body, ahead of the key");
+  check(source_error_at(prepare_error("instances key f(1) { x: int }\n"),
+                        iris::ErrorCode::SourceSyntax, 15, 16),
+        "a call in a key path, at the bracket");
+  check(source_error_at(prepare_error("instances key true { x: int }\n"),
+                        iris::ErrorCode::SourceName, 14, 18),
+        "a literal as a key path");
 }
 
 void checks_choices_before_reading() {
@@ -596,7 +620,7 @@ void checks_instances_before_reading() {
                         iris::ErrorCode::SourceContext, 5, 14),
         "instances inside a block, at the keyword");
   check(source_error_at(prepare_error("instances 3\n"),
-                        iris::ErrorCode::SourceSyntax, 12, 12),
+                        iris::ErrorCode::SourceSyntax, 11, 11),
         "instances without a block");
   check(source_error_at(prepare_error("instances 1.5 { a: int }\n"),
                         iris::ErrorCode::SourceType, 10, 13),

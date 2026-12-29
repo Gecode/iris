@@ -68,9 +68,9 @@ def test_a_declaration_round_trips() -> None:
 
 
 def test_a_small_bigint_stays_a_bigint() -> None:
-    library = iris.Library("Sizes", {"one": iris.BigInt(1), "two": 2})
-    assert library.constants == {"one": iris.BigInt(1), "two": 2}
-    spec = iris.Spec.parse("a = Sizes.one\nb = Sizes.two", libraries=[library])
+    library = iris.Library("Sizes", {"small": iris.BigInt(1), "two": 2})
+    assert library.constants == {"small": iris.BigInt(1), "two": 2}
+    spec = iris.Spec.parse("a = Sizes.small\nb = Sizes.two", libraries=[library])
     assert spec.schema.fields == (("a", iris.Schema("bigint")), ("b", iris.Schema("int")))
 
 

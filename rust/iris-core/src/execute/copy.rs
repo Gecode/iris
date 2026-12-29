@@ -8,7 +8,8 @@ use gecode_iris_syntax::TextRange;
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Mode {
     /// A computed field: each value keeps the path and input of the value
-    /// it copies.
+    /// it copies, or is located at its own field and the start of its record
+    /// when it copies none.
     Alias,
     /// A value moved out of the temporary columns from `floor` on, which
     /// are then released: each value takes the input of the value it
@@ -58,12 +59,12 @@ impl Execution<'_> {
                         if selected.projected_element.is_none()
                             && selected.nested_accesses.is_empty() =>
                     {
-                        self.copied(self.location(&value), mode)
+                        self.copied(self.location(&value), target, mode)
                     }
                     _ => (len > first)
                         .then(|| self.start(element, first))
                         .flatten()
-                        .map_or(Origin::None, Origin::Start),
+                        .map_or_else(|| self.computed(target, mode), Origin::Start),
                 };
                 self.origins[target].push(origin);
             }
@@ -97,7 +98,7 @@ impl Execution<'_> {
                 };
                 shapes.push(shape);
                 offsets.push(len);
-                let origin = self.copied(self.location(&value), mode);
+                let origin = self.copied(self.location(&value), target, mode);
                 self.origins[target].push(origin);
             }
             // The copy has the arm of the value, with its fields copied
@@ -124,7 +125,7 @@ impl Execution<'_> {
                 };
                 tags.push(arm);
                 rows.push(row);
-                let origin = self.copied(self.location(&value), mode);
+                let origin = self.copied(self.location(&value), target, mode);
                 self.origins[target].push(origin);
             }
             Column::Record { fields, .. } => {
@@ -137,26 +138,40 @@ impl Execution<'_> {
                     unreachable!("record column")
                 };
                 *len += 1;
-                let origin = self.copied(self.location(&value), mode);
+                let origin = self.copied(self.location(&value), target, mode);
                 self.origins[target].push(origin);
             }
             _ => {
                 let scalar = self.scalar_value(&value)?;
-                let origin = self.copied(self.location(&value), mode);
+                let origin = self.copied(self.location(&value), target, mode);
                 self.push_scalar(target, scalar, origin);
             }
         }
         Ok(())
     }
-    /// The origin of a copy of the value at `location`.
-    fn copied(&self, location: Option<ValueLocation>, mode: Mode) -> Origin {
+    /// The origin of the next value of `target`, which copies no single
+    /// value.
+    fn computed(&mut self, target: usize, mode: Mode) -> Origin {
+        match mode {
+            Mode::Alias => {
+                let location = ValueLocation::new(target, self.origins[target].len());
+                let record = self.records.last_mut().expect("an open record");
+                record.computed.push(location);
+                Origin::Computed
+            }
+            Mode::Move { .. } => Origin::None,
+        }
+    }
+    /// The origin of the next value of `target`, a copy of the value at
+    /// `location`.
+    fn copied(&mut self, location: Option<ValueLocation>, target: usize, mode: Mode) -> Origin {
         let Some(location) = location else {
-            return Origin::None;
+            return self.computed(target, mode);
         };
         match mode {
             Mode::Move { floor } if location.column >= floor => {
                 match &self.origins[location.column][location.row] {
-                    Origin::Value(source) => self.copied(Some(*source), mode),
+                    Origin::Value(source) => self.copied(Some(*source), target, mode),
                     origin => origin.clone(),
                 }
             }

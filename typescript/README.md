@@ -209,7 +209,8 @@ policy.
   instance as `spec.read` does and returns the dzn text of the
   Specification's export. The WebAssembly module renders it, since `Data`
   keeps no handle into the module. A schema without a dzn form throws
-  `E-EXPORT-SCHEMA`, and colliding names `E-EXPORT-NAME`.
+  `E-EXPORT-SCHEMA`, colliding names `E-EXPORT-NAME`, and a string that
+  contains NUL `E-EXPORT-VALUE`.
 - A read gives `Data`, the root record, and `data.schema` its
   `RecordSchema`. A `Path` is an array of field names and indices, such as
   `["jobs", 0, "steps", 1]`; a negative index counts from the end.

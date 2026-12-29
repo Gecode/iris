@@ -4,6 +4,11 @@
 
 ### Breaking changes
 
+- Line breaks follow the rule of the Specification: a break stands inside
+  brackets, after a binary operator, the `:` or `=` of a declaration, `{`, a
+  comma or the `|` between labels, and before a check's message or the body of
+  an `after` arm, and nowhere else. A string that holds NUL fails dzn export
+  with the new code `E-EXPORT-VALUE`.
 - The `iris` console script has the commands of the Rust CLI for Iris 1.0:
   `iris read --index N`, `--key K` and `--all`, `iris list --json`,
   `--library FILE` for `check`, `read`, `list` and `gen`, and the limits

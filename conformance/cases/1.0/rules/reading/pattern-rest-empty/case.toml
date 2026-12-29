@@ -1,0 +1,5 @@
+# Derivation: The blanks before a final rest that captures nothing match zero blanks, so both v
+#   and "v " give the empty string.
+operation = "read"
+section = "spec/1.0/reading.md#patterns"
+source = "spec:spec/1.0/reading.md#patterns"
