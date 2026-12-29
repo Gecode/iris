@@ -9,7 +9,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.ExecutionException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
@@ -18,8 +17,7 @@ import org.junit.jupiter.api.io.TempDir;
 /** The tests that run the installed driver. The task {@code conformance} runs them. */
 class ConformanceTest {
   @Test
-  void everyCaseRunsAndEveryGapHasAnOwner()
-      throws IOException, InterruptedException, ExecutionException {
+  void everyCaseRunsAndEveryGapHasAnOwner() throws IOException, InterruptedException {
     System.out.println(ConformanceSuite.fromBuild().requireAccounted());
   }
 

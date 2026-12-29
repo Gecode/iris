@@ -17,11 +17,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
-import java.util.concurrent.Callable;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -53,8 +48,9 @@ final class ConformanceSuite {
   static final Set<String> TASKS =
       Set.of("v1-038", "v1-039", "v1-040", "v1-041", "v1-042", "v1-043");
 
-  private static final int BATCH_SIZE = 25;
-  private static final int MAX_PARALLEL_BATCHES = 8;
+  /** The cases of one run of the runner, whose paths must fit a Windows command line. */
+  private static final int BATCH_SIZE = 100;
+
   private static final String DRIVER_MAIN_CLASS = "dev.gecode.iris.driver.Main";
   // The launcher's options from iris-driver/build.gradle.kts, and a heap for the largest cases.
   private static final List<String> DRIVER_JVM_OPTIONS =
@@ -147,7 +143,7 @@ final class ConformanceSuite {
    *
    * @return the summary line
    */
-  String requireAccounted() throws IOException, InterruptedException, ExecutionException {
+  String requireAccounted() throws IOException, InterruptedException {
     List<Path> cases = new ArrayList<>();
     for (String root : ROOTS) {
       cases.addAll(discover(repository.resolve(root)));
@@ -379,20 +375,12 @@ final class ConformanceSuite {
     return reported.startsWith(VERBATIM_PREFIX) ? reported.replace('/', '\\') : reported;
   }
 
-  /** Runs {@code selected} in batches. */
-  private Map<Path, Outcome> run(List<Path> selected)
-      throws InterruptedException, ExecutionException {
-    List<Callable<Map<Path, Outcome>>> batches = new ArrayList<>();
-    for (int start = 0; start < selected.size(); start += BATCH_SIZE) {
-      List<Path> batch = selected.subList(start, Math.min(start + BATCH_SIZE, selected.size()));
-      batches.add(() -> runBatch(batch));
-    }
-    int threads = Math.min(Runtime.getRuntime().availableProcessors(), MAX_PARALLEL_BATCHES);
+  /** Runs {@code selected} in batches, whose cases the runner reads side by side. */
+  private Map<Path, Outcome> run(List<Path> selected) throws IOException, InterruptedException {
     Map<Path, Outcome> outcomes = new LinkedHashMap<>();
-    try (ExecutorService pool = Executors.newFixedThreadPool(threads)) {
-      for (Future<Map<Path, Outcome>> batch : pool.invokeAll(batches)) {
-        outcomes.putAll(batch.get());
-      }
+    for (int start = 0; start < selected.size(); start += BATCH_SIZE) {
+      int end = Math.min(start + BATCH_SIZE, selected.size());
+      outcomes.putAll(runBatch(selected.subList(start, end)));
     }
     return outcomes;
   }
@@ -483,7 +471,11 @@ final class ConformanceSuite {
     builder.redirectErrorStream(true);
     Process process = builder.start();
     String report = new String(process.getInputStream().readAllBytes(), UTF_8);
-    process.waitFor();
+    int status = process.waitFor();
+    // The runner exits with 1 when a case fails.
+    if (status > 1) {
+      throw new AssertionError("the runner exited with " + status + ":\n" + report);
+    }
     return outcomes(report, cases);
   }
 }
