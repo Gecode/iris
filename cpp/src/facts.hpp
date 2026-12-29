@@ -169,7 +169,9 @@ enum class DecisionKind {
 /**
  * The value of a boolean as far as facts can decide it: through presence,
  * tags, equality with a literal, negation, conjunction, disjunction and
- * named tests. A boolean that facts cannot decide has no Decision.
+ * named tests. A boolean that facts cannot decide has no Decision. The
+ * Preparer owns every Decision, and they are freed together, as a chain of
+ * named tests would take a stack frame each if it freed itself.
  */
 struct Decision {
   DecisionKind kind = DecisionKind::Constant;
@@ -177,8 +179,8 @@ struct Decision {
   FactPath path{};
   std::size_t arm = 0;
   FactLiteral literal{};
-  std::shared_ptr<const Decision> left{};
-  std::shared_ptr<const Decision> right{};
+  const Decision *left = nullptr;
+  const Decision *right = nullptr;
 };
 
 /// Decides booleans wherever the facts `known` hold, which must outlive it.

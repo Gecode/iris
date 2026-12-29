@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <deque>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -58,7 +59,7 @@ struct Typed {
   Node<PlanExpr> expr{};
   Type type{};
   Facts facts{};
-  std::shared_ptr<const Decision> decision{};
+  const Decision *decision = nullptr;
   /// The path it names directly through record fields, if it is one
   std::optional<FactPath> direct{};
 };
@@ -78,7 +79,7 @@ struct Entry {
   /// how facts decide it, which later facts follow
   std::optional<FactPath> alias{};
   std::optional<Facts> test{};
-  std::shared_ptr<const Decision> decision{};
+  const Decision *decision = nullptr;
   /// The layout table of a field that one layouts reader reads, which a
   /// matrix can name its cell order by
   std::optional<Seq<LayoutEntry>> layouts{};
@@ -122,7 +123,7 @@ struct Scope {
 /// A `required when` field: how facts decide its condition, the record
 /// that has it and its node
 struct Requirement {
-  std::shared_ptr<const Decision> condition{};
+  const Decision *condition = nullptr;
   std::size_t record = 0;
   std::size_t node = 0;
 };
@@ -186,7 +187,8 @@ public:
   /// the errors of the reader spec: an error in the definition of a reader
   /// comes no earlier than the statement that uses it
   [[nodiscard]] std::size_t place(const Error &error) const {
-    return std::max(error.spec_span()->start, reached_);
+    const auto &span = error.spec_span();
+    return span ? std::max(span->start, reached_) : reached_;
   }
 
 private:
@@ -361,6 +363,8 @@ private:
   Map<String, Member> &members(std::size_t variant);
   Node<PlanExpr> integer(const Expr &expr, Bytes range);
   Typed condition(const Expr &expr);
+  /// Keep `decision` for as long as this prepares
+  const Decision *decided(Decision decision);
   /// Narrow the schema of the data by the facts that a passed check
   /// establishes about the fields of `target`
   void narrow(const Facts &facts, const Target &target);
@@ -408,6 +412,8 @@ private:
   Seq<Definition> definitions_;
   SchemaTable schema_;
   Seq<bool> kept_;
+  /// Every Decision, at an address of its own
+  std::deque<Decision, Allocator<Decision>> decisions_;
   /// The `required when` fields declared so far
   Seq<Requirement> requirements_;
   /// The indices of the requirements by their record and the key of a fact

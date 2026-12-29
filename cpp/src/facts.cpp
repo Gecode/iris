@@ -115,7 +115,7 @@ std::optional<bool> Decider::decide(const Decision *decision) {
     const Decision &at = *pending.back();
     // The operands come first
     bool ready = true;
-    for (const Decision *operand : {at.left.get(), at.right.get()})
+    for (const Decision *operand : {at.left, at.right})
       if ((operand != nullptr) && !values_.contains(operand)) {
         pending.push_back(operand);
         ready = false;
@@ -129,8 +129,8 @@ std::optional<bool> Decider::decide(const Decision *decision) {
 }
 
 std::optional<bool> Decider::value(const Decision &decision) const {
-  const auto operand = [this](const std::shared_ptr<const Decision> &of) {
-    return of ? values_.find(of.get())->second : std::nullopt;
+  const auto operand = [this](const Decision *of) {
+    return (of != nullptr) ? values_.find(of)->second : std::nullopt;
   };
   switch (decision.kind) {
   case DecisionKind::Constant:
@@ -191,8 +191,8 @@ Set<FactPath> deciding(const Decision *decision) {
     case DecisionKind::Not:
     case DecisionKind::And:
     case DecisionKind::Or:
-      pending.push_back(at->left.get());
-      pending.push_back(at->right.get());
+      pending.push_back(at->left);
+      pending.push_back(at->right);
       break;
     case DecisionKind::Present:
       keys.insert(at->path);

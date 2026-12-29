@@ -642,7 +642,7 @@ Node<PlanStmt> Preparer::computed(const Stmt &stmt, const Target &target) {
   }
   if (boolean) {
     entry->test = std::move(typed.facts);
-    entry->decision = std::move(typed.decision);
+    entry->decision = typed.decision;
   } else
     entry->alias = std::move(typed.direct);
   return plan;

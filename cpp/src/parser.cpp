@@ -209,7 +209,8 @@ private:
       found = error;
     }
     if (found) {
-      const std::size_t start = found->spec_span()->start;
+      const auto &span = found->spec_span();
+      const std::size_t start = span ? span->start : 0;
       if (!deferred_ || (start < deferred_start_)) {
         deferred_ = std::move(found);
         deferred_start_ = start;

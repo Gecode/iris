@@ -1830,6 +1830,15 @@ void stops_deep_nesting() {
     deepest.inputs.push_back(nesting.input);
     deepest.names.push_back(nesting.name);
   }
+  // Named tests that each use the one before nest no expression, however many
+  std::string chain = "k: int\nlet b0 = k == 1\n";
+  for (std::size_t i = 1; i <= 20000; i++)
+    chain += "let b" + std::to_string(i) + " = b" + std::to_string(i - 1) +
+             " && b0\n";
+  deepest.specs.push_back(chain + "sections until eof {\n"
+                                  "  required when b20000 a: \"a\" int\n}\n");
+  deepest.inputs.emplace_back("2\n");
+  deepest.names.emplace_back("a chain of named tests");
   // The deepest specs are prepared and read; an optimized build without
   // sanitizers, whose frames are smaller, reads them on a small stack
 #ifdef IRIS_TEST_SMALL_STACK

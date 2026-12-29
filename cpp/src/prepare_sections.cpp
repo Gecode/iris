@@ -87,11 +87,11 @@ Node<PlanStmt> Preparer::sections(const Stmt &stmt, const Target &target,
     // The condition of `required when` is evaluated as the sections close,
     // so the arms it uses are no prerequisites
     Node<PlanExpr> required;
-    std::shared_ptr<const Decision> decision;
+    const Decision *decision = nullptr;
     if (arm.modifier == ArmModifier::RequiredWhen) {
       Typed typed = condition(*arm.condition);
       required = std::move(typed.expr);
-      decision = std::move(typed.decision);
+      decision = typed.decision;
     }
     // Collect the uses of this arm, which an enclosing arm has too
     Seq<Use> outer = std::move(uses_);
@@ -101,8 +101,8 @@ Node<PlanStmt> Preparer::sections(const Stmt &stmt, const Target &target,
     PlanArm prepared = this->arm(arm, target, context);
     collecting_--;
     prepared.condition = std::move(required);
-    if (decision && !prepared.name.empty())
-      require({.condition = std::move(decision),
+    if ((decision != nullptr) && !prepared.name.empty())
+      require({.condition = decision,
                .record = target.record,
                .node = prepared.column});
     Seq<Use> own = std::move(uses_);

@@ -59,7 +59,7 @@ std::optional<FactLiteral> literal_of(const Typed &typed) {
 /// Return the facts of the comparison `left comparison right`, which
 /// demands its operands, and how facts decide it. Equality with a literal
 /// tells the value on each outcome.
-std::pair<Facts, std::shared_ptr<const Decision>>
+std::pair<Facts, std::optional<Decision>>
 compared(Comparison comparison, const Typed &left, const Typed &right) {
   Facts facts;
   for (const Typed *operand : {&left, &right})
@@ -68,19 +68,19 @@ compared(Comparison comparison, const Typed &left, const Typed &right) {
   facts.when_false = facts.when_true;
   const bool equal = comparison == Comparison::Equal;
   if (!equal && (comparison != Comparison::NotEqual))
-    return {std::move(facts), nullptr};
+    return {std::move(facts), std::nullopt};
   // The direct path and the literal it is compared with, in either order
   std::optional<FactLiteral> literal = literal_of(left);
   const std::optional<FactLiteral> other = literal_of(right);
   const std::optional<FactPath> *path = &right.direct;
   if (literal.has_value() == other.has_value())
-    return {std::move(facts), nullptr};
+    return {std::move(facts), std::nullopt};
   if (!literal) {
     literal = other;
     path = &left.direct;
   }
   if (!path->has_value())
-    return {std::move(facts), nullptr};
+    return {std::move(facts), std::nullopt};
   FactPath same = **path;
   same.steps.push_back({.kind = FactStepKind::Equal, .literal = *literal});
   FactPath differs = **path;
@@ -89,11 +89,10 @@ compared(Comparison comparison, const Typed &left, const Typed &right) {
     std::swap(same, differs);
   facts.when_true.push_back(std::move(same));
   facts.when_false.push_back(std::move(differs));
-  return {std::move(facts),
-          make_shared<const Decision>(Decision{.kind = DecisionKind::Equal,
-                                               .truth = equal,
-                                               .path = **path,
-                                               .literal = *literal})};
+  return {std::move(facts), Decision{.kind = DecisionKind::Equal,
+                                     .truth = equal,
+                                     .path = **path,
+                                     .literal = *literal}};
 }
 
 } // namespace
@@ -181,6 +180,10 @@ Node<PlanExpr> Preparer::integer(const Expr &expr, Bytes range) {
   return std::move(typed.expr);
 }
 
+const Decision *Preparer::decided(Decision decision) {
+  return &decisions_.emplace_back(std::move(decision));
+}
+
 Typed Preparer::condition(const Expr &expr) {
   Typed typed = expression(expr);
   if (!is_boolean(typed.type))
@@ -249,7 +252,7 @@ void Preparer::require_present(std::size_t node,
     // The field of each arm that has it; the schema does not grow here
     const Map<String, Member> &members = this->members(node);
     if (const auto it = members.find(step.name); it != members.end())
-      for (const auto [arm, field] : *it->second.arms)
+      for (const auto &[arm, field] : *it->second.arms)
         require_present(this->node(at.children[arm]).children[field], rest);
     break;
   }
@@ -265,9 +268,9 @@ void Preparer::require_present(std::size_t node,
 }
 
 void Preparer::require(Requirement requirement) {
-  for (const FactPath &key : deciding(requirement.condition.get()))
+  for (const FactPath &key : deciding(requirement.condition))
     decided_by_[{requirement.record, key}].push_back(requirements_.size());
-  requirements_.push_back(std::move(requirement));
+  requirements_.push_back(requirement);
 }
 
 void Preparer::require_decided(std::size_t first, const Target &target) {
@@ -305,7 +308,7 @@ void Preparer::require_guaranteed(const Seq<FactPath> &guaranteed,
 void Preparer::require_if_decided(const Requirement &requirement,
                                   Decider &decider) {
   if (node(requirement.node).optional &&
-      (decider.decide(requirement.condition.get()) == true))
+      (decider.decide(requirement.condition) == true))
     require_present(requirement.node, {});
 }
 
@@ -341,7 +344,7 @@ Typed Preparer::expression(const Expr &expr) {
     plan->truth = expr.truth;
     return {.expr = std::move(plan),
             .type = {.boolean = true},
-            .decision = make_shared<const Decision>(
+            .decision = decided(
                 Decision{.kind = DecisionKind::Constant, .truth = expr.truth})};
   case ExprKind::Path:
     return path(expr);
@@ -353,14 +356,14 @@ Typed Preparer::expression(const Expr &expr) {
     if (!is_boolean(operand.type))
       fail(ErrorCode::SourceType, "`!` needs a boolean", expr.left->range);
     plan->left = std::move(operand.expr);
-    std::shared_ptr<const Decision> decision;
-    if (operand.decision)
-      decision = make_shared<const Decision>(
+    const Decision *decision = nullptr;
+    if (operand.decision != nullptr)
+      decision = decided(
           Decision{.kind = DecisionKind::Not, .left = operand.decision});
     return {.expr = std::move(plan),
             .type = {.boolean = true},
             .facts = negated(std::move(operand.facts)),
-            .decision = std::move(decision)};
+            .decision = decision};
   }
   case ExprKind::Arithmetic:
     return arithmetic(expr);
@@ -446,7 +449,7 @@ Typed Preparer::operation(const Expr &expr) {
   Typed right = expression(*expr.right);
   forget(kept);
   Facts facts;
-  std::shared_ptr<const Decision> decision;
+  const Decision *decision = nullptr;
   if (expr.kind == ExprKind::Compare) {
     plan->kind = PlanExprKind::Compare;
     // Booleans have equality, and the other scalars an order too
@@ -458,7 +461,10 @@ Typed Preparer::operation(const Expr &expr) {
       fail(ErrorCode::SourceType, "a comparison needs two scalars of one type",
            expr.op);
     plan->operand = *operand;
-    std::tie(facts, decision) = compared(expr.comparison, left, right);
+    auto [found, equality_test] = compared(expr.comparison, left, right);
+    facts = std::move(found);
+    if (equality_test)
+      decision = decided(std::move(*equality_test));
   } else {
     plan->kind = PlanExprKind::Logical;
     if (!is_boolean(left.type) || !is_boolean(right.type))
@@ -467,18 +473,18 @@ Typed Preparer::operation(const Expr &expr) {
     facts = (expr.logical == Logical::And)
                 ? conjunction(left.facts, right.facts)
                 : disjunction(left.facts, right.facts);
-    decision = make_shared<const Decision>(
-        Decision{.kind = (expr.logical == Logical::And) ? DecisionKind::And
-                                                        : DecisionKind::Or,
-                 .left = left.decision,
-                 .right = right.decision});
+    decision = decided(Decision{.kind = (expr.logical == Logical::And)
+                                            ? DecisionKind::And
+                                            : DecisionKind::Or,
+                                .left = left.decision,
+                                .right = right.decision});
   }
   plan->left = std::move(left.expr);
   plan->right = std::move(right.expr);
   return {.expr = std::move(plan),
           .type = {.boolean = true},
           .facts = std::move(facts),
-          .decision = std::move(decision)};
+          .decision = decision};
 }
 
 /// Prepare a call: a function of an array or string, `present`, `flatten`
@@ -500,8 +506,8 @@ Typed Preparer::call(const Expr &expr) {
     plan->left = std::move(arg.expr);
     Typed typed{.expr = std::move(plan), .type = {.boolean = true}};
     if (arg.direct) {
-      typed.decision = make_shared<const Decision>(
-          Decision{.kind = DecisionKind::Present, .path = *arg.direct});
+      typed.decision =
+          decided(Decision{.kind = DecisionKind::Present, .path = *arg.direct});
       typed.facts.when_true.push_back(std::move(*arg.direct));
     }
     return typed;
@@ -690,7 +696,7 @@ Typed Preparer::tag_test(const Expr &expr) {
   plan->left = std::move(operand.expr);
   Typed typed{.expr = std::move(plan), .type = {.boolean = true}};
   if (operand.direct) {
-    typed.decision = make_shared<const Decision>(Decision{
+    typed.decision = decided(Decision{
         .kind = DecisionKind::Tag, .path = *operand.direct, .arm = arm});
     FactPath tagged = *operand.direct;
     tagged.steps.push_back({.kind = FactStepKind::Tag, .field = arm});
@@ -854,7 +860,7 @@ const Member *Preparer::member(std::size_t variant, const PathStep &step) {
   if (member.node != no_node)
     return &member;
   member.required = member.arms->size() == node(variant).children.size();
-  for (const auto [arm, field] : *member.arms) {
+  for (const auto &[arm, field] : *member.arms) {
     const std::size_t child = node(node(variant).children[arm]).children[field];
     if ((member.node != no_node) && !same_schema(member.node, child, false))
       fail(ErrorCode::SourceType,
