@@ -21,7 +21,7 @@ class ConformanceSuiteTest {
   private static final Path READ_CASE = REPOSITORY.resolve("cases/a");
   private static final String REFUSAL =
       "read: driver misuse (exit 2); exit status: 2; stdout: \"\"; stderr: \"iris-driver:"
-          + " unsupported: a named reader is not implemented in the Java reader yet (task v1-037)\"";
+          + " unsupported: the Java reader does not implement a matrix yet (task v1-038)\"";
   private static final String HOST =
       "read: host/adapter failure (exit 3); exit status: 3; stdout: \"\"; stderr: \"\"";
   private static final String OPENING = "conformance/cases/1.0/read/opening-a";
@@ -50,8 +50,8 @@ class ConformanceSuiteTest {
 
   @Test
   void acceptsAListedRefusalThatNamesItsTask() {
-    assertEquals(List.of(), account(fail(REFUSAL), false, gap("v1-037", "language")));
-    assertEquals(List.of(), account(fail(REFUSAL), true, gap("v1-037", "transport")));
+    assertEquals(List.of(), account(fail(REFUSAL), false, gap("v1-038", "language")));
+    assertEquals(List.of(), account(fail(REFUSAL), true, gap("v1-038", "transport")));
     assertEquals(
         List.of(),
         account(fail("document: expected 1, actual 2"), false, gap("v1-038", "language")));
@@ -60,13 +60,13 @@ class ConformanceSuiteTest {
   @Test
   void rejectsWhatTheAccountingDoesNotAllow() {
     assertEquals(1, account(fail(REFUSAL), false, Map.of()).size());
-    assertEquals(1, account(fail(REFUSAL), false, gap("v1-038", "language")).size());
-    assertEquals(1, account(fail(REFUSAL), false, gap("v1-037", "transport")).size());
-    assertEquals(1, account(fail(REFUSAL), true, gap("v1-037", "language")).size());
-    assertEquals(1, account(fail(HOST), false, gap("v1-037", "language")).size());
-    assertEquals(1, account(PASS, false, gap("v1-037", "language")).size());
+    assertEquals(1, account(fail(REFUSAL), false, gap("v1-039", "language")).size());
+    assertEquals(1, account(fail(REFUSAL), false, gap("v1-038", "transport")).size());
+    assertEquals(1, account(fail(REFUSAL), true, gap("v1-038", "language")).size());
+    assertEquals(1, account(fail(HOST), false, gap("v1-038", "language")).size());
+    assertEquals(1, account(PASS, false, gap("v1-038", "language")).size());
     var stale =
-        Map.of("conformance/cases/1.0/gone", new ConformanceSuite.Gap("r", "v1-037", "language"));
+        Map.of("conformance/cases/1.0/gone", new ConformanceSuite.Gap("r", "v1-038", "language"));
     assertEquals(1, account(PASS, false, stale).size());
   }
 
@@ -76,7 +76,7 @@ class ConformanceSuiteTest {
         ConformanceSuite.account(
             Map.of(OPENING, fail(REFUSAL), TABLE_CASE, PASS),
             Map.of(OPENING, false, TABLE_CASE, false),
-            Map.of(TABLE_CASE, new ConformanceSuite.Gap("r", "v1-037", "language")),
+            Map.of(TABLE_CASE, new ConformanceSuite.Gap("r", "v1-038", "language")),
             Set.of("intro"),
             2);
     assertEquals(2, problems.size(), problems.toString());
@@ -92,10 +92,26 @@ class ConformanceSuiteTest {
   }
 
   @Test
-  void readsTheOpeningIdsOfTheTable() {
-    String table = "## 0. Opening job shop\n| a | `x`, `y-1` |\n\n## 1. Next\n| b | `z` |\n";
-    assertEquals(Set.of("x", "y-1"), ConformanceSuite.required(table));
+  void readsTheIdsOfTheFinishedStepsOfTheTable() {
+    String table =
+        """
+        ## 0. Opening job shop
+        | a | `x`, `y-1` |
+
+        ## 1. Next
+
+        A `type` reader.
+
+        | b | `z` |
+
+        ## 2. Later
+        | c | `w` |
+        """;
+    assertEquals(Set.of("x", "y-1", "z"), ConformanceSuite.required(table));
     assertThrows(IllegalArgumentException.class, () -> ConformanceSuite.required("## 1. Next\n"));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> ConformanceSuite.required("## 0. Opening job shop\n| a | `x` |\n"));
   }
 
   @Test

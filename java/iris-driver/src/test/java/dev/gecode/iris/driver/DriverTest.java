@@ -79,6 +79,20 @@ class DriverTest {
   }
 
   @Test
+  void escapesTheErrorDocument() throws IOException {
+    Path spec = directory.resolve("escapes.iris");
+    Files.writeString(spec, "line \"{\\t\\\"å\\\"\"\n");
+    Result result = run("parse", spec.toString());
+    assertEquals(1, result.status());
+    assertTrue(
+        result.document().contains("\"message\":\"malformed pattern \\\"{\\t\\\"å\\\"\\\": "),
+        result.document());
+    assertTrue(
+        result.document().contains("\"start\":5,\"end\":16,\"line\":1,\"column\":6"),
+        result.document());
+  }
+
+  @Test
   void writesTheDataDocument() {
     String document =
         "{\"iris\":\"1.0\",\"schema\":{\"record\":[[\"n\",\"int\"]]},\"data\":{\"n\":5}}\n";
@@ -140,9 +154,10 @@ class DriverTest {
 
   @Test
   void refusesASpecThatALaterTaskReads() throws IOException {
-    String discard = Files.writeString(directory.resolve("discard.iris"), "_: int\n").toString();
-    assertRefused("v1-037", "parse", discard);
-    assertRefused("v1-037", "read", discard, input);
+    String matrix =
+        Files.writeString(directory.resolve("matrix.iris"), "m: matrix [1, 1] int\n").toString();
+    assertRefused("v1-038", "parse", matrix);
+    assertRefused("v1-038", "read", matrix, input);
   }
 
   @ParameterizedTest

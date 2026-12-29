@@ -23,6 +23,17 @@ final class Column {
     values[size++] = value;
   }
 
+  /** Sets entry {@code index}, which is at most the size, appending it if it is the size. */
+  void put(int index, long value) {
+    if (index == size) {
+      add(value);
+    } else if (index < size) {
+      values[index] = value;
+    } else {
+      throw new IllegalStateException("entry " + index + " of a column of " + size);
+    }
+  }
+
   long get(int index) {
     return values[index];
   }

@@ -37,6 +37,8 @@ final class Json {
   static void schema(StringBuilder out, Schema schema) {
     switch (schema) {
       case Schema.IntSchema() -> out.append("\"int\"");
+      case Schema.BoolSchema() -> out.append("\"bool\"");
+      case Schema.StringSchema() -> out.append("\"string\"");
       case Schema.ArraySchema(Schema element) -> {
         out.append("{\"array\":");
         schema(out, element);

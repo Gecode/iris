@@ -5,9 +5,7 @@ package dev.gecode.iris.internal.syntax;
  * cannot yet prepare or read, with its task in the development plan.
  */
 public enum Step {
-  /** Settings, named readers, sentinels, patterns, local values and aggregates. */
-  ONE("v1-037"),
-  /** Matrices, adjustments and explicit check locations. */
+  /** Matrices and explicit check locations. */
   TWO("v1-038"),
   /** Sections, vocabularies, sparse keys and presence. */
   THREE("v1-039"),
@@ -31,9 +29,9 @@ public enum Step {
     return task;
   }
 
-  /** Returns the exception that refuses {@code feature}, naming this step's task. */
-  public UnsupportedOperationException refuse(String feature) {
-    return new UnsupportedOperationException(
-        feature + " is not implemented in the Java reader yet (task " + task + ")");
+  /** Returns the exception that refuses {@code feature} at {@code region}, naming the task. */
+  public Refusal refuse(String feature, Region region) {
+    return new Refusal(
+        "the Java reader does not implement " + feature + " yet (task " + task + ")", region);
   }
 }

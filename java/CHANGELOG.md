@@ -14,15 +14,34 @@
   API, `Spec.catalog`, dzn export, budgets and record readers are removed.
   The spec builder still prints Iris 0.1 and refuses to build, and typed
   handles refuse, until task v1-046.
+- `dev.gecode:iris` reads DIMACS CNF and PSPLIB: adjusted ranges, `word`,
+  `rest` and `raw` strings, open arrays and arrays ended by a blank line or a
+  sentinel, line patterns with captures, `expect`, `line of`,
+  `skip blank lines`, the `format`, `comment`, `stop`, `separators` and
+  `ignore blank lines` settings, named readers, discarded reads, `let` and
+  computed values, checked integer arithmetic, the aggregates `size`,
+  `distinct`, `sum`, `min`, `max`, `all` and `any`, `where` filters on `sum`,
+  `all` and `any`, and `iris.min_int` and `iris.max_int`. A failed check
+  names the witness and context the Specification selects.
+  `Schema` gains `BoolSchema` and `StringSchema`, `Value` gains `BoolValue`
+  and `StringValue`, and `RecordValue` and `ArrayValue` gain `getBoolean` and
+  `getString`.
 - The driver reads 1.0 `parse` and `read` requests, answers `E-CALL-VERSION`
   for any other language version, and refuses later forms with exit status 2.
   `catalog --format dzn` is misuse for good, since catalog data has no dzn
   form.
-- A reader spec that nests readers, blocks, expressions or prefix operators
-  more than 256 deep is a resource stop, an `IllegalStateException` without
-  a `StackOverflowError` behind it. A syntax error anywhere comes before a
-  number error. A vertical tab or form feed in a comment is
-  `E-SOURCE-CHARACTER`, as NUL is.
+- A reader spec that nests readers, blocks, expressions or operators more
+  than 256 deep, with its named readers expanded, is a resource stop, an
+  `IllegalStateException` without a `StackOverflowError` behind it. So is one
+  whose named readers expand to more than 262144 readers.
+- An invalid character or string anywhere in a reader spec comes before a
+  syntax error, and a syntax error before every other error. The others are
+  reported in source order, numbers and patterns included.
+- A line break may stand where a statement cannot be complete: inside
+  parentheses and brackets, after an operator, after the `:` or `=` of a
+  declaration, and before the message of a check. Elsewhere it ends the
+  statement.
+- A vertical tab or form feed in a comment is `E-SOURCE-CHARACTER`, as NUL is.
 - `dev.gecode:iris-kotlin` reads Iris 1.0 through `dev.gecode:iris`. Its
   extensions follow paths with `data[name]`, `value[name]` and
   `value[i, j, ...]`, and add `asLong`, `asRecord`, `asArray` and `project`

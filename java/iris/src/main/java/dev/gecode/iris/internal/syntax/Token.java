@@ -13,12 +13,12 @@ import org.jspecify.annotations.Nullable;
 record Token(Kind kind, int start, int end, @Nullable String text) {
   /** The kinds of token, with the spelling of each fixed one. */
   enum Kind {
-    WORD("a name"),
-    INT("an integer"),
-    BIG("a big integer"),
-    FLOAT("a float"),
-    STRING("a string"),
-    NEWLINE("a line break"),
+    WORD("name"),
+    INT("integer"),
+    BIG("big integer"),
+    FLOAT("float"),
+    STRING("string"),
+    NEWLINE("line break"),
     COLON(":"),
     EQUALS("="),
     COMMA(","),
@@ -48,9 +48,7 @@ record Token(Kind kind, int start, int end, @Nullable String text) {
     BAR("|"),
     ARROW("=>"),
     /** The end of the reader spec. */
-    END("the end of the reader spec"),
-    /** Where the lexer found an error; the parser reports that error on reaching it. */
-    FAILURE("an invalid character");
+    END("end of the reader spec");
 
     private final String spelling;
 

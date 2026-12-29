@@ -26,7 +26,7 @@ import org.junit.jupiter.api.Test;
 class TestInventoryTest {
   private static final String REVISION = "e32d9f308c9593116505843ef1f3cb432250cd56";
   private static final Pattern INCLUDED = Pattern.compile("\"([a-z-]+)\"");
-  private static final Pattern TASK = Pattern.compile("v1-0[4-7][0-9]|v1-03[7-9]");
+  private static final Pattern TASK = Pattern.compile("v1-0[4-7][0-9]|v1-03[89]");
 
   private static Path repository() {
     return Path.of(System.getProperty("iris.repository"));

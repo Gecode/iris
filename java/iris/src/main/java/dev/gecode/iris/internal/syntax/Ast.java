@@ -1,5 +1,6 @@
 package dev.gecode.iris.internal.syntax;
 
+import dev.gecode.iris.IrisException;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
@@ -17,21 +18,73 @@ public final class Ast {
    * A whole reader spec.
    *
    * @param statements its settings and statements in order
+   * @param deferred the first error in a number or pattern, or null
    */
-  public record Program(List<Statement> statements) {}
+  public record Program(List<Statement> statements, @Nullable Deferred deferred) {}
+
+  /**
+   * An error that is no syntax error, which the parser found and preparation reports among its own
+   * errors in source order.
+   *
+   * @param region where it is, for that order
+   * @param failure the error
+   */
+  public record Deferred(Region region, IrisException failure) {}
 
   /** A statement of a block, or a setting at the top level. */
-  public sealed interface Statement permits FieldDeclaration, Check, Pending {}
+  public sealed interface Statement
+      permits Setting,
+          FieldDeclaration,
+          Computed,
+          Local,
+          TypeDefinition,
+          Check,
+          Expect,
+          SkipBlankLines,
+          InlinePattern,
+          InlineLine,
+          LineOf,
+          Misplaced,
+          Pending {}
+
+  /** A setting, which configures how the whole input is read. */
+  public sealed interface Setting extends Statement
+      permits Format, Comment, Stop, Separators, IgnoreBlankLines {
+    /** {@return the region of the keyword that starts the setting} */
+    Region keyword();
+  }
 
   /** A reader: what produces a value from the input. */
-  public sealed interface Reader permits IntReader, RangeReader, Block, Line, Counted, Pending {
+  public sealed interface Reader
+      permits IntReader,
+          RangeReader,
+          Adjusted,
+          TextReader,
+          Block,
+          Line,
+          PatternLine,
+          Repeat,
+          NamedReader,
+          Pending {
     /** {@return the region of the reader} */
     Region region();
   }
 
   /** An expression. */
   public sealed interface Expression
-      permits IntLiteral, PathExpression, Comparison, Call, Grouped, Pending {
+      permits IntLiteral,
+          StringLiteral,
+          BoolLiteral,
+          Path,
+          Comparison,
+          Arithmetic,
+          Logical,
+          Negation,
+          Not,
+          Call,
+          Aggregate,
+          Grouped,
+          Pending {
     /** {@return the region of the expression} */
     Region region();
   }
@@ -45,12 +98,83 @@ public final class Ast {
   public record Name(String text, Region region) {}
 
   /**
-   * A field {@code name: reader}.
+   * A string literal.
+   *
+   * @param value the decoded value
+   * @param region the literal with its quotes
+   */
+  public record Literal(String value, Region region) {}
+
+  /**
+   * The setting {@code format "name"}.
+   *
+   * @param keyword the keyword {@code format}
+   * @param name the format's name
+   */
+  public record Format(Region keyword, Literal name) implements Setting {}
+
+  /**
+   * The setting {@code comment "p"...}.
+   *
+   * @param keyword the keyword {@code comment}
+   * @param prefixes the prefixes of comment lines, at least one
+   */
+  public record Comment(Region keyword, List<Literal> prefixes) implements Setting {}
+
+  /**
+   * The setting {@code stop "p"}.
+   *
+   * @param keyword the keyword {@code stop}
+   * @param prefix the prefix of the line that ends the logical input
+   */
+  public record Stop(Region keyword, Literal prefix) implements Setting {}
+
+  /**
+   * The setting {@code separators "s"}.
+   *
+   * @param keyword the keyword {@code separators}
+   * @param symbols the additional separators, one per Unicode scalar
+   */
+  public record Separators(Region keyword, Literal symbols) implements Setting {}
+
+  /**
+   * The setting {@code ignore blank lines}.
+   *
+   * @param keyword the keyword {@code ignore}
+   */
+  public record IgnoreBlankLines(Region keyword) implements Setting {}
+
+  /**
+   * A field {@code name: reader}, or a discarded read {@code _: reader}.
    *
    * @param name the field name
    * @param reader its reader
    */
   public record FieldDeclaration(Name name, Reader reader) implements Statement {}
+
+  /**
+   * A computed field {@code name = value}.
+   *
+   * @param name the field name
+   * @param value its expression
+   */
+  public record Computed(Name name, Expression value) implements Statement {}
+
+  /**
+   * A local value {@code let name = value}.
+   *
+   * @param name the local name
+   * @param value its expression
+   */
+  public record Local(Name name, Expression value) implements Statement {}
+
+  /**
+   * A named reader {@code type name = reader}.
+   *
+   * @param name the reader's name
+   * @param reader its definition
+   */
+  public record TypeDefinition(Name name, Reader reader) implements Statement {}
 
   /**
    * A check {@code check condition "message"}.
@@ -60,6 +184,44 @@ public final class Ast {
    * @param message the decoded message
    */
   public record Check(Region keyword, Expression condition, String message) implements Statement {}
+
+  /**
+   * The statement {@code expect "token"}.
+   *
+   * @param token the token it requires
+   */
+  public record Expect(Literal token) implements Statement {}
+
+  /**
+   * The statement {@code skip blank lines}.
+   *
+   * @param keyword the keyword {@code skip}
+   */
+  public record SkipBlankLines(Region keyword) implements Statement {}
+
+  /**
+   * A standalone {@code line "pattern"}, whose captures are fields of the enclosing record.
+   *
+   * @param keyword the keyword {@code line}
+   * @param pattern the pattern
+   */
+  public record InlinePattern(Region keyword, Pattern pattern) implements Statement {}
+
+  /**
+   * A bare {@code line { ... }}, whose fields are fields of the enclosing record.
+   *
+   * @param keyword the keyword {@code line}
+   * @param block the statements of the line
+   */
+  public record InlineLine(Region keyword, Block block) implements Statement {}
+
+  /**
+   * The statement {@code line of "c"}: a line of one or more copies of one scalar.
+   *
+   * @param keyword the keyword {@code line}
+   * @param symbol the repeated scalar
+   */
+  public record LineOf(Region keyword, Literal symbol) implements Statement {}
 
   /**
    * The reader {@code int}.
@@ -81,6 +243,43 @@ public final class Ast {
       implements Reader {}
 
   /**
+   * An integer reader with the adjustment {@code subtract amount}.
+   *
+   * @param scalar the integer reader, whose region excludes the adjustment
+   * @param subtract the keyword {@code subtract}
+   * @param amount the amount to subtract
+   * @param region the scalar through the amount
+   */
+  public record Adjusted(Reader scalar, Region subtract, Expression amount, Region region)
+      implements Reader {}
+
+  /**
+   * A setting, parameter or {@code instances} where it cannot stand.
+   *
+   * @param keyword its keyword
+   * @param problem what is wrong
+   */
+  public record Misplaced(Region keyword, String problem) implements Statement {}
+
+  /** The readers of text. */
+  public enum TextForm {
+    /** {@code word}: the next token. */
+    WORD,
+    /** {@code rest}: the rest of the bounded line, without its outer blanks. */
+    REST,
+    /** {@code raw}: the whole bounded line as it is. */
+    RAW
+  }
+
+  /**
+   * A reader of text: {@code word}, {@code rest} or {@code raw}.
+   *
+   * @param form which one
+   * @param region the keyword
+   */
+  public record TextReader(TextForm form, Region region) implements Reader {}
+
+  /**
    * A block of statements, which reads a record.
    *
    * @param statements the statements
@@ -98,13 +297,106 @@ public final class Ast {
   public record Line(Region keyword, Reader body, Region region) implements Reader {}
 
   /**
-   * A counted array {@code [count] element}.
+   * The reader {@code line "pattern"}, which reads the record of the pattern's captures.
    *
-   * @param count the number of elements
+   * @param keyword the region of the keyword {@code line}
+   * @param pattern the pattern
+   * @param region the keyword through the pattern
+   */
+  public record PatternLine(Region keyword, Pattern pattern, Region region) implements Reader {}
+
+  /**
+   * An array {@code [count] element}.
+   *
+   * @param count how many elements it reads
    * @param element the reader of each element
+   * @param prefix the brackets and what they enclose
    * @param region the opening bracket through the element reader
    */
-  public record Counted(Expression count, Reader element, Region region) implements Reader {}
+  public record Repeat(Count count, Reader element, Region prefix, Region region)
+      implements Reader {}
+
+  /**
+   * A use of a named reader.
+   *
+   * @param name its name
+   */
+  public record NamedReader(Name name) implements Reader {
+    @Override
+    public Region region() {
+      return name.region();
+    }
+  }
+
+  /** How many elements an array reads, as its brackets say. */
+  public sealed interface Count permits Times, ReadCount, Open, UntilBlank, UntilSentinel {}
+
+  /**
+   * {@code [n]} or {@code [n as i]}: a count to evaluate.
+   *
+   * @param count the count
+   * @param index the name of the iteration index, or null
+   */
+  public record Times(Expression count, @Nullable Name index) implements Count {}
+
+  /**
+   * {@code [lo..hi]}: a count to read from the input.
+   *
+   * @param count the range reader of the count
+   */
+  public record ReadCount(RangeReader count) implements Count {}
+
+  /**
+   * {@code []}: elements up to the end of the current input.
+   *
+   * @param brackets the empty brackets
+   */
+  public record Open(Region brackets) implements Count {}
+
+  /**
+   * {@code [until blank]} or {@code [until blank or eof]}.
+   *
+   * @param until the keyword {@code until}
+   * @param orEof whether the logical end may also end the array
+   */
+  public record UntilBlank(Region until, boolean orEof) implements Count {}
+
+  /**
+   * {@code [until s]}: elements up to a sentinel token.
+   *
+   * @param until the keyword {@code until}
+   * @param sentinel the sentinel, an int or string literal, or a pending form
+   */
+  public record UntilSentinel(Region until, Expression sentinel) implements Count {}
+
+  /**
+   * A decoded pattern.
+   *
+   * @param source the quoted string, with its decoded value
+   * @param parts its parts in order
+   */
+  public record Pattern(Literal source, List<Part> parts) {}
+
+  /** A part of a pattern. */
+  public sealed interface Part permits Fixed, Blank, Capture {}
+
+  /**
+   * Literal text that must match exactly.
+   *
+   * @param text the text, without blanks
+   */
+  public record Fixed(String text) implements Part {}
+
+  /** A run of spaces and tabs, which matches a run of horizontal blanks. */
+  public record Blank() implements Part {}
+
+  /**
+   * A capture {@code {name:reader}}.
+   *
+   * @param name the field name, at its place in the source string
+   * @param reader the scalar reader, with regions inside the source string
+   */
+  public record Capture(Name name, Reader reader) implements Part {}
 
   /**
    * An integer literal, with a sign folded in where a minus sign precedes it directly.
@@ -115,12 +407,47 @@ public final class Ast {
   public record IntLiteral(long value, Region region) implements Expression {}
 
   /**
-   * A dotted path such as {@code steps.machine}.
+   * A string literal.
    *
-   * @param names its names, at least one
+   * @param value the decoded value
+   * @param region the literal with its quotes
+   */
+  public record StringLiteral(String value, Region region) implements Expression {}
+
+  /**
+   * {@code true} or {@code false}.
+   *
+   * @param value the value
+   * @param region the word
+   */
+  public record BoolLiteral(boolean value, Region region) implements Expression {}
+
+  /**
+   * A path such as {@code jobs[0].steps}: a name followed by fields and subscripts.
+   *
+   * @param head the first name
+   * @param selectors the fields and subscripts after it
    * @param region the whole path
    */
-  public record PathExpression(List<Name> names, Region region) implements Expression {}
+  public record Path(Name head, List<Selector> selectors, Region region) implements Expression {}
+
+  /** A field or subscript of a path. */
+  public sealed interface Selector permits Member, Subscript {}
+
+  /**
+   * {@code .name}.
+   *
+   * @param name the field name
+   */
+  public record Member(Name name) implements Selector {}
+
+  /**
+   * {@code [index]}.
+   *
+   * @param index the index
+   * @param region the brackets and what they enclose
+   */
+  public record Subscript(Expression index, Region region) implements Selector {}
 
   /** A comparison operator. */
   public enum Operator {
@@ -137,15 +464,20 @@ public final class Ast {
     /** {@code >=}. */
     GREATER_EQUAL;
 
-    /** Returns whether {@code left} and {@code right} compare as the operator requires. */
-    public boolean holds(long left, long right) {
+    /** Returns whether the operator compares by order rather than by equality. */
+    public boolean ordered() {
+      return this != EQUAL && this != NOT_EQUAL;
+    }
+
+    /** Returns whether a comparison whose operands compare as {@code order} holds. */
+    public boolean holds(int order) {
       return switch (this) {
-        case EQUAL -> left == right;
-        case NOT_EQUAL -> left != right;
-        case LESS -> left < right;
-        case GREATER -> left > right;
-        case LESS_EQUAL -> left <= right;
-        case GREATER_EQUAL -> left >= right;
+        case EQUAL -> order == 0;
+        case NOT_EQUAL -> order != 0;
+        case LESS -> order < 0;
+        case GREATER -> order > 0;
+        case LESS_EQUAL -> order <= 0;
+        case GREATER_EQUAL -> order >= 0;
       };
     }
   }
@@ -163,6 +495,70 @@ public final class Ast {
       Expression left, Operator operator, Region operatorRegion, Expression right, Region region)
       implements Expression {}
 
+  /** An arithmetic operator. */
+  public enum ArithmeticOperator {
+    /** {@code +}. */
+    ADD,
+    /** {@code -}. */
+    SUBTRACT,
+    /** {@code *}. */
+    MULTIPLY,
+    /** {@code /}. */
+    DIVIDE,
+    /** {@code %}. */
+    REMAINDER
+  }
+
+  /**
+   * An arithmetic operation {@code left op right}.
+   *
+   * @param left the left operand
+   * @param operator the operator
+   * @param operatorRegion where the operator is written
+   * @param right the right operand
+   * @param region the whole operation
+   */
+  public record Arithmetic(
+      Expression left,
+      ArithmeticOperator operator,
+      Region operatorRegion,
+      Expression right,
+      Region region)
+      implements Expression {}
+
+  /**
+   * {@code left && right} or {@code left || right}.
+   *
+   * @param left the left operand
+   * @param and whether the operator is {@code &&}
+   * @param operatorRegion where the operator is written
+   * @param right the right operand
+   * @param region the whole operation
+   */
+  public record Logical(
+      Expression left, boolean and, Region operatorRegion, Expression right, Region region)
+      implements Expression {}
+
+  /**
+   * A unary minus that is not part of a literal.
+   *
+   * @param operatorRegion the minus sign
+   * @param operand the negated expression
+   * @param region the whole operation
+   */
+  public record Negation(Region operatorRegion, Expression operand, Region region)
+      implements Expression {}
+
+  /**
+   * {@code !operand}.
+   *
+   * @param operatorRegion the exclamation mark
+   * @param operand the negated condition
+   * @param region the whole operation
+   */
+  public record Not(Region operatorRegion, Expression operand, Region region)
+      implements Expression {}
+
   /**
    * A call of a function with arguments, such as {@code distinct(xs)}.
    *
@@ -171,6 +567,25 @@ public final class Ast {
    * @param region the whole call
    */
   public record Call(Name function, List<Expression> arguments, Region region)
+      implements Expression {}
+
+  /**
+   * An aggregate over a binder, such as {@code sum(x in xs where x > 0: x)}.
+   *
+   * @param function the function name
+   * @param binder the name bound to each element
+   * @param collection the array the binder ranges over
+   * @param filter the condition an element must satisfy, or null
+   * @param body the expression for each element
+   * @param region the whole call
+   */
+  public record Aggregate(
+      Name function,
+      Name binder,
+      Expression collection,
+      @Nullable Expression filter,
+      Expression body,
+      Region region)
       implements Expression {}
 
   /**
@@ -191,8 +606,8 @@ public final class Ast {
   public record Pending(String feature, Step step, Region region)
       implements Statement, Reader, Expression {
     /** {@return the exception that refuses the form} */
-    public UnsupportedOperationException refusal() {
-      return step.refuse(feature);
+    public Refusal refusal() {
+      return step.refuse(feature, region);
     }
   }
 }

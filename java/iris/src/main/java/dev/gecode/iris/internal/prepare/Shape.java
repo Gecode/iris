@@ -14,8 +14,11 @@ import org.jspecify.annotations.Nullable;
  * {@code r} up to entry {@code r + 1} of its offsets column, which starts with 0. Projecting a
  * field through an array keeps the array's offsets and replaces its element by the field's shape,
  * so a projection reads the same columns without copying.
+ *
+ * <p>The start columns, which exist only for a reader spec with checks, hold where each record or
+ * array starts in the input, for the witnesses of failed checks; -1 names no start column.
  */
-public sealed interface Shape {
+public sealed interface Shape extends Type {
   /** {@return the schema of the values} */
   Schema schema();
 
@@ -26,15 +29,32 @@ public sealed interface Shape {
    */
   @Nullable Shape select(String name);
 
+  /** {@return whether the values are records, or arrays of records at some level} */
+  default boolean hasFields() {
+    Shape at = this;
+    while (at instanceof ArrayShape array) {
+      at = array.element();
+    }
+    return at instanceof RecordShape;
+  }
+
   /**
-   * An int scalar.
+   * A scalar.
    *
    * @param column the column of its values
+   * @param type the type of its values
+   * @param starts for a computed field, the start column of the record that defines it, whose start
+   *     is the value's input location; otherwise -1
    */
-  record ScalarShape(int column) implements Shape {
+  record ScalarShape(int column, Type.Scalar type, int starts) implements Shape {
     @Override
     public Schema schema() {
-      return Schema.IntSchema.INSTANCE;
+      return type.schema();
+    }
+
+    @Override
+    public Type.Scalar scalar() {
+      return type;
     }
 
     @Override
@@ -48,17 +68,23 @@ public sealed interface Shape {
    *
    * @param offsets the column of its offsets
    * @param element the shape of its elements
+   * @param starts the start column of the array, or -1
    */
-  record ArrayShape(int offsets, Shape element) implements Shape {
+  record ArrayShape(int offsets, Shape element, int starts) implements Shape {
     @Override
     public Schema schema() {
       return new Schema.ArraySchema(element.schema());
     }
 
     @Override
+    public Type.@Nullable Scalar scalar() {
+      return null;
+    }
+
+    @Override
     public @Nullable Shape select(String name) {
       Shape selected = element.select(name);
-      return selected == null ? null : new ArrayShape(offsets, selected);
+      return selected == null ? null : new ArrayShape(offsets, selected, starts);
     }
   }
 
@@ -67,8 +93,9 @@ public sealed interface Shape {
    *
    * @param names the field names in order
    * @param fields the shape of each field
+   * @param starts the start column of the record, or -1
    */
-  record RecordShape(List<String> names, List<Shape> fields) implements Shape {
+  record RecordShape(List<String> names, List<Shape> fields, int starts) implements Shape {
     /** Copies the lists. */
     public RecordShape {
       names = List.copyOf(names);
@@ -82,6 +109,11 @@ public sealed interface Shape {
         schemas.add(new Schema.FieldSchema(names.get(k), fields.get(k).schema()));
       }
       return new Schema.RecordSchema(schemas);
+    }
+
+    @Override
+    public Type.@Nullable Scalar scalar() {
+      return null;
     }
 
     @Override

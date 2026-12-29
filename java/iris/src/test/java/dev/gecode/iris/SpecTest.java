@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Objects;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -79,7 +80,12 @@ class SpecTest {
     IrisError error = sourceError("x: 0..Gecode.max_int\n");
     assertEquals(ErrorCode.E_SOURCE_LIBRARY, error.code());
     assertEquals(new Span("spec", 6, 12, 1, 7), error.specSpan());
-    assertRefused("v1-043", () -> Spec.parse("x: 0..iris.max_int\n"));
+    assertEquals(
+        9223372036854775807L,
+        Spec.parse("x: iris.min_int..iris.max_int\n")
+            .read("9223372036854775807")
+            .root()
+            .getLong("x"));
   }
 
   @Test
@@ -91,8 +97,9 @@ class SpecTest {
 
   @Test
   void refusesALaterFormWithItsTask() {
-    assertRefused("v1-037", () -> Spec.parse("_: int\n"));
-    assertRefused("v1-037", () -> Spec.parse("n: int\ncheck 1 < 2 \"never\"\n"));
+    assertRefused("v1-038", () -> Spec.parse("m: matrix [2, 2] int\n"));
+    assertRefused("v1-038", () -> Spec.parse("n: int\ncheck n > 0 at n \"never\"\n"));
+    assertRefused("v1-040", () -> Spec.parse("x: float\n"));
     assertRefused("v1-039", () -> Spec.parse("xs: [2] int\ncheck present(xs) \"x\"\n"));
     Spec spec = Spec.parse("n: int\n");
     assertRefused("v1-043", () -> spec.read("1".getBytes(UTF_8), "in", Params.of("k", "1")));
@@ -193,6 +200,90 @@ class SpecTest {
       IrisError error = sourceError("n: int # a" + control + "b\n");
       assertEquals(ErrorCode.E_SOURCE_CHARACTER, error.code(), control);
       assertEquals(new Span("spec", 10, 11, 1, 11), error.specSpan(), control);
+    }
+  }
+
+  private static void assertSourceError(ErrorCode code, long start, long end, String spec) {
+    IrisError error = sourceError(spec);
+    assertEquals(code, error.code(), spec);
+    Span span = Objects.requireNonNull(error.specSpan());
+    assertEquals(List.of(start, end), List.of(span.start(), span.end()), spec);
+  }
+
+  @Test
+  void aStatementBreaksOnlyWhereItCannotBeComplete() {
+    Spec spec =
+        Spec.parse(
+            """
+            type Row =
+              [2] int
+            xs:
+
+              # a comment
+              Row
+            let total = xs[
+              0
+            ] +
+              xs[1]
+            sum =
+              (total
+                * 2)
+            check sum >
+              0
+              "positive"
+            """);
+    assertEquals(6, spec.read("1 2").root().getLong("sum"));
+
+    assertSourceError(ErrorCode.E_SOURCE_SYNTAX, 1, 1, "x\n: int\n");
+    assertSourceError(ErrorCode.E_SOURCE_SYNTAX, 6, 6, "x: [2]\nint\n");
+    assertSourceError(ErrorCode.E_SOURCE_SYNTAX, 12, 12, "x: int\ncheck\n x > 0 \"m\"\n");
+    assertSourceError(ErrorCode.E_SOURCE_SYNTAX, 6, 7, "x = 1\n+ 2\n");
+    assertSourceError(ErrorCode.E_SOURCE_SYNTAX, 16, 17, "x: int\nsubtract 1\n");
+  }
+
+  @Test
+  void anInvalidTokenAnywhereComesBeforeASyntaxError() {
+    assertSourceError(ErrorCode.E_SOURCE_CHARACTER, 13, 15, "format dimacsé\n");
+    assertSourceError(ErrorCode.E_SOURCE_STRING, 14, 19, "x: [2] { {} }\n\"open");
+    assertSourceError(ErrorCode.E_SOURCE_SYNTAX, 9, 10, "x: [2] { {int} }\n");
+  }
+
+  @Test
+  void theFirstOtherErrorInSourceOrderWins() {
+    String number = "99999999999999999999";
+    assertSourceError(ErrorCode.E_SOURCE_NUMBER, 4, 24, "x = " + number + "\ny: Missing\n");
+    assertSourceError(ErrorCode.E_SOURCE_NAME, 3, 10, "y: Missing\nx = " + number + "\n");
+    assertSourceError(ErrorCode.E_SOURCE_PATTERN, 5, 9, "line \"{a\"\ny: Missing\n");
+  }
+
+  @Test
+  void anUnclosedEscapeIncludesTheCharacterThatEndsIt() {
+    assertSourceError(ErrorCode.E_SOURCE_STRING, 7, 14, "expect \"\\u{41\"\n");
+    assertSourceError(ErrorCode.E_SOURCE_STRING, 7, 10, "expect \"\\u41\"\n");
+  }
+
+  @Test
+  void aSentinelOfAnotherTypeIsReportedAtTheElementReader() {
+    assertSourceError(ErrorCode.E_SOURCE_TYPE, 13, 17, "x: [until 0] word\n");
+    assertSourceError(ErrorCode.E_SOURCE_TYPE, 13, 17, "x: [until 0] line int\n");
+    assertSourceError(ErrorCode.E_SOURCE_TYPE, 13, 22, "x: [until 0] [until 0] int\n");
+    assertSourceError(ErrorCode.E_SOURCE_TYPE, 9, 13, "type T = word\nx: [until 0] T\n");
+  }
+
+  @Test
+  void namedReadersAndOperatorChainsNestAsTheirTreesDo() {
+    var chain = new StringBuilder("type T0 = int\n");
+    for (int k = 1; k <= 300; k++) {
+      chain.append("type T%d = {a: T%d}\n".formatted(k, k - 1));
+    }
+    var doubling = new StringBuilder("type T0 = int\n");
+    for (int k = 1; k <= 60; k++) {
+      doubling.append("type T%d = {a: T%d, b: T%d}\n".formatted(k, k - 1, k - 1));
+    }
+    for (String spec :
+        List.of(chain + "x: T300\n", doubling + "x: T60\n", "x = 1" + "+1".repeat(5000) + "\n")) {
+      var stop = assertThrows(IllegalStateException.class, () -> Spec.parse(spec));
+      assertTrue(String.valueOf(stop.getMessage()).startsWith("resource stop"), stop.getMessage());
     }
   }
 }

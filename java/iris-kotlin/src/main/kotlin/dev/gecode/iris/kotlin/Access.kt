@@ -53,14 +53,16 @@ public fun Value.asArray(): Value.ArrayValue = this as? Value.ArrayValue ?: mism
  * "duration")` gives the durations of each job's steps, empty jobs included. The result shares this
  * value's columns.
  *
- * @throws IllegalStateException if this is an int
+ * @throws IllegalStateException if this is neither a record nor an array
  * @throws IllegalArgumentException if a name selects no field
  */
 public fun Value.project(vararg names: String): Value =
     when (this) {
         is Value.RecordValue -> project(*names)
         is Value.ArrayValue -> project(*names)
-        is Value.IntValue -> mismatch("a record or an array")
+        is Value.IntValue,
+        is Value.BoolValue,
+        is Value.StringValue -> mismatch("a record or an array")
     }
 
 private fun Value.mismatch(kind: String): Nothing = error("${schema().toJson()} is not $kind")

@@ -12,7 +12,12 @@ import java.util.Optional;
  * schemas. A later step adds scalar types, so a {@code switch} over the forms needs a default
  * branch until the language is complete.
  */
-public sealed interface Schema permits Schema.IntSchema, Schema.ArraySchema, Schema.RecordSchema {
+public sealed interface Schema
+    permits Schema.IntSchema,
+        Schema.BoolSchema,
+        Schema.StringSchema,
+        Schema.ArraySchema,
+        Schema.RecordSchema {
   /** {@return the schema in canonical JSON, such as {@code {"array":"int"}}} */
   default String toJson() {
     StringBuilder out = new StringBuilder();
@@ -24,6 +29,18 @@ public sealed interface Schema permits Schema.IntSchema, Schema.ArraySchema, Sch
   record IntSchema() implements Schema {
     /** The one schema of this form. */
     public static final IntSchema INSTANCE = new IntSchema();
+  }
+
+  /** The schema of a boolean. */
+  record BoolSchema() implements Schema {
+    /** The one schema of this form. */
+    public static final BoolSchema INSTANCE = new BoolSchema();
+  }
+
+  /** The schema of a string of Unicode scalar values. */
+  record StringSchema() implements Schema {
+    /** The one schema of this form. */
+    public static final StringSchema INSTANCE = new StringSchema();
   }
 
   /**

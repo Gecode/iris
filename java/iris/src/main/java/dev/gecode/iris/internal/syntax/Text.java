@@ -26,6 +26,11 @@ public final class Text {
     this.origin = origin;
   }
 
+  /** {@return the name of the text in errors, or null} */
+  public @Nullable String origin() {
+    return origin;
+  }
+
   /** {@return the original bytes, which callers do not change} */
   public byte[] bytes() {
     return bytes;

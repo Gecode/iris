@@ -596,17 +596,7 @@ printed a capture's reader into its pattern string without escaping it
 again, so `rules/reading/capture-vocabulary` printed unescaped quotes; all
 three now escape the reader's text inside the string.
 
-The Java reader still lacks most of the 1.0 language. It declines most
-carried and `rules/` cases and names the owning task, and
-`conformance/gaps/java.json` lists those cases. It gives a different answer
-on eleven:
-
-- `E-SOURCE-SYNTAX` for a setting inside a block (`settings-1` to `-6` and
-  `rules/reading/format-in-block`): v1-037.
-- The same for `instances` and `param` inside a block (`instances-13` and
-  `rules/reading/param-in-block`): v1-042 and v1-043.
-- `E-SOURCE-NAME` for a field of a scalar (`spec-record-lists-20`): v1-037.
-- An unterminated string span that runs to the end of the source
-  (`strings-3`): v1-037.
-
-These are language gaps with the same owners.
+The Java reader still lacks the forms of the later reader-case steps. It
+declines a case that needs one and names the owning task, and
+`conformance/gaps/java.json` lists those cases. It gives no case a different
+answer.

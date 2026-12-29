@@ -32,9 +32,10 @@ import org.jspecify.annotations.Nullable;
  * accounts for each case that does not pass yet.
  *
  * <p>This is development accounting, not a conformance pass: {@code conformance/gaps/java.json}
- * names every unfinished case with the task that owns it. The cases of the opening job shop must
- * pass. Any other failure needs an entry, a listed case must fail, and a refusal of the driver must
- * name its entry's task. Crashes, timeouts, host failures and malformed output always fail.
+ * names every unfinished case with the task that owns it. The cases of the opening job shop and of
+ * DIMACS CNF and PSPLIB must pass. Any other failure needs an entry, a listed case must fail, and a
+ * refusal of the driver must name its entry's task. Crashes, timeouts, host failures and malformed
+ * output always fail.
  */
 final class ConformanceSuite {
   /** The 1.0 suite and the format library, which runs with it. */
@@ -43,11 +44,14 @@ final class ConformanceSuite {
   static final String GAPS = "conformance/gaps/java.json";
   static final String READER_CASES = "docs/1.0-reader-cases.md";
 
-  /** The cases of the opening job shop: those of the reader-case table and two in {@code read/}. */
-  static final int REQUIRED_CASES = 30;
+  /**
+   * The cases of the opening job shop and of DIMACS CNF and PSPLIB: those of the reader-case table
+   * and two in {@code read/}.
+   */
+  static final int REQUIRED_CASES = 101;
 
   static final Set<String> TASKS =
-      Set.of("v1-037", "v1-038", "v1-039", "v1-040", "v1-041", "v1-042", "v1-043");
+      Set.of("v1-038", "v1-039", "v1-040", "v1-041", "v1-042", "v1-043");
 
   private static final int BATCH_SIZE = 25;
   private static final int MAX_PARALLEL_BATCHES = 8;
@@ -185,7 +189,7 @@ final class ConformanceSuite {
    * @param outcomes the outcome of each case, by repository path
    * @param transport whether each case asks for a request form that the driver refuses
    * @param gaps the entries of the manifest
-   * @param required the example IDs of the table's opening step
+   * @param required the example IDs of the table's finished steps
    * @param requiredCount the number of cases that must pass
    */
   static List<String> account(
@@ -278,19 +282,23 @@ final class ConformanceSuite {
   }
 
   /**
-   * Returns the example IDs of the opening job shop in the reader-case table: those in backquotes
-   * between its heading and the next.
+   * Returns the example IDs of the finished steps of the reader-case table, the opening job shop
+   * and DIMACS CNF and PSPLIB: those in backquotes in the table rows from the opening heading to
+   * the heading of step 2.
    */
   static Set<String> required(String table) {
     int from = table.indexOf("## 0. Opening job shop");
-    int to = table.indexOf("\n## 1.", from);
+    int to = table.indexOf("\n## 2.", from);
     if (from < 0 || to < 0) {
-      throw new IllegalArgumentException("the reader-case table has no opening step");
+      throw new IllegalArgumentException("the reader-case table has no opening steps");
     }
     Set<String> ids = new TreeSet<>();
-    Matcher id = EXAMPLE_ID.matcher(table.substring(from, to));
-    while (id.find()) {
-      ids.add(id.group(1));
+    for (String row :
+        table.substring(from, to).lines().filter(line -> line.startsWith("|")).toList()) {
+      Matcher id = EXAMPLE_ID.matcher(row);
+      while (id.find()) {
+        ids.add(id.group(1));
+      }
     }
     return ids;
   }

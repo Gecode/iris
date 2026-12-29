@@ -6,12 +6,24 @@ consumer of its public API. `PLAN.md` §8.3
 describes them; milestone M4d builds them.
 
 The library reads Iris 1.0 only. `Spec.languageVersion()` returns `"1.0"`.
-It prepares the opening subset of the language: int scalars and ranges,
-records, counted arrays, `line` readers, checks with comparisons and
-`distinct`, and projections through arrays. It reads input into owned values
-and reports each failure with its spans in the reader spec and the input.
-A later form is refused with `UnsupportedOperationException`, whose message
-names the task that implements it. For example, parameters name task v1-043.
+It reads what the opening job shop, DIMACS CNF and PSPLIB need:
+
+- int scalars, ranges and adjusted ranges, `word`, `rest` and `raw` strings,
+  records, named readers and discarded reads;
+- arrays with a count, with an index name, open to the end of a line or the
+  input, up to a blank line, and up to a sentinel;
+- `line`, `line of`, `expect` and line patterns with captures;
+- the settings `format`, `comment`, `stop`, `separators` and
+  `ignore blank lines`, and `skip blank lines`;
+- `let` and computed values with checked int arithmetic, comparisons and
+  boolean operators, `size`, `distinct`, `sum`, `min`, `max`, `all` and
+  `any`, checks, and projections through arrays.
+
+It reads input into owned values and reports each failure with its spans in
+the reader spec and the input, and a failed check also with the witness and
+context that the Specification selects. A later form is refused with
+`UnsupportedOperationException`, whose message names the task that implements
+it. For example, a matrix names task v1-038 and parameters name task v1-043.
 
 ```java
 import dev.gecode.iris.Data;
@@ -46,9 +58,11 @@ try {
 ```
 
 `Spec.schema()` and `Data.schema()` describe the result: `IntSchema`,
-`ArraySchema` and `RecordSchema` are the permitted kinds of the sealed
-`Schema`, and `IntValue`, `ArrayValue` and `RecordValue` those of the sealed
-`Value`. `read` also takes bytes and a `Path`, whose text is the origin.
+`BoolSchema`, `StringSchema`, `ArraySchema` and `RecordSchema` are the
+permitted kinds of the sealed `Schema`, and `IntValue`, `BoolValue`,
+`StringValue`, `ArrayValue` and `RecordValue` those of the sealed `Value`.
+`getLong`, `getBoolean` and `getString` read a scalar by name or index.
+`read` also takes bytes and a `Path`, whose text is the origin.
 Data owns its values, so a later read of the same spec leaves it unchanged.
 Asking a value for something it is not throws `IllegalStateException`,
 `IllegalArgumentException` or `IndexOutOfBoundsException`, never
@@ -119,16 +133,29 @@ a project does.
 | `iris/` | The library. `dev.gecode.iris` and the spec builder `dev.gecode.iris.build` are exported. `dev.gecode.iris.internal.syntax` holds the lexer and parser, `dev.gecode.iris.internal.prepare` turns a parsed spec into a read plan, and `dev.gecode.iris.internal.read` executes it into columns. |
 | `iris-driver/` | The conformance driver, which is not published. It reads 1.0 `parse` and `read` requests and answers `E-CALL-VERSION` for any other language version. A later form, a whole-file read, a selector, parameters, `catalog` and `dzn` exit with status 2 and name their task on standard error; `catalog --format dzn` exits with status 2 for good, since catalog data has no dzn form. The JVM decodes arguments in the locale's encoding before `main` runs. Outside a UTF-8 locale on Linux, the driver reads the `--params` bytes from `/proc/self/cmdline`, and the POSIX start script `bin/iris-driver` runs the JVM with `LC_CTYPE` as `C.UTF-8` when the locale's character map is ASCII (`src/launcher/locale.sh`), so paths spelled in UTF-8 open as the Rust driver opens them. |
 | `iris-kotlin/` | The Kotlin extensions, which read Iris 1.0 through `dev.gecode:iris`: paths, projections and bulk conversions of `Value`. Its `JobShopTest` reads the opening job shop of `iris-consumer` from Kotlin. Its spec builder still prints Iris 0.1 and refuses to build until task v1-046. See [iris-kotlin/README.md](iris-kotlin/README.md). |
-| `iris-consumer/` | A consumer of the public API, which is not published. `JobShop` reads the opening job shop reader into its own records, and its tests cover both routes through the data, empty rows, failures with their spans and a later read. Its tests run with a 64 MiB heap. |
+| `iris-consumer/` | A consumer of the public API, which is not published. `JobShop` reads the opening job shop reader into its own records, and its tests cover both routes through the data, empty rows, failures with their spans and a later read. `Cnf` and `Psplib` copy DIMACS CNF clauses and PSPLIB projects into records; their tests read the examples of the Specification from `conformance/cases/1.0/spec-examples` and check the schema, a short successor row and a huge discarded count. Its tests run with a 64 MiB heap. |
 | `build-logic/` | The convention plugins `iris.java-conventions`, shared by the modules, `iris.kotlin-conventions`, `iris.kotlin-docs` for Dokka, and `iris.published` for the published modules: their POM metadata, sources and javadoc jars, signing and the Central Portal through the vanniktech Maven publish plugin. |
 | `gradle/libs.versions.toml` | The pinned versions. |
 | `CHANGELOG.md` | The changes of each release of the published modules. |
 | `detekt.yml` | The detekt configuration of the Kotlin modules. |
 
-Iris 1.0 sets no nesting limit, so `Spec.parse` and `Spec.read` run on a shared
-pool of threads with 4 MiB stacks (`LargeStack`). Nesting deeper than that
-stack holds is a resource stop: it throws `IllegalStateException`, caused by
-the `StackOverflowError`, and never an `IrisException`. The pool has one thread
+Preparation turns the tree of a reader spec into the actions, readers and
+expressions of `Plan`, which name columns and slots by number, and the shape
+of the result in `Shape`. `Executor` runs the actions over the lines of the
+input, and `Evaluator` the expressions. A form that a later task reads is a
+`Pending` node of the tree with its `Step`, so the parser accepts the whole
+grammar, and preparation refuses the first pending form in source order. To
+add a form, parse it into a node of `Ast`, prepare that node, and execute the
+plan node it yields. A value is found again through a `Place`, its shape and
+row, from which `Paths` derives the result path only when a check fails.
+
+A reader spec may nest readers, blocks and expressions 256 deep, with the
+definitions of its named readers in place of their names, and a chain of
+operators nests one level for each. Uses of named readers may expand to
+262144 readers. More of either is a resource stop, an `IllegalStateException`
+and never an `IrisException`. `Spec.parse` and `Spec.read` run on a shared
+pool of threads with 4 MiB stacks (`LargeStack`), which hold that nesting. The
+pool has one thread
 per available processor, as the work never blocks; further calls wait for a
 thread. A caller interrupted before or while it waits stops and throws
 `CancellationException` with its interrupt status set. The abandoned work stops
@@ -146,7 +173,7 @@ fails rather than skips without `cargo`.
 ./gradlew spotlessApply  # rewrite the Java sources
 ./gradlew conformance    # every draft case, through the installed driver
 ./gradlew :iris:javadoc  # the API reference, in iris/build/docs/javadoc
-./gradlew :iris-consumer:test  # the opening job shop through the public API
+./gradlew :iris-consumer:test  # job shop, CNF and PSPLIB through the public API
 ./gradlew :iris-kotlin:check   # the Kotlin extensions, with detekt, Dokka and their dependencies
 ./gradlew :iris:test --tests dev.gecode.iris.OpeningJobShopTest
 ./gradlew :iris:test --tests 'dev.gecode.iris.build.*'  # the spec builder's checks and text
@@ -167,7 +194,10 @@ kinds of `Schema` and `Value`, and the error fields. `ErrorCodeTest` compares
 `./gradlew conformance` runs every case in `conformance/cases/1.0` with the
 installed driver's classes through the Rust runner and checks the development
 accounting of [`conformance/gaps/java.json`](../conformance/gaps/README.md).
-The opening cases must pass, and each other case must fail as its entry says.
+The 101 cases of the opening job shop and of DIMACS CNF and PSPLIB in
+[`docs/1.0-reader-cases.md`](../docs/1.0-reader-cases.md), with the two in
+`read/`, must pass, and so must every other case without an entry. A case with
+an entry must fail as the entry says.
 It prints the counts in the form `Development accounting N executed, P
 passed, U unfinished. This is not a conformance pass.` `./gradlew test`
 leaves it out and `./gradlew build` runs it once. Add `--rerun` to repeat it

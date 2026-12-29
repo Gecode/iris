@@ -54,6 +54,8 @@ public final class Data {
   static void writeJson(StringBuilder out, Value value) {
     switch (value) {
       case Value.IntValue(long ints) -> out.append(ints);
+      case Value.BoolValue(boolean bool) -> out.append(bool);
+      case Value.StringValue(String text) -> Json.string(out, text);
       case Value.RecordValue record -> {
         out.append('{');
         boolean first = true;

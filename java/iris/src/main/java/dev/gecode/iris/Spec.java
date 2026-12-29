@@ -5,6 +5,7 @@ import dev.gecode.iris.internal.prepare.Preparer;
 import dev.gecode.iris.internal.read.Executor;
 import dev.gecode.iris.internal.syntax.LargeStack;
 import dev.gecode.iris.internal.syntax.Parser;
+import dev.gecode.iris.internal.syntax.Region;
 import dev.gecode.iris.internal.syntax.Step;
 import dev.gecode.iris.internal.syntax.Text;
 import dev.gecode.iris.internal.syntax.Utf8;
@@ -24,10 +25,11 @@ import org.jspecify.annotations.Nullable;
  * source error comes from {@link #parse}. A spec is immutable and keeps no state between reads, so
  * threads can share it and each read starts afresh.
  *
- * <p>This package reads the opening job shop subset of the language: int scalars and ranges,
- * blocks, bounded lines, counted arrays, and checks that compare ints or require distinct ints.
- * Parsing refuses any other form, which a later task implements, with an {@link
- * UnsupportedOperationException} naming that task.
+ * <p>This package reads the subset of the language that the opening job shop, DIMACS CNF and PSPLIB
+ * need: int, adjusted int and string scalars, blocks, bounded lines and line patterns, counted,
+ * open and terminated arrays, the input settings, named readers, discarded reads, local and
+ * computed values, checked integer arithmetic and the aggregates. Parsing refuses any other form,
+ * which a later task implements, with an {@link UnsupportedOperationException} naming that task.
  *
  * <p>Parsing and reading run on a shared pool of threads with large stacks, at most one per
  * available processor; further calls wait for a thread. A caller that is interrupted before or
@@ -227,7 +229,7 @@ public final class Spec {
 
   private static void requireNoParams(Params params) {
     if (!params.values().isEmpty()) {
-      throw Step.SEVEN.refuse("reading with parameters");
+      throw Step.SEVEN.refuse("reading with parameters", new Region(0, 0));
     }
   }
 

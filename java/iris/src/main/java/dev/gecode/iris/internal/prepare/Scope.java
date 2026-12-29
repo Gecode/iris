@@ -1,0 +1,150 @@
+package dev.gecode.iris.internal.prepare;
+
+import dev.gecode.iris.internal.syntax.Ast;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * The names visible at a point of a reader spec: those of one scope, which extend those of the
+ * enclosing scopes.
+ *
+ * <p>A block's scope owns its record, whose fields it declares. A bare line block's scope, an
+ * iteration index's scope and an expression binder's scope keep the depth of the scope around them
+ * and declare fields, if any, in that scope's record. A named reader's body sees the names of its
+ * definition's scope that were bound before the definition, through a view with a limit.
+ */
+final class Scope {
+  /** What a name is bound to. */
+  sealed interface Binding permits Field, Slot, TypeName {}
+
+  /**
+   * A field of the record at a depth.
+   *
+   * @param depth the depth of the record
+   * @param shape the field's shape
+   */
+  record Field(int depth, Shape shape) implements Binding {}
+
+  /**
+   * A local value, iteration index or expression binder.
+   *
+   * @param slot its slot
+   * @param type its type
+   */
+  record Slot(int slot, Type type) implements Binding {}
+
+  /**
+   * A named reader.
+   *
+   * @param reader its definition
+   * @param view the names its definition sees
+   */
+  record TypeName(Ast.Reader reader, Scope view) implements Binding {}
+
+  /** A binding with the order in which its scope bound it. */
+  private record Entry(Binding binding, int order) {}
+
+  /** The fields of a record, in order. */
+  static final class Fields {
+    final List<String> names = new ArrayList<>();
+    final List<Shape> shapes = new ArrayList<>();
+    final int starts;
+
+    Fields(int starts) {
+      this.starts = starts;
+    }
+
+    Shape.RecordShape shape() {
+      return new Shape.RecordShape(names, shapes, starts);
+    }
+  }
+
+  private final @Nullable Scope parent;
+  private final int depth;
+  private final Fields record;
+
+  /** The scope whose names hold the fields of {@link #record}: this scope, or an enclosing one. */
+  private final Scope owner;
+
+  private final Map<String, Entry> names;
+
+  /** The number of this scope's bindings that a view sees, or -1 for all of them. */
+  private final int limit;
+
+  private Scope(
+      @Nullable Scope parent,
+      int depth,
+      Fields record,
+      @Nullable Scope owner,
+      Map<String, Entry> names,
+      int limit) {
+    this.parent = parent;
+    this.depth = depth;
+    this.record = record;
+    this.owner = owner == null ? this : owner;
+    this.names = names;
+    this.limit = limit;
+  }
+
+  /** Returns the scope of a block at {@code depth} inside {@code parent}, owning {@code record}. */
+  static Scope block(@Nullable Scope parent, int depth, Fields record) {
+    return new Scope(parent, depth, record, null, new HashMap<>(), -1);
+  }
+
+  /**
+   * Returns a scope inside this one with the same depth, which declares fields in this scope's
+   * record: for a bare line block, an iteration index or an expression binder.
+   */
+  Scope inner() {
+    return new Scope(this, depth, record, owner, new HashMap<>(), -1);
+  }
+
+  /** Returns a view of the names bound in this scope so far: a named reader's definition's. */
+  Scope view() {
+    return new Scope(parent, depth, record, owner, names, names.size());
+  }
+
+  /** Returns this view with its blocks nested in {@code use}'s depth and record. */
+  Scope at(Scope use) {
+    return new Scope(parent, use.depth, use.record, use.owner, names, limit);
+  }
+
+  int depth() {
+    return depth;
+  }
+
+  Fields record() {
+    return record;
+  }
+
+  /** Returns the binding of {@code name}, or null. */
+  @Nullable Binding lookup(String name) {
+    for (Scope scope = this; scope != null; scope = scope.parent) {
+      Entry entry = scope.names.get(name);
+      if (entry != null && (scope.limit < 0 || entry.order() < scope.limit)) {
+        return entry.binding();
+      }
+    }
+    return null;
+  }
+
+  /** Returns whether {@code name} is bound in this scope or in the scope of its record. */
+  boolean declares(String name) {
+    return names.containsKey(name) || owner.names.containsKey(name);
+  }
+
+  /** Binds field {@code name} in the record's scope and adds it to the record. */
+  void addField(String name, Shape shape) {
+    owner.names.put(name, new Entry(new Field(depth, shape), owner.names.size()));
+    record.names.add(name);
+    record.shapes.add(shape);
+  }
+
+  /** Binds {@code name} in this scope only. */
+  void bind(String name, Binding binding) {
+    names.put(name, new Entry(binding, names.size()));
+  }
+}

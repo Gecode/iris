@@ -5,8 +5,7 @@ Kotlin extensions for `dev.gecode:iris`, published as `dev.gecode:iris-kotlin`
 milestone M4d builds it.
 
 The module reads Iris 1.0 through `dev.gecode:iris`, so it supports what the
-Java library reads: the opening subset of int fields, records, counted arrays,
-`line` readers, checks and projections.
+Java library reads, which [its README](../README.md) lists.
 
 ```kotlin
 import dev.gecode.iris.IrisException

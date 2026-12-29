@@ -11,9 +11,10 @@ import org.jspecify.annotations.Nullable;
  * Splits a reader spec into tokens by the terminals of {@code spec/1.0/grammar.lark}.
  *
  * <p>Spaces, tabs and comments separate tokens. A run of line breaks, with the padding and comments
- * between them, is one line break token; one that reaches the end of the reader spec is dropped, so
- * that a construct left open there is reported at the end. The first lexical error ends the tokens
- * with a {@link Kind#FAILURE} token, which the parser reports only if no syntax error comes first.
+ * between them, is one line break token, whose region is empty at the end of the first line. A run
+ * inside parentheses or brackets is a blank, and one that reaches the end of the reader spec is
+ * dropped, so that a construct left open there is reported at the end. An invalid character or
+ * string anywhere comes before every syntax error, since the parser needs all the tokens.
  */
 final class Lexer {
   private final Text spec;
@@ -21,60 +22,34 @@ final class Lexer {
   private final List<Token> tokens = new ArrayList<>();
   private int offset;
 
+  /** The number of parentheses and brackets open at {@link #offset}. */
+  private int open;
+
   private Lexer(Text spec) {
     this.spec = spec;
     this.bytes = spec.bytes();
   }
 
   /**
-   * The tokens of a reader spec and the lexical error that ends them, if any.
+   * Returns the tokens of {@code spec}, whose bytes are valid UTF-8, ending with an {@link
+   * Kind#END} token.
    *
-   * @param tokens the tokens, ending with an {@link Kind#END} or a {@link Kind#FAILURE} token
-   * @param failure the lexical error at the failure token, or null
+   * @throws IrisException for the first invalid character or string
    */
-  record Lexed(List<Token> tokens, @Nullable IrisException failure) {}
-
-  /** Returns the tokens of {@code spec}, whose bytes are valid UTF-8. */
-  static Lexed lex(Text spec) {
+  static List<Token> lex(Text spec) {
     return new Lexer(spec).run();
   }
 
-  private Lexed run() {
-    try {
-      while (offset < bytes.length) {
-        LargeStack.stopIfInterrupted();
-        next();
-      }
-    } catch (LexFailure failure) {
-      tokens.add(new Token(Kind.FAILURE, failure.region.start(), failure.region.end(), null));
-      return new Lexed(
-          List.copyOf(tokens), spec.sourceError(failure.code, failure.reason, failure.region));
+  private List<Token> run() {
+    while (offset < bytes.length) {
+      LargeStack.stopIfInterrupted();
+      next();
     }
     if (!tokens.isEmpty() && tokens.getLast().kind() == Kind.NEWLINE) {
       tokens.removeLast();
     }
     tokens.add(new Token(Kind.END, bytes.length, bytes.length, null));
-    return new Lexed(List.copyOf(tokens), null);
-  }
-
-  /** A lexical error, which ends the tokens. */
-  private static final class LexFailure extends RuntimeException {
-    private static final long serialVersionUID = 1L;
-
-    @SuppressWarnings("serial")
-    private final ErrorCode code;
-
-    private final String reason;
-
-    @SuppressWarnings("serial")
-    private final Region region;
-
-    LexFailure(ErrorCode code, String reason, Region region) {
-      super(reason, null, false, false);
-      this.code = code;
-      this.reason = reason;
-      this.region = region;
-    }
+    return List.copyOf(tokens);
   }
 
   private void next() {
@@ -136,7 +111,6 @@ final class Lexer {
   /** Scans a run of line breaks with the padding and comments between them. */
   private void lineBreaks() {
     int start = offset;
-    int firstEnd = bytes[offset] == '\r' ? offset + 2 : offset + 1;
     while (true) {
       if (at(offset) == '\n') {
         offset++;
@@ -152,7 +126,9 @@ final class Lexer {
         skipComment();
       }
     }
-    add(Kind.NEWLINE, start, firstEnd, null);
+    if (open == 0) {
+      add(Kind.NEWLINE, start, start, null);
+    }
   }
 
   private void number() {
@@ -233,6 +209,11 @@ final class Lexer {
     if (kind == null) {
       throw character(start, start + Utf8.sequenceLength(bytes, start, bytes.length));
     }
+    if (kind == Kind.OPEN_PAREN || kind == Kind.OPEN_BRACKET) {
+      open++;
+    } else if ((kind == Kind.CLOSE_PAREN || kind == Kind.CLOSE_BRACKET) && open > 0) {
+      open--;
+    }
     offset++;
     add(kind, start, offset, null);
   }
@@ -278,14 +259,14 @@ final class Lexer {
         return;
       }
       if (c == -1 || c == '\n' || (c == '\r' && at(offset + 1) == '\n')) {
-        throw new LexFailure(
+        throw spec.sourceError(
             ErrorCode.E_SOURCE_STRING, "unterminated string", new Region(start, bytes.length));
       }
       if (c == 0) {
         throw character(offset, offset + 1);
       }
       if (c < 0x20) {
-        throw new LexFailure(
+        throw spec.sourceError(
             ErrorCode.E_SOURCE_STRING,
             "control character in a string; use \\n, \\r, \\t or \\u{...}",
             new Region(start, offset + 1));
@@ -314,11 +295,7 @@ final class Lexer {
         return;
       }
       default -> {
-        if (c == -1 || c == '\n' || c == '\r') {
-          throw new LexFailure(
-              ErrorCode.E_SOURCE_STRING, "unterminated string", new Region(start, bytes.length));
-        }
-        throw badEscape(start, offset + 1 + Utf8.sequenceLength(bytes, offset + 1, bytes.length));
+        throw badEscape(start, offset + 1);
       }
     }
     offset += 2;
@@ -328,39 +305,47 @@ final class Lexer {
   private void unicodeEscape(int start, StringBuilder value) {
     int brace = offset + 2;
     if (at(brace) != '{') {
-      throw badEscape(start, brace);
+      throw badEscape(start, offset + 1);
     }
     int end = brace + 1;
     while (isHexDigit(at(end))) {
       end++;
     }
     if (at(end) != '}') {
-      int c = at(end);
-      throw badEscape(start, c == -1 || c == '"' || c == '\n' || c == '\r' ? end : end + 1);
+      throw badEscape(start, end);
     }
     int digits = end - brace - 1;
     int scalar = digits >= 1 && digits <= 6 ? Integer.parseInt(text(brace + 1, end), 16) : -1;
     if (scalar < 0 || scalar > 0x10ffff || (scalar >= 0xd800 && scalar <= 0xdfff)) {
-      throw badEscape(start, end + 1);
+      throw badEscape(start, end);
     }
     value.appendCodePoint(scalar);
     offset = end + 1;
   }
 
-  private LexFailure badEscape(int start, int end) {
-    return new LexFailure(
+  /**
+   * Returns the error of the string from {@code start} whose escape the character at {@code last}
+   * ends, or the end of the reader spec. The region includes that character, also a line break or
+   * the closing quote.
+   */
+  private IrisException badEscape(int start, int last) {
+    int end = last;
+    if (last < bytes.length) {
+      end += Utf8.sequenceLength(bytes, last, bytes.length);
+    }
+    return spec.sourceError(
         ErrorCode.E_SOURCE_STRING,
         "invalid escape in a string; use \\n, \\r, \\t, \\\\, \\\" or \\u{...} for one Unicode"
             + " scalar value",
         new Region(start, end));
   }
 
-  private LexFailure character(int start, int end) {
+  private IrisException character(int start, int end) {
     String shown =
         bytes[start] == 0
             ? "NUL"
             : bytes[start] == '\r' ? "a lone carriage return" : "'" + text(start, end) + "'";
-    return new LexFailure(
+    return spec.sourceError(
         ErrorCode.E_SOURCE_CHARACTER, "unexpected character " + shown, new Region(start, end));
   }
 

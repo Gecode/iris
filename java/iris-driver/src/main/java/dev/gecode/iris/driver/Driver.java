@@ -258,7 +258,7 @@ public final class Driver {
 
     private static UnsupportedOperationException later(String feature, String task) {
       return new UnsupportedOperationException(
-          feature + " is not implemented in the Java reader yet (task " + task + ")");
+          "the Java reader does not implement " + feature + " yet (task " + task + ")");
     }
   }
 }

@@ -3,6 +3,7 @@ package dev.gecode.iris.internal.syntax;
 import dev.gecode.iris.ErrorCode;
 import dev.gecode.iris.IrisException;
 import dev.gecode.iris.internal.syntax.Ast.Expression;
+import dev.gecode.iris.internal.syntax.Ast.Literal;
 import dev.gecode.iris.internal.syntax.Ast.Name;
 import dev.gecode.iris.internal.syntax.Ast.Pending;
 import dev.gecode.iris.internal.syntax.Ast.Reader;
@@ -11,6 +12,7 @@ import dev.gecode.iris.internal.syntax.Token.Kind;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -19,59 +21,97 @@ import org.jspecify.annotations.Nullable;
  * <p>Words are keywords only where a production expects them: at the start of a statement, a
  * reader, a scalar, a section arm, and after the keyword that introduces an option. Elsewhere a
  * word is a name, which resolution later rejects if it is reserved. The first token that no
- * production accepts is a syntax error, or the lexical error that ended the tokens there. Numeric
- * literals are checked for representability as they are parsed, with a minus sign directly before
- * one folded into it, and the first that is not representable is reported once the whole reader
- * spec has parsed, since a syntax error anywhere comes first.
+ * production accepts is a syntax error. A minus sign directly before a numeric literal is folded
+ * into it.
  *
- * <p>Readers, blocks, expressions and the operands of prefix operators nest at most {@code
- * MAX_NESTING} deep. Deeper nesting is a resource stop, reported as an {@link
- * IllegalStateException}, so that preparation and reading never recurse deeper than the parser.
+ * <p>A numeric literal that is not representable and a malformed pattern are no syntax errors, and
+ * a syntax error anywhere comes before them. The parser goes on after one and keeps the first in
+ * the tree, for preparation to report in source order among the errors that it finds.
+ *
+ * <p>Line breaks inside parentheses and brackets are no tokens. Elsewhere one separates statements,
+ * and {@link #skipNewline} accepts one where a statement cannot be complete.
+ *
+ * <p>Readers, blocks and expressions nest at most {@code MAX_NESTING} deep, where a chain of
+ * operators nests one level for each, as its tree does. Deeper nesting is a resource stop, reported
+ * as an {@link IllegalStateException}, so that no work on the tree recurses deeper.
  */
 public final class Parser {
   /** The option words that end an open range, as {@code 0..} before {@code subtract}. */
   private static final Set<String> OPTIONS =
       Set.of("subtract", "layout", "strict", "wrapped", "default");
 
-  /** The deepest nesting of readers, blocks, expressions and prefix operators. */
-  static final int MAX_NESTING = 256;
+  /** The deepest nesting of readers, blocks and expressions. */
+  public static final int MAX_NESTING = 256;
+
+  /** The words that start a setting. */
+  private static final Set<String> SETTINGS =
+      Set.of("format", "comment", "stop", "ignore", "separators");
 
   private final Text spec;
   private final List<Token> tokens;
-  private final @Nullable IrisException lexFailure;
   private int position;
   private int previousEnd;
   private int depth;
 
-  /** The first number error, which a syntax error anywhere in the reader spec comes before. */
-  private @Nullable IrisException numberFailure;
+  /** The height of the tree of the last expression parsed, with 0 for a literal. */
+  private int height;
 
-  private Parser(Text spec, Lexer.Lexed lexed) {
+  /** The first number or pattern error, which a syntax error anywhere comes before. */
+  private Ast.@Nullable Deferred deferred;
+
+  private Parser(Text spec, List<Token> tokens, int depth) {
     this.spec = spec;
-    this.tokens = lexed.tokens();
-    this.lexFailure = lexed.failure();
+    this.depth = depth;
+    this.tokens = tokens;
+  }
+
+  /**
+   * Parses one scalar reader from {@code tokens}, which must end after it: the reader of a pattern
+   * capture, whose tokens carry offsets into {@code spec}, nested {@code depth} deep.
+   *
+   * @param failures receives the first number error
+   * @throws IrisException for the first syntax error
+   */
+  static Reader captureReader(
+      Text spec, List<Token> tokens, int depth, Consumer<Ast.Deferred> failures) {
+    Parser parser = new Parser(spec, tokens, depth);
+    Reader reader = parser.scalar();
+    if (!parser.at(Kind.END)) {
+      throw parser.unexpected();
+    }
+    if (parser.deferred != null) {
+      failures.accept(parser.deferred);
+    }
+    return reader;
   }
 
   /**
    * Parses {@code spec}, whose bytes are valid UTF-8.
    *
-   * @throws IrisException for the first lexical or syntax error, or else the first number error, in
-   *     source order
+   * @return the tree, with the first number or pattern error
+   * @throws IrisException for the first lexical or syntax error
    * @throws IllegalStateException for a resource stop, when the reader spec nests more than {@code
    *     MAX_NESTING} deep
    */
   public static Ast.Program parse(Text spec) {
-    var parser = new Parser(spec, Lexer.lex(spec));
-    Ast.Program program = parser.program();
-    if (parser.numberFailure != null) {
-      throw parser.numberFailure;
-    }
-    return program;
+    return new Parser(spec, Lexer.lex(spec), 0).program();
   }
 
   /** Enters a nesting level, or stops if the reader spec nests too deeply. */
   private void enter() {
-    if (++depth > MAX_NESTING) {
+    depth++;
+    checkNesting(depth);
+  }
+
+  /** Records an expression with operands of at most {@code below}, or stops if it is too deep. */
+  private void nest(int below) {
+    height = below + 1;
+    checkNesting(depth + height);
+  }
+
+  /** Stops if a reader spec nests {@code depth} deep and that is too deep. */
+  public static void checkNesting(int depth) {
+    if (depth > MAX_NESTING) {
       throw new IllegalStateException(
           "resource stop: the reader spec nests more than " + MAX_NESTING + " deep");
     }
@@ -102,7 +142,7 @@ public final class Parser {
   private Token advance() {
     LargeStack.stopIfInterrupted();
     Token token = peek();
-    if (token.kind() == Kind.END || token.kind() == Kind.FAILURE) {
+    if (token.kind() == Kind.END) {
       throw unexpected();
     }
     position++;
@@ -129,6 +169,12 @@ public final class Parser {
     return new Name(token.value(), token.region());
   }
 
+  private Literal literal() {
+    Token token = expect(Kind.STRING);
+    return new Literal(token.value(), token.region());
+  }
+
+  /** Consumes a line break where a statement cannot be complete. */
   private void skipNewline() {
     if (at(Kind.NEWLINE)) {
       advance();
@@ -143,13 +189,10 @@ public final class Parser {
   /** Returns the error for the next token, which no production accepts. */
   private IrisException unexpected() {
     Token token = peek();
-    if (token.kind() == Kind.FAILURE && lexFailure != null) {
-      return lexFailure;
-    }
     String shown =
         switch (token.kind()) {
           case WORD, INT, BIG, FLOAT -> "'" + token.value() + "'";
-          case STRING, NEWLINE, END, FAILURE -> token.kind().spelling();
+          case STRING, NEWLINE, END -> token.kind().spelling();
           default -> "'" + token.kind().spelling() + "'";
         };
     return spec.sourceError(ErrorCode.E_SOURCE_SYNTAX, "unexpected " + shown, token.region());
@@ -164,14 +207,41 @@ public final class Parser {
   private Ast.Program program() {
     skipNewline();
     List<Statement> statements = new ArrayList<>();
+    boolean started = false;
     while (!at(Kind.END)) {
-      statements.add(item(true));
+      Token keyword = peek();
+      boolean declares = declares();
+      Statement statement = item();
+      if (!declares && keyword.isWord("param") && started) {
+        statement =
+            new Ast.Misplaced(
+                keyword.region(), "parameters come before the first executable statement");
+      }
+      statements.add(statement);
+      started |= declares || !preamble(keyword);
       if (at(Kind.END)) {
         break;
       }
       separator();
+      if (!declares && keyword.isWord("instances") && !at(Kind.END) && !atWord("format")) {
+        statements.set(
+            statements.size() - 1,
+            new Ast.Misplaced(
+                keyword.region(), "'instances' must be the last statement of the reader spec"));
+      }
     }
-    return new Ast.Program(List.copyOf(statements));
+    return new Ast.Program(List.copyOf(statements), deferred);
+  }
+
+  /** Returns whether {@code keyword} starts a statement that neither reads nor computes. */
+  private static boolean preamble(Token keyword) {
+    return keyword.isWord("param") || keyword.isWord("type") || SETTINGS.contains(keyword.value());
+  }
+
+  /** Returns whether the next tokens declare a field, as {@code x:} or {@code x =}. */
+  private boolean declares() {
+    Kind second = peek(1).kind();
+    return at(Kind.WORD) && (second == Kind.COLON || second == Kind.EQUALS);
   }
 
   private void separator() {
@@ -199,7 +269,19 @@ public final class Parser {
     skipNewline();
     List<Statement> statements = new ArrayList<>();
     while (!at(Kind.CLOSE_BRACE)) {
-      statements.add(item(false));
+      Token keyword = peek();
+      boolean misplaced =
+          at(Kind.WORD)
+              && !declares()
+              && (SETTINGS.contains(keyword.value())
+                  || keyword.isWord("param")
+                  || keyword.isWord("instances"));
+      Statement statement = item();
+      statements.add(
+          misplaced
+              ? new Ast.Misplaced(
+                  keyword.region(), "'" + keyword.value() + "' belongs at the top level")
+              : statement);
       if (at(Kind.CLOSE_BRACE)) {
         break;
       }
@@ -209,8 +291,8 @@ public final class Parser {
     return new Ast.Block(List.copyOf(statements), from(start));
   }
 
-  /** Parses a statement, or at the top level also a setting. */
-  private Statement item(boolean topLevel) {
+  /** Parses a statement or setting. */
+  private Statement item() {
     Token first = peek();
     if (first.kind() != Kind.WORD) {
       throw unexpected();
@@ -219,16 +301,17 @@ public final class Parser {
     if (second == Kind.COLON) {
       Name name = name();
       advance();
+      skipNewline();
       return new Ast.FieldDeclaration(name, reader());
     }
     if (second == Kind.EQUALS) {
+      Name name = name();
       advance();
-      advance();
-      expression();
-      return pending("a computed field", Step.ONE, from(first.start()));
+      skipNewline();
+      return new Ast.Computed(name, expression());
     }
     Statement statement = keywordStatement(first.value(), first.start());
-    if (statement == null && topLevel) {
+    if (statement == null) {
       statement = setting(first.value(), first.start());
     }
     if (statement == null) {
@@ -242,41 +325,39 @@ public final class Parser {
     return switch (keyword) {
       case "let" -> {
         advance();
-        name();
+        Name name = name();
         expect(Kind.EQUALS);
-        expression();
-        yield pending("a local value", Step.ONE, from(start));
+        skipNewline();
+        yield new Ast.Local(name, expression());
       }
       case "type" -> {
         advance();
-        name();
+        Name name = name();
         expect(Kind.EQUALS);
-        reader();
-        yield pending("a named reader", Step.ONE, from(start));
+        skipNewline();
+        yield new Ast.TypeDefinition(name, reader());
       }
       case "check" -> check();
       case "expect" -> {
         advance();
-        expect(Kind.STRING);
-        yield pending("an expected literal", Step.ONE, from(start));
+        yield new Ast.Expect(literal());
       }
       case "skip" -> {
-        advance();
+        Region skip = advance().region();
         expectWord("blank");
         expectWord("lines");
-        yield pending("skipping blank lines", Step.ONE, from(start));
+        yield new Ast.SkipBlankLines(skip);
       }
       case "line" -> {
-        advance();
+        Region line = advance().region();
         if (at(Kind.STRING)) {
-          advance();
-        } else if (atWord("of")) {
-          advance();
-          expect(Kind.STRING);
-        } else {
-          block();
+          yield new Ast.InlinePattern(line, pattern());
         }
-        yield pending("a line pattern or bare line block", Step.ONE, from(start));
+        if (atWord("of")) {
+          advance();
+          yield new Ast.LineOf(line, literal());
+        }
+        yield new Ast.InlineLine(line, block());
       }
       case "sections" -> {
         sections();
@@ -287,33 +368,29 @@ public final class Parser {
   }
 
   private @Nullable Statement setting(String keyword, int start) {
-    switch (keyword) {
-      case "format", "stop", "separators" -> {
-        advance();
-        expect(Kind.STRING);
-      }
-      case "comment" -> {
-        advance();
-        expect(Kind.STRING);
-        while (at(Kind.STRING)) {
-          advance();
-        }
-      }
+    return switch (keyword) {
+      case "format" -> new Ast.Format(advance().region(), literal());
+      case "stop" -> new Ast.Stop(advance().region(), literal());
+      case "separators" -> new Ast.Separators(advance().region(), literal());
+      case "comment" -> comment();
       case "ignore" -> {
-        advance();
+        Region ignore = advance().region();
         expectWord("blank");
         expectWord("lines");
+        yield new Ast.IgnoreBlankLines(ignore);
       }
       case "param" -> {
         advance();
         name();
         expect(Kind.COLON);
+        skipNewline();
         scalar();
         if (at(Kind.EQUALS)) {
           advance();
+          skipNewline();
           expression();
         }
-        return pending("parameters", Step.SEVEN, from(start));
+        yield pending("parameters", Step.SEVEN, from(start));
       }
       case "instances" -> {
         advance();
@@ -325,13 +402,20 @@ public final class Parser {
           path();
         }
         block();
-        return pending("instances", Step.SIX, from(start));
+        yield pending("instances", Step.SIX, from(start));
       }
-      default -> {
-        return null;
-      }
+      default -> null;
+    };
+  }
+
+  private Statement comment() {
+    Region comment = advance().region();
+    List<Literal> prefixes = new ArrayList<>();
+    prefixes.add(literal());
+    while (at(Kind.STRING)) {
+      prefixes.add(literal());
     }
-    return pending("reader settings", Step.ONE, from(start));
+    return new Ast.Comment(comment, List.copyOf(prefixes));
   }
 
   private Statement check() {
@@ -342,6 +426,7 @@ public final class Parser {
       advance();
       path();
     }
+    skipNewline();
     String message = expect(Kind.STRING).value();
     if (located) {
       return pending("an explicit check location", Step.TWO, from(keyword.start()));
@@ -416,6 +501,7 @@ public final class Parser {
     expect(Kind.STRING);
     while (at(Kind.BAR)) {
       advance();
+      skipNewline();
       expect(Kind.STRING);
     }
   }
@@ -456,15 +542,15 @@ public final class Parser {
       case "line" -> {
         advance();
         if (at(Kind.STRING)) {
-          advance();
-          yield pending("a line pattern", Step.ONE, from(start));
+          Ast.Pattern pattern = pattern();
+          yield new Ast.PatternLine(first.region(), pattern, from(start));
         }
         Reader body = reader();
         yield new Ast.Line(first.region(), body, from(start));
       }
       case "raw" -> {
         advance();
-        yield pending("a raw line", Step.ONE, from(start));
+        yield new Ast.TextReader(Ast.TextForm.RAW, first.region());
       }
       case "chars" -> {
         advance();
@@ -498,6 +584,17 @@ public final class Parser {
       }
       default -> scalar();
     };
+  }
+
+  /** Parses the pattern that the next token, a string, holds. A malformed one has no parts. */
+  private Ast.Pattern pattern() {
+    Token string = advance();
+    try {
+      return PatternParser.parse(spec, string, depth, this::defer);
+    } catch (IrisException e) {
+      defer(new Ast.Deferred(string.region(), e));
+      return new Ast.Pattern(new Literal(string.value(), string.region()), List.of());
+    }
   }
 
   private void indices() {
@@ -552,64 +649,67 @@ public final class Parser {
   private Reader array() {
     int start = advance().start();
     if (at(Kind.CLOSE_BRACKET)) {
-      advance();
-      reader();
-      return pending("an array without a count", Step.ONE, from(start));
+      Region brackets = new Region(start, advance().end());
+      return new Ast.Repeat(new Ast.Open(brackets), reader(), brackets, from(start));
     }
     if (atWord("until")) {
-      advance();
+      Region until = advance().region();
       if (atWord("blank")) {
         advance();
-        if (atWord("or")) {
+        boolean orEof = atWord("or");
+        if (orEof) {
           advance();
           expectWord("eof");
         }
         expect(Kind.CLOSE_BRACKET);
-        reader();
-        return pending("an array until a blank line", Step.ONE, from(start));
+        Region prefix = from(start);
+        return new Ast.Repeat(new Ast.UntilBlank(until, orEof), reader(), prefix, from(start));
       }
-      if (at(Kind.STRING)) {
-        advance();
-      } else {
-        int signStart = peek().start();
-        boolean negative = at(Kind.MINUS);
-        if (negative) {
-          advance();
-        }
-        if (at(Kind.INT)) {
-          checkedInt(advance(), signStart, negative);
-        } else {
-          expect(Kind.BIG);
-        }
-      }
+      Expression sentinel = sentinel();
       expect(Kind.CLOSE_BRACKET);
-      scalar();
-      return pending("an array until a sentinel", Step.ONE, from(start));
+      Region prefix = from(start);
+      return new Ast.Repeat(new Ast.UntilSentinel(until, sentinel), reader(), prefix, from(start));
     }
+    int countStart = peek().start();
+    Ast.Count count;
     if (at(Kind.RANGE) || at(Kind.RANGE_BELOW)) {
-      rangeFrom(null, start);
+      count = new Ast.ReadCount(rangeFrom(null, countStart));
     } else {
       Expression first = sum();
       if (at(Kind.RANGE) || at(Kind.RANGE_BELOW)) {
-        rangeFrom(first, start);
+        count = new Ast.ReadCount(rangeFrom(first, countStart));
       } else {
-        Expression count = expressionFrom(first);
-        boolean named = atWord("as");
-        if (named) {
+        Expression times = expressionFrom(first);
+        Name index = null;
+        if (atWord("as")) {
           advance();
-          name();
+          index = name();
         }
-        expect(Kind.CLOSE_BRACKET);
-        Reader element = reader();
-        if (named) {
-          return pending("a named array index", Step.ONE, from(start));
-        }
-        return new Ast.Counted(count, element, from(start));
+        count = new Ast.Times(times, index);
       }
     }
     expect(Kind.CLOSE_BRACKET);
-    reader();
-    return pending("an array with an anonymous count", Step.ONE, from(start));
+    Region prefix = from(start);
+    return new Ast.Repeat(count, reader(), prefix, from(start));
+  }
+
+  /** Parses the sentinel of {@code [until s]}: a string or a signed integer literal. */
+  private Expression sentinel() {
+    if (at(Kind.STRING)) {
+      Token string = advance();
+      return new Ast.StringLiteral(string.value(), string.region());
+    }
+    int signStart = peek().start();
+    boolean negative = at(Kind.MINUS);
+    if (negative) {
+      advance();
+    }
+    if (at(Kind.INT)) {
+      Token number = advance();
+      return new Ast.IntLiteral(checkedInt(number, signStart, negative), from(signStart));
+    }
+    expect(Kind.BIG);
+    return pending("a big integer sentinel", Step.FIVE, from(signStart));
   }
 
   private Reader scalar() {
@@ -633,9 +733,13 @@ public final class Parser {
           decimal();
           return pending("an exact decimal reader", Step.FOUR, from(start));
         }
-        case "word", "rest" -> {
+        case "word" -> {
           advance();
-          return pending("a text reader", Step.ONE, from(start));
+          return new Ast.TextReader(Ast.TextForm.WORD, first.region());
+        }
+        case "rest" -> {
+          advance();
+          return new Ast.TextReader(Ast.TextForm.REST, first.region());
         }
         case "one" -> {
           advance();
@@ -665,8 +769,8 @@ public final class Parser {
     if (at(Kind.RANGE) || at(Kind.RANGE_BELOW)) {
       return adjusted(rangeFrom(low, start), start);
     }
-    if (low instanceof Ast.PathExpression path && path.names().size() == 1) {
-      return pending("a named reader", Step.ONE, from(start));
+    if (low instanceof Ast.Path path && path.selectors().isEmpty()) {
+      return new Ast.NamedReader(path.head());
     }
     throw unexpected();
   }
@@ -686,9 +790,9 @@ public final class Parser {
     if (!atWord("subtract")) {
       return reader;
     }
-    advance();
-    atom();
-    return pending("an adjustment", Step.TWO, from(start));
+    Region subtract = advance().region();
+    Expression amount = atom();
+    return new Ast.Adjusted(reader, subtract, amount, from(start));
   }
 
   private void decimal() {
@@ -770,25 +874,33 @@ public final class Parser {
   /** Parses the rest of an expression whose first sum is {@code first}. */
   private Expression expressionFrom(Expression first) {
     Expression left = conjunctionFrom(comparisonFrom(first));
-    if (!at(Kind.OR)) {
-      return left;
-    }
     while (at(Kind.OR)) {
-      advance();
-      conjunctionFrom(comparisonFrom(sum()));
+      int below = height;
+      Region operator = operator().region();
+      Expression right = conjunctionFrom(comparisonFrom(sum()));
+      nest(Math.max(below, height));
+      left = new Ast.Logical(left, false, operator, right, from(left.region().start()));
     }
-    return pending("a disjunction", Step.ONE, from(left.region().start()));
+    return left;
   }
 
   private Expression conjunctionFrom(Expression first) {
-    if (!at(Kind.AND)) {
-      return first;
-    }
+    Expression left = first;
     while (at(Kind.AND)) {
-      advance();
-      comparisonFrom(sum());
+      int below = height;
+      Region operator = operator().region();
+      Expression right = comparisonFrom(sum());
+      nest(Math.max(below, height));
+      left = new Ast.Logical(left, true, operator, right, from(left.region().start()));
     }
-    return pending("a conjunction", Step.ONE, from(first.region().start()));
+    return left;
+  }
+
+  /** Consumes a binary operator and the line break that may follow it. */
+  private Token operator() {
+    Token operator = advance();
+    skipNewline();
+    return operator;
   }
 
   private Expression comparisonFrom(Expression left) {
@@ -803,13 +915,16 @@ public final class Parser {
           default -> null;
         };
     if (operator != null) {
-      Token token = advance();
+      int below = height;
+      Token token = operator();
       Expression right = sum();
+      nest(Math.max(below, height));
       return new Ast.Comparison(left, operator, token.region(), right, from(left.region().start()));
     }
     if (atWord("is")) {
-      advance();
+      operator();
       name();
+      nest(height);
       return pending("a variant test", Step.FIVE, from(left.region().start()));
     }
     return left;
@@ -817,62 +932,76 @@ public final class Parser {
 
   private Expression sum() {
     Expression left = product();
-    if (!at(Kind.PLUS) && !at(Kind.MINUS)) {
-      return left;
-    }
     while (at(Kind.PLUS) || at(Kind.MINUS)) {
-      advance();
-      product();
+      int below = height;
+      Token operator = operator();
+      Ast.ArithmeticOperator kind =
+          operator.kind() == Kind.PLUS
+              ? Ast.ArithmeticOperator.ADD
+              : Ast.ArithmeticOperator.SUBTRACT;
+      Expression right = product();
+      nest(Math.max(below, height));
+      left = new Ast.Arithmetic(left, kind, operator.region(), right, from(left.region().start()));
     }
-    return pending("arithmetic", Step.ONE, from(left.region().start()));
+    return left;
   }
 
   private Expression product() {
     Expression left = unary();
-    if (!at(Kind.STAR) && !at(Kind.SLASH) && !at(Kind.PERCENT)) {
-      return left;
-    }
     while (at(Kind.STAR) || at(Kind.SLASH) || at(Kind.PERCENT)) {
-      advance();
-      unary();
+      int below = height;
+      Token operator = operator();
+      Ast.ArithmeticOperator kind =
+          switch (operator.kind()) {
+            case STAR -> Ast.ArithmeticOperator.MULTIPLY;
+            case SLASH -> Ast.ArithmeticOperator.DIVIDE;
+            default -> Ast.ArithmeticOperator.REMAINDER;
+          };
+      Expression right = unary();
+      nest(Math.max(below, height));
+      left = new Ast.Arithmetic(left, kind, operator.region(), right, from(left.region().start()));
     }
-    return pending("arithmetic", Step.ONE, from(left.region().start()));
+    return left;
   }
 
   private Expression unary() {
     if (at(Kind.MINUS)) {
-      int start = advance().start();
+      Token minus = advance();
       if (at(Kind.INT) || at(Kind.BIG) || at(Kind.FLOAT)) {
-        return number(advance(), start, true);
+        return number(advance(), minus.start(), true);
       }
-      operand();
-      return pending("arithmetic", Step.ONE, from(start));
+      Expression operand = operand();
+      return new Ast.Negation(minus.region(), operand, from(minus.start()));
     }
     if (at(Kind.BANG)) {
-      int start = advance().start();
-      operand();
-      return pending("a negation", Step.ONE, from(start));
+      Token bang = advance();
+      Expression operand = operand();
+      return new Ast.Not(bang.region(), operand, from(bang.start()));
     }
     return atom();
   }
 
   /** Parses the operand of a prefix operator, one level deeper. */
-  private void operand() {
+  private Expression operand() {
     enter();
+    Expression operand;
     try {
-      unary();
+      operand = unary();
     } finally {
       leave();
     }
+    nest(height);
+    return operand;
   }
 
   private Expression atom() {
     Token token = peek();
+    height = 0;
     return switch (token.kind()) {
       case INT, BIG, FLOAT -> number(advance(), token.start(), false);
       case STRING -> {
         advance();
-        yield pending("a string value", Step.ONE, token.region());
+        yield new Ast.StringLiteral(token.value(), token.region());
       }
       case OPEN_PAREN -> {
         advance();
@@ -883,7 +1012,7 @@ public final class Parser {
       case WORD -> {
         if (token.isWord("true") || token.isWord("false")) {
           advance();
-          yield pending("a boolean literal", Step.ONE, token.region());
+          yield new Ast.BoolLiteral(token.isWord("true"), token.region());
         }
         if (peek(1).kind() == Kind.OPEN_PAREN) {
           yield call();
@@ -898,46 +1027,53 @@ public final class Parser {
     Name function = name();
     advance();
     if (at(Kind.WORD) && peek(1).isWord("in")) {
+      Name binder = name();
       advance();
-      advance();
-      expression();
+      Expression collection = expression();
+      int below = height;
+      Expression filter = null;
       if (atWord("where")) {
         advance();
-        expression();
+        filter = expression();
+        below = Math.max(below, height);
       }
       expect(Kind.COLON);
-      expression();
+      Expression body = expression();
       expect(Kind.CLOSE_PAREN);
-      return pending("an aggregate over a binder", Step.ONE, from(function.region().start()));
+      nest(Math.max(below, height));
+      return new Ast.Aggregate(
+          function, binder, collection, filter, body, from(function.region().start()));
     }
     List<Expression> arguments = new ArrayList<>();
     arguments.add(expression());
+    int below = height;
     while (at(Kind.COMMA)) {
       advance();
       arguments.add(expression());
+      below = Math.max(below, height);
     }
     expect(Kind.CLOSE_PAREN);
+    nest(below);
     return new Ast.Call(function, List.copyOf(arguments), from(function.region().start()));
   }
 
   private Expression path() {
-    Name first = name();
-    List<Name> names = new ArrayList<>(List.of(first));
-    boolean subscripted = false;
+    Name head = name();
+    List<Ast.Selector> selectors = new ArrayList<>();
+    int below = 0;
     while (at(Kind.DOT) || at(Kind.OPEN_BRACKET)) {
-      if (advance().kind() == Kind.DOT) {
-        names.add(name());
+      Token token = advance();
+      if (token.kind() == Kind.DOT) {
+        selectors.add(new Ast.Member(name()));
       } else {
-        expression();
+        Expression index = expression();
+        below = Math.max(below, height);
         expect(Kind.CLOSE_BRACKET);
-        subscripted = true;
+        selectors.add(new Ast.Subscript(index, from(token.start())));
       }
     }
-    Region region = from(first.region().start());
-    if (subscripted) {
-      return pending("a subscript", Step.ONE, region);
-    }
-    return new Ast.PathExpression(List.copyOf(names), region);
+    nest(below);
+    return new Ast.Path(head, List.copyOf(selectors), from(head.region().start()));
   }
 
   /** Returns the literal {@code number}, written from {@code start} with a sign if negative. */
@@ -948,9 +1084,7 @@ public final class Parser {
       case BIG -> pending("a big integer", Step.FIVE, region);
       default -> {
         if (Double.isInfinite(Double.parseDouble(number.value()))) {
-          deferNumber(
-              spec.sourceError(
-                  ErrorCode.E_SOURCE_NUMBER, "the float literal rounds to infinity", region));
+          deferNumber("the float literal rounds to infinity", region);
         }
         yield pending("a float value", Step.FOUR, region);
       }
@@ -959,25 +1093,26 @@ public final class Parser {
 
   /**
    * Returns the value of an integer literal, which must be a signed 64-bit integer. Another is a
-   * number error, reported after parsing, and stands for 0 until then.
+   * number error, reported after parsing, and stands for 0.
    */
   private long checkedInt(Token number, int start, boolean negative) {
     try {
       return Long.parseLong(negative ? "-" + number.value() : number.value());
     } catch (NumberFormatException e) {
       deferNumber(
-          spec.sourceError(
-              ErrorCode.E_SOURCE_NUMBER,
-              "the integer literal is not a signed 64-bit integer",
-              new Region(start, number.end())));
+          "the integer literal is not a signed 64-bit integer", new Region(start, number.end()));
       return 0;
     }
   }
 
-  /** Records {@code failure} unless an earlier number error was recorded. */
-  private void deferNumber(IrisException failure) {
-    if (numberFailure == null) {
-      numberFailure = failure;
+  private void deferNumber(String message, Region region) {
+    defer(new Ast.Deferred(region, spec.sourceError(ErrorCode.E_SOURCE_NUMBER, message, region)));
+  }
+
+  /** Keeps {@code failure} unless one that starts earlier is kept. */
+  private void defer(Ast.Deferred failure) {
+    if (deferred == null || failure.region().start() < deferred.region().start()) {
+      deferred = failure;
     }
   }
 }

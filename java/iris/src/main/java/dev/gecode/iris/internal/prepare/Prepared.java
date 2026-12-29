@@ -1,30 +1,46 @@
 package dev.gecode.iris.internal.prepare;
 
 import dev.gecode.iris.internal.syntax.Text;
+import java.util.List;
 import java.util.Set;
 
 /**
- * A reader spec ready to read inputs: its result shape, its plan and the columns a read needs.
+ * A reader spec ready to read inputs: its result shape, its plan and what a read needs.
  *
  * @param spec the reader spec, for the spans of input errors
  * @param shape the shape of the result record
  * @param plan the plan of the root block
- * @param valueColumns the number of value columns
- * @param offsetColumns the number of offset columns
+ * @param settings how the input is read
+ * @param counts the numbers of columns, slots and depths of a read
  * @param spannedColumns which value columns keep the input span of each value, for the witnesses of
  *     checks
- * @param depths the number of block depths
+ * @param tracksStarts whether a read keeps where each record and array starts, for the witnesses of
+ *     checks
+ * @param literals the string literals of the reader spec, which start each read's string pool
  */
 public record Prepared(
     Text spec,
     Shape.RecordShape shape,
     Plan.Block plan,
-    int valueColumns,
-    int offsetColumns,
+    Settings settings,
+    Counts counts,
     Set<Integer> spannedColumns,
-    int depths) {
-  /** Copies the set. */
+    boolean tracksStarts,
+    List<String> literals) {
+  /** Copies the collections. */
   public Prepared {
     spannedColumns = Set.copyOf(spannedColumns);
+    literals = List.copyOf(literals);
   }
+
+  /**
+   * The numbers of columns, slots and depths that a read allocates.
+   *
+   * @param values the number of value columns
+   * @param offsets the number of offset columns
+   * @param starts the number of start columns
+   * @param slots the number of slots
+   * @param depths the number of block depths
+   */
+  public record Counts(int values, int offsets, int starts, int slots, int depths) {}
 }

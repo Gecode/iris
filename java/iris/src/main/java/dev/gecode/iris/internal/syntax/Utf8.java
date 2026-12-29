@@ -71,7 +71,7 @@ public final class Utf8 {
   }
 
   /** Returns the length of the well-formed sequence at {@code offset}, or 0 if there is none. */
-  static int sequenceLength(byte[] text, int offset, int end) {
+  public static int sequenceLength(byte[] text, int offset, int end) {
     int first = text[offset] & 0xff;
     if (first < 0x80) {
       return 1;

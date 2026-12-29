@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.NoSuchElementException;
 
 /**
- * A value of read data: an int, a record or an array.
+ * A value of read data: an int, a bool, a string, a record or an array.
  *
  * <p>Records and arrays are views of the columns of the {@link Data} they come from. They copy
  * nothing and keep only that data alive, and like it they are immutable, so threads can share them.
@@ -15,7 +15,12 @@ import java.util.NoSuchElementException;
  * copying, as {@code jobs.steps.duration} does in a reader spec. A later step adds scalar types, so
  * a {@code switch} over the forms needs a default branch until the language is complete.
  */
-public sealed interface Value permits Value.IntValue, Value.RecordValue, Value.ArrayValue {
+public sealed interface Value
+    permits Value.IntValue,
+        Value.BoolValue,
+        Value.StringValue,
+        Value.RecordValue,
+        Value.ArrayValue {
   /** {@return the schema of the value} */
   Schema schema();
 
@@ -36,10 +41,54 @@ public sealed interface Value permits Value.IntValue, Value.RecordValue, Value.A
     }
   }
 
+  /**
+   * A boolean.
+   *
+   * @param value the boolean
+   */
+  record BoolValue(boolean value) implements Value {
+    @Override
+    public Schema schema() {
+      return Schema.BoolSchema.INSTANCE;
+    }
+
+    @Override
+    public String toString() {
+      return Boolean.toString(value);
+    }
+  }
+
+  /**
+   * A string of Unicode scalar values.
+   *
+   * @param value the string
+   */
+  record StringValue(String value) implements Value {
+    /** Checks the string. */
+    public StringValue {
+      java.util.Objects.requireNonNull(value);
+    }
+
+    @Override
+    public Schema schema() {
+      return Schema.StringSchema.INSTANCE;
+    }
+
+    @Override
+    public String toString() {
+      return value;
+    }
+  }
+
   /** Returns the view of the value of {@code shape} at {@code row}. */
   private static Value view(Storage storage, Shape shape, int row) {
     return switch (shape) {
-      case Shape.ScalarShape(int column) -> new IntValue(storage.value(column, row));
+      case Shape.ScalarShape(int column, var type, int starts) ->
+          switch (type) {
+            case INT -> new IntValue(storage.value(column, row));
+            case BOOL -> new BoolValue(storage.value(column, row) != 0);
+            case STRING -> new StringValue(storage.string(storage.value(column, row)));
+          };
       case Shape.RecordShape record -> new RecordValue(storage, record, row);
       case Shape.ArrayShape array -> new ArrayValue(storage, array, row);
     };
@@ -102,6 +151,30 @@ public sealed interface Value permits Value.IntValue, Value.RecordValue, Value.A
      */
     public long getLong(String name) {
       return asInt(get(name), name).value();
+    }
+
+    /**
+     * Returns the bool of field {@code name}.
+     *
+     * @param name the field name
+     * @return the bool
+     * @throws IllegalArgumentException if the record has no such field
+     * @throws IllegalStateException if the field is not a bool
+     */
+    public boolean getBoolean(String name) {
+      return asBool(get(name), name).value();
+    }
+
+    /**
+     * Returns the string of field {@code name}.
+     *
+     * @param name the field name
+     * @return the string
+     * @throws IllegalArgumentException if the record has no such field
+     * @throws IllegalStateException if the field is not a string
+     */
+    public String getString(String name) {
+      return asString(get(name), name).value();
     }
 
     /**
@@ -205,6 +278,30 @@ public sealed interface Value permits Value.IntValue, Value.RecordValue, Value.A
     }
 
     /**
+     * Returns the bool element at {@code index}.
+     *
+     * @param index the zero-based index
+     * @return the bool
+     * @throws IndexOutOfBoundsException if the index is outside the array
+     * @throws IllegalStateException if the elements are not bools
+     */
+    public boolean getBoolean(int index) {
+      return asBool(get(index), "[" + index + "]").value();
+    }
+
+    /**
+     * Returns the string element at {@code index}.
+     *
+     * @param index the zero-based index
+     * @return the string
+     * @throws IndexOutOfBoundsException if the index is outside the array
+     * @throws IllegalStateException if the elements are not strings
+     */
+    public String getString(int index) {
+      return asString(get(index), "[" + index + "]").value();
+    }
+
+    /**
      * Returns record element {@code index}.
      *
      * @param index the zero-based index
@@ -235,7 +332,8 @@ public sealed interface Value permits Value.IntValue, Value.RecordValue, Value.A
      * @throws IllegalStateException if the elements are not ints
      */
     public long[] toLongArray() {
-      if (!(shape.element() instanceof Shape.ScalarShape(int column))) {
+      if (!(shape.element() instanceof Shape.ScalarShape(int column, var type, int starts))
+          || type != dev.gecode.iris.internal.prepare.Type.Scalar.INT) {
         throw new IllegalStateException("the elements are " + shape.element().schema().toJson());
       }
       int start = start();
@@ -285,6 +383,20 @@ public sealed interface Value permits Value.IntValue, Value.RecordValue, Value.A
       Data.writeJson(out, this);
       return out.toString();
     }
+  }
+
+  private static BoolValue asBool(Value value, String what) {
+    if (value instanceof BoolValue bool) {
+      return bool;
+    }
+    throw new IllegalStateException(what + " is " + value.schema().toJson() + ", not a bool");
+  }
+
+  private static StringValue asString(Value value, String what) {
+    if (value instanceof StringValue string) {
+      return string;
+    }
+    throw new IllegalStateException(what + " is " + value.schema().toJson() + ", not a string");
   }
 
   private static IntValue asInt(Value value, String what) {
