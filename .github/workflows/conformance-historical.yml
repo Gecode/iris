@@ -186,10 +186,14 @@ jobs:
       # which recurses on its main thread. Windows fixes that thread's stack at
       # 1 MiB, too small for the deepest limit specs, and the round trip checks
       # generated code that does not depend on the platform; the
-      # builder-round-trip job runs it.
+      # builder-round-trip job runs it. The saved compile-fail snapshot of a
+      # missing file quotes the message of a Unix system.
       - name: Test Rust workspace
         working-directory: rust
-        run: cargo test --workspace --locked -- --skip accepted_specs_round_trip_through_the_rust_builder
+        run: >-
+          cargo test --workspace --locked --
+          --skip accepted_specs_round_trip_through_the_rust_builder
+          --skip invalid_invocations_fail_to_compile
       - name: Test EditorConfig support
         working-directory: rust
         run: cargo test --locked -p gecode-iris-syntax --features editorconfig
@@ -216,6 +220,8 @@ jobs:
           toolchain: ${{ steps.msrv.outputs.version }}
           targets: wasm32-unknown-unknown
           components: rustfmt, clippy
+      # The draft grammar fixture uses Lark through uv.
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
       # rust-toolchain.toml pins the release toolchain, so name this one explicitly.
       - name: Cache Cargo artifacts
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

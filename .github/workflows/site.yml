@@ -143,10 +143,11 @@ jobs:
       - name: Install browser for playground checks
         run: npx --no-install playwright install --with-deps chromium
       - run: npm run check:browser
-      # The case counts in documents follow the Iris 1.0 format library.
-      - name: Restore the format library
+      # The documents describe the live tree: its case counts, and links into
+      # the directories that the two actions above replaced.
+      - name: Restore the live tree
         working-directory: .
-        run: git restore --source=HEAD --staged --worktree -- formats
+        run: git restore --source=HEAD --staged --worktree -- rust cpp python typescript formats java
       - name: Check repository conventions
         working-directory: .
         run: scripts/check-repo.sh
