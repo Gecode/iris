@@ -1,15 +1,16 @@
 //! Expressions: literals, names, paths, operators and array functions.
 use super::{
     ArithmeticOperator, BinaryOperator, ComparisonOperator, Expression, ExpressionKind, Function,
-    Layer, LogicalOperator, Member, Quantifier, Resolver, Rounding, Schema, UnaryOperator,
-    VariantArm, scope::Entry, span, spelling, tokens,
+    LogicalOperator, Quantifier, Resolver, Rounding, Schema, UnaryOperator,
+    scope::Entry,
+    shapes::{SelectionError, Selector},
+    span, spelling, tokens,
 };
 use crate::{BigInt, Error, ErrorCode, LibraryValue, names::DefinitionKind};
 use gecode_iris_syntax::{
     Children, DecodedString, DiagnosticCode, SyntaxKind as K, SyntaxNode, SyntaxToken, TextRange,
     closest_name, shown_text,
 };
-use std::sync::Arc;
 
 impl BinaryOperator {
     fn from_token(text: &str) -> Option<Self> {
@@ -131,7 +132,7 @@ impl Resolver<'_> {
         };
         Ok(Expression {
             kind,
-            schema,
+            schema: schema.into(),
             span: span(node),
         })
     }
@@ -158,19 +159,19 @@ impl Resolver<'_> {
     fn field_of(&mut self, node: &SyntaxNode, base: Expression) -> Result<Expression, Error> {
         let name = tokens(node).last().expect("field name").clone();
         let known = self.known_tag(&base);
-        let (selector, schema) = self.select(&base.schema, &name, known.as_deref())?;
+        let selection = self
+            .shapes
+            .select(&base.schema, name.text(), known.as_deref())
+            .map_err(|error| self.selection_error(error, &name))?;
         let base = Box::new(base);
-        let kind = match selector {
+        let kind = match selection.selector {
             Selector::Field(slot) => ExpressionKind::Field { base, slot },
-            Selector::Member(member) => ExpressionKind::Member {
-                base,
-                member: Arc::new(member),
-            },
+            Selector::Member(member) => ExpressionKind::Member { base, member },
         };
         self.refer_field(&name, &kind);
         Ok(Expression {
             kind,
-            schema,
+            schema: selection.schema,
             span: span(node),
         })
     }
@@ -181,12 +182,12 @@ impl Resolver<'_> {
     #[inline(never)]
     fn tag_test_of(&mut self, node: &SyntaxNode, operand: Expression) -> Result<Expression, Error> {
         let tag = tokens(node).last().expect("tag name").clone();
-        let Schema::Variant(arms) = operand.schema.required() else {
+        if !matches!(operand.schema.required(), Schema::Variant(_)) {
             return Err(self.error(ErrorCode::Type, operand.span, "a tag test needs a variant"));
-        };
-        let arm = arms
-            .iter()
-            .position(|arm| arm.tag == tag.text())
+        }
+        let arm = self
+            .shapes
+            .arm(&operand.schema, tag.text())
             .ok_or_else(|| self.error(ErrorCode::Name, tag.text_range(), "unknown variant tag"))?;
         self.refer_tag(&tag, &operand, arm);
         Ok(Expression {
@@ -194,7 +195,7 @@ impl Resolver<'_> {
                 operand: Box::new(operand),
                 arm,
             },
-            schema: Schema::Bool,
+            schema: Schema::Bool.into(),
             span: span(node),
         })
     }
@@ -205,7 +206,7 @@ impl Resolver<'_> {
     }
     #[inline(never)]
     fn index_of(
-        &self,
+        &mut self,
         node: &SyntaxNode,
         base: Expression,
         index: Expression,
@@ -219,13 +220,8 @@ impl Resolver<'_> {
         if index.schema.operand() != &Schema::Int {
             return Err(self.error(ErrorCode::Type, subscript, "an index is an int"));
         }
-        let schema = match base.schema.required() {
-            Schema::Array(element) => (**element).clone(),
-            // A row of a matrix is an array of its cells.
-            Schema::Matrix(cell) => Schema::Array(cell.clone()),
-            _ => {
-                return Err(self.error(ErrorCode::Type, subscript, "index needs an array"));
-            }
+        let Some(schema) = self.shapes.element(&base.schema) else {
+            return Err(self.error(ErrorCode::Type, subscript, "index needs an array"));
         };
         Ok(Expression {
             kind: ExpressionKind::Index {
@@ -253,7 +249,7 @@ impl Resolver<'_> {
         let literal = negative_literal(&operand(node, 0))?;
         Some(Expression {
             kind: ExpressionKind::Int(integer(&format!("-{literal}"))),
-            schema: Schema::Int,
+            schema: Schema::Int.into(),
             span: span(node),
         })
     }
@@ -276,7 +272,7 @@ impl Resolver<'_> {
                 operator: operator_kind,
                 operand: Box::new(operand),
             },
-            schema,
+            schema: schema.into(),
             span: span(node),
         })
     }
@@ -344,83 +340,22 @@ impl Resolver<'_> {
                 left: Box::new(left),
                 right: Box::new(right),
             },
-            schema: result,
+            schema: result.into(),
             span: span(node),
         })
     }
-    /// The field `name` of values of `schema`, projected through arrays, or
-    /// the member of a variant. A variant with the `known` tag has that arm
-    /// alone.
-    fn select(
-        &self,
-        schema: &Schema,
-        name: &SyntaxToken,
-        known: Option<&str>,
-    ) -> Result<(Selector, Schema), Error> {
-        let unknown = || self.error(ErrorCode::Name, name.text_range(), "unknown record field");
-        match schema {
-            Schema::Record(fields) => fields
-                .iter()
-                .position(|field| field.name == name.text())
-                .map(|slot| (Selector::Field(slot), fields[slot].schema.clone()))
-                .ok_or_else(unknown),
-            Schema::Array(element) => {
-                let (selector, schema) = self.select(element, name, None)?;
-                Ok((selector, Schema::Array(Box::new(schema))))
-            }
-            Schema::Optional(inner) => {
-                let (selector, schema) = self.select(inner, name, known)?;
-                Ok((selector, schema.optional()))
-            }
-            Schema::Variant(arms) => self.member(arms, name, known),
-            _ => Err(self.error(
+    /// The failure of the field `name` for `error`.
+    fn selection_error(&self, error: SelectionError, name: &SyntaxToken) -> Error {
+        let (code, message) = match error {
+            SelectionError::UnknownField => (ErrorCode::Name, "unknown record field"),
+            SelectionError::NoRecord => (ErrorCode::Type, "only a record has fields"),
+            SelectionError::NoArm => (ErrorCode::Name, "no arm has this field"),
+            SelectionError::Disagree => (
                 ErrorCode::Type,
-                name.text_range(),
-                "only a record has fields",
-            )),
-        }
-    }
-    /// The member `name` of a variant with `arms`, or of the arm with the
-    /// `known` tag. It is required when every arm has it required, and
-    /// optional otherwise. Its arms must agree on its underlying schema.
-    fn member(
-        &self,
-        arms: &[VariantArm],
-        name: &SyntaxToken,
-        known: Option<&str>,
-    ) -> Result<(Selector, Schema), Error> {
-        let mut slots = vec![None; arms.len()];
-        let mut underlying: Option<&Schema> = None;
-        let mut required = true;
-        for (index, arm) in arms.iter().enumerate() {
-            if known.is_some_and(|tag| tag != arm.tag) {
-                continue;
-            }
-            let Some(slot) = arm.fields.iter().position(|f| f.name == name.text()) else {
-                required = false;
-                continue;
-            };
-            let schema = &arm.fields[slot].schema;
-            if underlying.is_some_and(|underlying| underlying != schema.required()) {
-                return Err(self.error(
-                    ErrorCode::Type,
-                    name.text_range(),
-                    "the arms give this field different types; test the tag first",
-                ));
-            }
-            underlying = Some(schema.required());
-            required &= !matches!(schema, Schema::Optional(_));
-            slots[index] = Some(slot);
-        }
-        let schema = underlying
-            .ok_or_else(|| self.error(ErrorCode::Name, name.text_range(), "no arm has this field"))?
-            .clone();
-        let member = Member {
-            name: name.text().into(),
-            slots,
+                "the arms give this field different types; test the tag first",
+            ),
         };
-        let schema = if required { schema } else { schema.optional() };
-        Ok((Selector::Member(member), schema))
+        self.error(code, name.text_range(), message)
     }
     /// A float literal, rounded to nearest, ties to even. Subnormal and
     /// underflowing literals are valid; preparation has rejected one beyond
@@ -430,7 +365,7 @@ impl Resolver<'_> {
     }
     fn name(&self, name: &str, name_span: TextRange) -> Result<Expression, Error> {
         let (kind, schema) = match name {
-            "true" | "false" => (ExpressionKind::Bool(name == "true"), Schema::Bool),
+            "true" | "false" => (ExpressionKind::Bool(name == "true"), Schema::Bool.into()),
             _ => match self.scopes.lookup(name) {
                 Some((level, Entry::Value { slot, schema })) => (
                     ExpressionKind::Binding { level, slot: *slot },
@@ -507,7 +442,7 @@ impl Resolver<'_> {
         };
         Ok(Some(Expression {
             kind,
-            schema,
+            schema: schema.into(),
             span: span(node),
         }))
     }
@@ -544,7 +479,7 @@ impl Resolver<'_> {
     }
     /// The call `node` of an array function on `argument`.
     #[inline(never)]
-    fn call_of(&self, node: &SyntaxNode, argument: Expression) -> Result<Expression, Error> {
+    fn call_of(&mut self, node: &SyntaxNode, argument: Expression) -> Result<Expression, Error> {
         let name = tokens(node)[0].clone();
         let name_span = name.text_range();
         let argument = Box::new(argument);
@@ -562,7 +497,7 @@ impl Resolver<'_> {
                     name_span,
                     argument,
                 },
-                schema: Schema::Int,
+                schema: Schema::Int.into(),
                 span: span(node),
             });
         }
@@ -572,18 +507,17 @@ impl Resolver<'_> {
                     name_span,
                     argument,
                 },
-                schema: Schema::Bool,
+                schema: Schema::Bool.into(),
                 span: span(node),
             });
         }
         let element = match argument.schema.required() {
-            Schema::Array(element) => element,
             // A matrix is its rows: `size` counts them and `flatten`
             // concatenates them in row order.
-            Schema::Matrix(cell) if name.text() == "flatten" => {
-                let rows = Schema::Array(cell.clone());
-                return self.flatten(node, name_span, argument, &rows);
+            Schema::Array(_) | Schema::Matrix(_) if name.text() == "flatten" => {
+                return self.flatten(node, name_span, argument);
             }
+            Schema::Array(element) => element,
             Schema::Matrix(_) | Schema::String if name.text() == "size" => {
                 return Ok(Expression {
                     kind: ExpressionKind::Call {
@@ -591,7 +525,7 @@ impl Resolver<'_> {
                         name_span,
                         argument,
                     },
-                    schema: Schema::Int,
+                    schema: Schema::Int.into(),
                     span: span(node),
                 });
             }
@@ -605,10 +539,6 @@ impl Resolver<'_> {
         let ordered = scalar && *element_type != Schema::Bool;
         let summable = ordered && *element_type != Schema::String;
         let (function, schema) = match name.text() {
-            "flatten" => {
-                let element = (**element).clone();
-                return self.flatten(node, name_span, argument, &element);
-            }
             "size" => (Function::Size, Schema::Int),
             "distinct" if scalar => (Function::Distinct, Schema::Bool),
             "sum" if summable => (Function::Sum, element_type.clone()),
@@ -642,29 +572,24 @@ impl Resolver<'_> {
                 name_span,
                 argument,
             },
-            schema,
+            schema: schema.into(),
             span: span(node),
         })
     }
-    /// `flatten(xs)`, which drops one layer of the elements `element` of
-    /// `xs`: absent optional values or the inner arrays.
+    /// `flatten(xs)`, which drops one layer of the elements of `xs`: absent
+    /// optional values or the inner arrays.
     fn flatten(
-        &self,
+        &mut self,
         node: &SyntaxNode,
         name_span: TextRange,
         argument: Box<Expression>,
-        element: &Schema,
     ) -> Result<Expression, Error> {
-        let (layer, schema) = match element {
-            Schema::Optional(inner) => (Layer::Optional, Schema::Array(inner.clone())),
-            Schema::Array(inner) => (Layer::Array, Schema::Array(inner.clone())),
-            _ => {
-                return Err(self.error(
-                    ErrorCode::Type,
-                    name_span,
-                    "flatten needs a matrix, or an array of optional values or of arrays",
-                ));
-            }
+        let Some((layer, schema)) = self.shapes.flattened(&argument.schema) else {
+            return Err(self.error(
+                ErrorCode::Type,
+                name_span,
+                "flatten needs a matrix, or an array of optional values or of arrays",
+            ));
         };
         Ok(Expression {
             kind: ExpressionKind::Flatten {
@@ -742,11 +667,8 @@ impl Resolver<'_> {
         head: &ComprehensionHead,
         source: &Expression,
     ) -> Result<usize, Error> {
-        let element = match source.schema.required() {
-            Schema::Array(element) => (**element).clone(),
-            // The binder ranges over the rows, each an array of cells.
-            Schema::Matrix(cell) => Schema::Array(cell.clone()),
-            _ => return Err(self.error(ErrorCode::Type, head.name_span, "expected an array")),
+        let Some(element) = self.shapes.element(&source.schema) else {
+            return Err(self.error(ErrorCode::Type, head.name_span, "expected an array"));
         };
         self.scopes.push();
         let level = self.scopes.level();
@@ -875,7 +797,7 @@ fn comprehension_of(
     };
     Expression {
         kind,
-        schema,
+        schema: schema.into(),
         span: span(node),
     }
 }
@@ -905,13 +827,6 @@ fn negative_literal(operand: &SyntaxNode) -> Option<String> {
     }
     let token = tokens(operand).into_iter().next()?;
     (token.kind() == K::Integer).then(|| spelling(&token))
-}
-/// How a field expression selects its value.
-enum Selector {
-    /// A slot of a record.
-    Field(usize),
-    /// A member of the arms of a variant.
-    Member(Member),
 }
 /// The int that `text` spells. `Resolver::literal_error` holds the error of
 /// one outside 64 bits; its value is 0 here, so that a type error before it

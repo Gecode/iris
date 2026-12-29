@@ -1,11 +1,16 @@
 //! Choices: ordered branches, each reading the record of one arm of a
 //! variant after its pattern matches the next token or line.
 use super::{
-    Block, Branch, Choice, ChoiceScope, LineContext, Pattern, PatternItem, Reader, ReaderKind,
-    Resolver, Schema, VariantArm, readers::MAX_DEPTH, span, statements::NewFields, tokens,
+    Block, Branch, Choice, ChoiceScope, LineContext, Pattern, PatternItem, Prefixes, Reader,
+    ReaderKind, Resolver, Schema, VariantArm, readers::MAX_DEPTH, span, statements::NewFields,
+    tokens,
 };
 use crate::{Error, ErrorCode, names::Producer};
 use gecode_iris_syntax::{DiagnosticCode, SyntaxKind as K, SyntaxNode, SyntaxToken, TextRange};
+use std::collections::HashSet;
+
+/// The most branches that execution tests one by one.
+const FEW_BRANCHES: usize = 8;
 
 /// The branches of a choice resolved so far.
 #[derive(Default)]
@@ -14,7 +19,9 @@ struct Resolved {
     scope: Option<ChoiceScope>,
     arms: Vec<VariantArm>,
     branches: Vec<Branch>,
-    spellings: Vec<Vec<Spelling>>,
+    /// The tags of `arms`.
+    names: HashSet<String>,
+    spellings: HashSet<Vec<Spelling>>,
     /// The name of each tag with its record, for the names recorder.
     tags: Vec<(crate::names::DefinitionId, usize)>,
 }
@@ -28,7 +35,7 @@ struct BranchHead {
 /// What a pattern matches, up to whitespace and the names, bounds and
 /// limits of its captures: two patterns with equal spellings match the
 /// same items.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Hash)]
 enum Spelling {
     /// Literal text with each run of blanks as one space and none beside a
     /// colon.
@@ -135,7 +142,7 @@ impl Resolver<'_> {
                 "only the last branch can be the fallback",
             ));
         }
-        if resolved.arms.iter().any(|arm| arm.tag == tag.text()) {
+        if resolved.names.contains(tag.text()) {
             return Err(self.error(
                 ErrorCode::NameConflict,
                 tag.text_range(),
@@ -193,18 +200,17 @@ impl Resolver<'_> {
             if resolved.scope == Some(ChoiceScope::Token) {
                 self.token_pattern(pattern)?;
             }
-            let spelling = spelling(pattern);
-            if resolved.spellings.contains(&spelling) {
+            if !resolved.spellings.insert(spelling(pattern)) {
                 return Err(self.error(
                     ErrorCode::NameConflict,
                     pattern.span,
                     "an earlier pattern matches the same items",
                 ));
             }
-            resolved.spellings.push(spelling);
         }
         let tag_id = self.name_tag(tag, &block.fields);
         resolved.tags.extend(tag_id.map(|id| (id, record)));
+        resolved.names.insert(tag.text().into());
         resolved.arms.push(VariantArm {
             tag: tag.text().into(),
             fields: block.fields.clone(),
@@ -233,11 +239,19 @@ impl Resolver<'_> {
         if !tags.is_empty() {
             self.produce(span(node), || Producer::Variant(tags));
         }
+        let leading = (branches.len() > FEW_BRANCHES).then(|| {
+            let leading = branches.iter().map(|branch| match &branch.pattern {
+                Some(pattern) => pattern.leading_text(),
+                None => String::new(),
+            });
+            Prefixes::new(leading.zip(0..))
+        });
         Ok(Reader {
             kind: ReaderKind::Choice(Box::new(Choice {
                 keyword,
                 scope: scope.unwrap_or(ChoiceScope::Token),
                 branches,
+                leading,
             })),
             schema: Schema::Variant(arms),
             span: span(node),

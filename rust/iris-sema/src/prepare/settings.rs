@@ -1,14 +1,20 @@
 //! Settings: their placement before the first executable statement, and
 //! their prefixes and separators.
-use super::{Resolver, Settings, tokens};
+use super::{Resolver, tokens};
 use crate::{Error, ErrorCode};
 use gecode_iris_syntax::{DecodedString, SyntaxKind as K, SyntaxNode, TextRange};
+use std::{
+    collections::BTreeSet,
+    ops::Bound::{Excluded, Included, Unbounded},
+};
 
 /// The settings seen so far, whether anything came before, and whether an
 /// executable statement did.
 #[derive(Default)]
 pub(super) struct Placement {
     seen: Vec<String>,
+    /// The comment and stop prefixes, none of which starts another.
+    prefixes: BTreeSet<String>,
     preceded: bool,
     started: bool,
 }
@@ -69,13 +75,13 @@ impl Resolver<'_> {
         match name.as_str() {
             "comment" => {
                 for (prefix, span) in strings {
-                    self.prefix(&prefix, span)?;
+                    self.prefix(&prefix, span, placement)?;
                     self.settings.comments.push(prefix);
                 }
             }
             "stop" => {
                 let (prefix, span) = strings.into_iter().next().expect("stop prefix");
-                self.prefix(&prefix, span)?;
+                self.prefix(&prefix, span, placement)?;
                 self.settings.stop = Some(prefix);
             }
             "separators" => {
@@ -100,7 +106,12 @@ impl Resolver<'_> {
         Ok(())
     }
     /// Check a comment or stop prefix against the prefixes before it.
-    fn prefix(&self, prefix: &str, span: TextRange) -> Result<(), Error> {
+    fn prefix(
+        &self,
+        prefix: &str,
+        span: TextRange,
+        placement: &mut Placement,
+    ) -> Result<(), Error> {
         if prefix.is_empty() {
             return Err(self.error(
                 ErrorCode::Syntax(gecode_iris_syntax::DiagnosticCode::Pattern),
@@ -108,11 +119,14 @@ impl Resolver<'_> {
                 "empty line prefix",
             ));
         }
-        let Settings { comments, stop, .. } = &self.settings;
-        if comments
-            .iter()
-            .chain(stop)
-            .any(|earlier| earlier.starts_with(prefix) || prefix.starts_with(earlier.as_str()))
+        // Between a prefix and the texts it starts, the order has only other
+        // texts it starts, so an overlap shows at a neighbour.
+        let earlier = &placement.prefixes;
+        let next = earlier.range::<str, _>((Included(prefix), Unbounded));
+        let previous = earlier.range::<str, _>((Unbounded, Excluded(prefix)));
+        let (next, previous) = (next.min(), previous.max());
+        if next.is_some_and(|next| next.starts_with(prefix))
+            || previous.is_some_and(|previous| prefix.starts_with(previous.as_str()))
         {
             return Err(self.error(
                 ErrorCode::NameConflict,
@@ -120,6 +134,7 @@ impl Resolver<'_> {
                 "line prefix overlaps an earlier prefix",
             ));
         }
+        placement.prefixes.insert(prefix.to_owned());
         Ok(())
     }
 }

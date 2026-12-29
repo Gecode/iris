@@ -34,9 +34,10 @@ impl<'a> Execution<'a> {
         let Some(item) = item else {
             return Err(self.cursor_error("E-INPUT-MISSING", "expected an item", choice.keyword));
         };
+        let arms = self.candidates(choice, item.clone())?;
         let mut selected = None;
-        for (arm, branch) in choice.branches.iter().enumerate() {
-            match &branch.pattern {
+        for arm in arms {
+            match &choice.branches[arm].pattern {
                 Some(pattern) => {
                     if let Some(captures) = self.spelled(pattern, item.clone())? {
                         selected = Some((arm, captures));
@@ -63,6 +64,27 @@ impl<'a> Execution<'a> {
             entry,
             item,
         })
+    }
+    /// The branches of `choice`, in order, that can match `item`: with a
+    /// leading index those whose leading text starts it, and otherwise all.
+    fn candidates(
+        &mut self,
+        choice: &Choice,
+        item: Range<usize>,
+    ) -> Result<impl Iterator<Item = usize> + use<>, Failure> {
+        let mut few = 0..0;
+        let mut found = Vec::new();
+        match &choice.leading {
+            None => few = 0..choice.branches.len(),
+            Some(leading) => {
+                let item = &self.cursor.bytes[item];
+                let compared = leading.walk(item, |branch, _| found.push(branch));
+                self.charge()?;
+                self.charge_bytes(compared)?;
+                found.sort_unstable();
+            }
+        }
+        Ok(few.chain(found))
     }
     /// Read the `selected` arm of the variant `column`. Readers nest
     /// through this function, so the work before and after the arm's

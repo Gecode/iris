@@ -6,7 +6,7 @@
 //! cut back to their length at the definition.
 use super::{
     LineContext, Reader, Schema,
-    facts::{Alias, Path},
+    facts::{Alias, FactList, Path},
     readers::LayoutTree,
 };
 use gecode_iris_syntax::SyntaxNode;
@@ -14,7 +14,7 @@ use std::{collections::HashMap, sync::Arc};
 
 #[derive(Debug, Clone)]
 pub(super) enum Entry {
-    Value { slot: usize, schema: Schema },
+    Value { slot: usize, schema: Arc<Schema> },
     Type(usize),
 }
 /// What preparation knows about a value binding besides its schema.
@@ -39,7 +39,7 @@ struct Scope {
     known: Vec<Known>,
     /// The tag and literal facts that hold from where they were established
     /// to the end of the scope.
-    facts: Vec<Path>,
+    facts: FactList,
     /// The number of facts a lookup sees.
     visible_facts: usize,
 }
@@ -80,12 +80,15 @@ impl Scopes {
         self.scopes[level].names.contains_key(name)
     }
     /// Bind a value in the innermost scope and return its slot.
-    pub fn bind_value(&mut self, name: &str, schema: Schema) -> usize {
+    pub fn bind_value(&mut self, name: &str, schema: impl Into<Arc<Schema>>) -> usize {
         let scope = self.scopes.last_mut().expect("a scope");
         let slot = scope.known.len();
         scope.known.push(Known::default());
         scope.names.insert(name.into(), scope.entries.len());
-        scope.entries.push(Entry::Value { slot, schema });
+        scope.entries.push(Entry::Value {
+            slot,
+            schema: schema.into(),
+        });
         slot
     }
     /// The slot the next value bound in the innermost scope takes.
@@ -119,11 +122,23 @@ impl Scopes {
             .facts
             .truncate(kept);
     }
-    /// The visible tag and literal facts.
-    pub fn facts(&self) -> impl Iterator<Item = &Path> {
-        self.scopes
-            .iter()
-            .flat_map(|scope| &scope.facts[..scope.visible_facts.min(scope.facts.len())])
+    /// The first visible tag or literal fact with `key`, with the level of
+    /// its scope and its position there.
+    pub fn fact(&self, key: &Path) -> Option<((usize, usize), &Path)> {
+        self.scopes.iter().enumerate().find_map(|(level, scope)| {
+            let (position, fact) = scope.facts.find(key, scope.visible_facts)?;
+            Some(((level, position), fact))
+        })
+    }
+    /// Whether an open scope binds `name` to a field of `record`, whose
+    /// fields are all bound while its statements are resolved.
+    pub fn names_field(&self, record: usize, name: &str) -> bool {
+        self.scopes.iter().any(|scope| {
+            scope.names.get(name).is_some_and(|entry| {
+                matches!(&scope.entries[*entry], Entry::Value { slot, .. }
+                    if scope.known[*slot].field.is_some_and(|field| field.0 == record))
+            })
+        })
     }
     /// Define a named reader in the innermost scope, seeing what is visible
     /// now and not itself.

@@ -188,11 +188,13 @@ impl Column {
                 };
                 let mut kept = Vec::with_capacity(public.len());
                 let mut renumbered = vec![usize::MAX; storage.len()];
+                let mut tags = storage.iter();
+                let mut arm = usize::MAX;
                 for (at, public) in public.iter().enumerate() {
-                    let arm = storage
-                        .iter()
+                    let skipped = tags
                         .position(|arm| arm.tag == public.tag)
                         .expect("a public arm is a storage arm");
+                    arm = arm.wrapping_add(skipped + 1);
                     renumbered[arm] = at;
                     kept.push((arm, arms[arm]));
                 }

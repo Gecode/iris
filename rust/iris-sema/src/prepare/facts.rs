@@ -14,18 +14,19 @@ use super::{
     Quantifier, Resolver, Schema, UnaryOperator, statements::Fields,
 };
 use crate::BigInt;
+use std::collections::{BTreeSet, HashMap};
 
 /// A path from a value binding through record fields, variant members and,
 /// for a fact lifted from an unfiltered `all`, through every element of an
 /// array. A tag fact ends in the tag.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(super) struct Path {
     level: usize,
     slot: usize,
     steps: Vec<Step>,
 }
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Step {
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(super) enum Step {
     Field(usize),
     /// The field of this name in whichever arm of a variant has it.
     Member(String),
@@ -36,10 +37,14 @@ enum Step {
     Equal(Literal),
     /// The scalar differs from this literal.
     Unequal(Literal),
+    /// Any [`Tag`](Self::Tag), in the [key](Path::key) of a fact.
+    AnyTag,
+    /// Any [`Equal`](Self::Equal), in the [key](Path::key) of a fact.
+    AnyEqual,
 }
 /// A literal that a scalar is compared with for equality.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Literal {
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(super) enum Literal {
     Int(i64),
     BigInt(BigInt),
     String(String),
@@ -70,14 +75,78 @@ impl Path {
         path.steps.push(step);
         path
     }
+    /// What an index files this fact under: a tag or an equality under its
+    /// value's path alone, since the first of either decides every test of
+    /// that value, and any other fact under itself.
+    fn key(&self) -> Self {
+        let mut key = self.clone();
+        match key.steps.last_mut() {
+            Some(last @ Step::Tag(_)) => *last = Step::AnyTag,
+            Some(last @ Step::Equal(_)) => *last = Step::AnyEqual,
+            _ => {}
+        }
+        key
+    }
+}
+/// Facts in the order they were established, with the first of each
+/// [key](Path::key), so that a lookup does not scan them.
+#[derive(Debug, Default)]
+pub(super) struct FactList {
+    facts: Vec<Path>,
+    first: HashMap<Path, usize>,
+}
+impl FactList {
+    pub(super) fn len(&self) -> usize {
+        self.facts.len()
+    }
+    pub(super) fn extend(&mut self, facts: impl IntoIterator<Item = Path>) {
+        for fact in facts {
+            self.first.entry(fact.key()).or_insert(self.facts.len());
+            self.facts.push(fact);
+        }
+    }
+    /// Drop the facts after the first `kept`.
+    pub(super) fn truncate(&mut self, kept: usize) {
+        while self.facts.len() > kept {
+            let fact = self.facts.pop().expect("a fact to drop");
+            let key = fact.key();
+            if self.first.get(&key) == Some(&self.facts.len()) {
+                self.first.remove(&key);
+            }
+        }
+    }
+    /// The first fact with `key` among the first `visible`, and its
+    /// position.
+    pub(super) fn find(&self, key: &Path, visible: usize) -> Option<(usize, &Path)> {
+        let position = *self.first.get(key)?;
+        (position < visible).then(|| (position, &self.facts[position]))
+    }
 }
 /// A `required when` arm: its condition and the record field it fills.
 #[derive(Debug, Clone)]
 pub(super) struct Requirement {
     pub condition: Expression,
+    /// The named tests that the condition uses, also through others, by
+    /// level and slot: each after those it uses.
+    tests: Vec<(usize, usize)>,
     /// The record's number and the field's index.
     pub field: (usize, usize),
 }
+/// The `required when` arms, with the keys of the facts that can decide
+/// each condition, so that a check visits only the arms it can decide.
+#[derive(Debug, Default)]
+pub(super) struct Requirements {
+    all: Vec<Requirement>,
+    /// The requirements by their record and the key of a fact.
+    decided_by: HashMap<(usize, Path), Vec<usize>>,
+}
+impl Requirements {
+    pub(super) fn len(&self) -> usize {
+        self.all.len()
+    }
+}
+/// The values of the named tests decided so far, by level and slot.
+type Tests = HashMap<(usize, usize), Option<bool>>;
 /// The paths that a boolean guarantees present when it is true and when it
 /// is false.
 #[derive(Debug, Clone, Default)]
@@ -105,7 +174,7 @@ impl Facts {
 impl Resolver<'_> {
     /// What a binding of `expression` stands for in later facts.
     pub(super) fn alias(&self, expression: &Expression) -> Option<Alias> {
-        if expression.schema == Schema::Bool {
+        if *expression.schema == Schema::Bool {
             Some(Alias::Test(
                 self.facts(expression),
                 Box::new(expression.clone()),
@@ -127,80 +196,212 @@ impl Resolver<'_> {
     }
     /// The tag that a known fact gives the variant `expression` names.
     pub(super) fn known_tag(&self, expression: &Expression) -> Option<String> {
-        let path = self.path(expression)?;
-        self.scopes.facts().find_map(|fact| {
-            let (last, steps) = fact.steps.split_last()?;
-            match last {
-                Step::Tag(tag)
-                    if fact.level == path.level
-                        && fact.slot == path.slot
-                        && steps == path.steps =>
-                {
-                    Some(tag.clone())
-                }
-                _ => None,
-            }
-        })
+        let key = self.path(expression)?.with(Step::AnyTag);
+        match self.scopes.fact(&key)?.1.steps.last() {
+            Some(Step::Tag(tag)) => Some(tag.clone()),
+            _ => unreachable!("a tag fact"),
+        }
     }
     /// Make the fields of `target`'s record that a passed check guarantees
     /// present required in their public schemas, and the variants it gives
     /// a tag that arm alone. Facts about other records, including enclosing
     /// ones, stay local to the check.
-    pub(super) fn narrow(&self, condition: &Expression, target: &mut Fields<'_>) {
+    pub(super) fn narrow(&mut self, condition: &Expression, target: &mut Fields<'_>) {
         let guaranteed = self.facts(condition).when_true;
         for path in &guaranteed {
+            // A fact that a literal test gives comes with its value's
+            // presence.
+            if matches!(path.steps.last(), Some(Step::Equal(_) | Step::Unequal(_))) {
+                continue;
+            }
             let field = self
                 .scopes
                 .known(path.level, path.slot)
                 .and_then(|known| known.field);
             if let Some((record, field)) = field
                 && record == target.record
+                && self.narrowed.insert((record, field, path.steps.clone()))
             {
                 require(&mut target.public[field], &path.steps);
             }
         }
-        self.require_decided(&guaranteed, target);
+        self.require_guaranteed(guaranteed, target);
+    }
+    /// Add the `required when` arm with `condition` that fills `field`.
+    pub(super) fn add_requirement(&mut self, condition: Expression, field: (usize, usize)) {
+        let mut keys = Vec::new();
+        let mut pending = Vec::new();
+        self.deciding(&condition, &mut keys, &mut pending);
+        let mut tests = BTreeSet::new();
+        while let Some(test) = pending.pop() {
+            if tests.insert(test)
+                && let Some(condition) = self.named_test(test)
+            {
+                self.deciding(condition, &mut keys, &mut pending);
+            }
+        }
+        let requirement = Requirement {
+            condition,
+            tests: tests.into_iter().collect(),
+            field,
+        };
+        let index = self.requirements.all.len();
+        for key in keys {
+            let arms = self
+                .requirements
+                .decided_by
+                .entry((requirement.field.0, key))
+                .or_default();
+            if arms.last() != Some(&index) {
+                arms.push(index);
+            }
+        }
+        self.requirements.all.push(requirement);
     }
     /// Make each `required when` field of `target`'s record required whose
-    /// condition the visible facts and `guaranteed` decide true.
-    pub(super) fn require_decided(&self, guaranteed: &[Path], target: &mut Fields<'_>) {
-        let known: Vec<Path> = self.scopes.facts().chain(guaranteed).cloned().collect();
-        for requirement in &self.requirements {
-            let (record, field) = requirement.field;
-            if record == target.record && self.decided(&requirement.condition, &known) == Some(true)
-            {
-                require(&mut target.public[field], &[]);
+    /// condition the visible facts decide true, of the requirements after
+    /// the first `first`. A later check visits those that its own facts can
+    /// decide, so each fact counts from where it is established.
+    pub(super) fn require_decided(&self, first: usize, target: &mut Fields<'_>) {
+        let none = FactList::default();
+        let mut tests = Tests::new();
+        for requirement in &self.requirements.all[first..] {
+            if requirement.field.0 == target.record {
+                self.require_if_decided(requirement, &none, &mut tests, target);
             }
         }
     }
-    /// The value `condition` has wherever the facts `known` hold, when they
-    /// decide it: through presence, tags, literal equality, negation,
-    /// conjunction, disjunction and named tests.
-    fn decided(&self, condition: &Expression, known: &[Path]) -> Option<bool> {
+    /// Make each `required when` field of `target`'s record required whose
+    /// condition the visible facts and `guaranteed` decide true.
+    fn require_guaranteed(&self, guaranteed: Vec<Path>, target: &mut Fields<'_>) {
+        if self.requirements.all.is_empty() {
+            return;
+        }
+        let mut facts = FactList::default();
+        facts.extend(guaranteed);
+        let mut tests = Tests::new();
+        for fact in &facts.facts {
+            let key = fact.key();
+            // An earlier tag or value of the same path decides already.
+            if self.scopes.fact(&key).is_some() {
+                continue;
+            }
+            let Some(arms) = self.requirements.decided_by.get(&(target.record, key)) else {
+                continue;
+            };
+            for arm in arms {
+                self.require_if_decided(&self.requirements.all[*arm], &facts, &mut tests, target);
+            }
+        }
+    }
+    /// Require the field of `requirement` if the facts decide its condition
+    /// true. `tests` keeps the named tests that they decide, since a chain of
+    /// them can be long.
+    fn require_if_decided(
+        &self,
+        requirement: &Requirement,
+        guaranteed: &FactList,
+        tests: &mut Tests,
+        target: &mut Fields<'_>,
+    ) {
+        let public = &mut target.public[requirement.field.1];
+        if !matches!(public, Schema::Optional(_)) {
+            return;
+        }
+        for test in &requirement.tests {
+            if !tests.contains_key(test) {
+                let condition = self.named_test(*test);
+                let value =
+                    condition.and_then(|condition| self.decided(condition, guaranteed, tests));
+                tests.insert(*test, value);
+            }
+        }
+        if self.decided(&requirement.condition, guaranteed, tests) == Some(true) {
+            require(public, &[]);
+        }
+    }
+    /// The condition that the binding in `slot` of `level` names, if it is a
+    /// named test.
+    fn named_test(&self, (level, slot): (usize, usize)) -> Option<&Expression> {
+        match &self.scopes.known(level, slot)?.alias {
+            Some(Alias::Test(_, test)) => Some(test),
+            _ => None,
+        }
+    }
+    /// The first fact with `key`, visible or else `guaranteed`, with its
+    /// place in their order.
+    fn first_fact<'f>(
+        &'f self,
+        key: &Path,
+        guaranteed: &'f FactList,
+    ) -> Option<((usize, usize), &'f Path)> {
+        self.scopes.fact(key).or_else(|| {
+            guaranteed
+                .find(key, usize::MAX)
+                .map(|(position, fact)| ((usize::MAX, position), fact))
+        })
+    }
+    /// Add to `keys` the keys of the facts that [`decided`](Self::decided)
+    /// looks up for `condition` itself, and to `tests` the bindings it uses.
+    fn deciding(
+        &self,
+        condition: &Expression,
+        keys: &mut Vec<Path>,
+        tests: &mut Vec<(usize, usize)>,
+    ) {
         match &condition.kind {
-            E::Bool(value) => Some(*value),
-            E::Binding { level, slot } => {
-                let alias = self
-                    .scopes
-                    .known(*level, *slot)
-                    .and_then(|known| known.alias.as_ref());
-                match alias {
-                    Some(Alias::Test(_, test)) => self.decided(test, known),
-                    _ => None,
+            E::Binding { level, slot } => tests.push((*level, *slot)),
+            E::Unary { operand, .. } => self.deciding(operand, keys, tests),
+            E::Binary {
+                operator: BinaryOperator::Logical(_),
+                left,
+                right,
+                ..
+            } => {
+                self.deciding(left, keys, tests);
+                self.deciding(right, keys, tests);
+            }
+            E::Present { argument, .. } => keys.extend(self.path(argument)),
+            E::TagTest { operand, .. } => {
+                keys.extend(self.path(operand).map(|path| path.with(Step::AnyTag)));
+            }
+            E::Binary { left, right, .. } => {
+                if let Some((path, literal)) = self.literal_comparison(left, right) {
+                    keys.push(path.with(Step::AnyEqual));
+                    keys.push(path.with(Step::Unequal(literal)));
                 }
             }
+            _ => {}
+        }
+    }
+    /// The value `condition` has wherever the visible facts and
+    /// `guaranteed` hold, when they decide it: through presence, tags,
+    /// literal equality, negation, conjunction, disjunction and the named
+    /// `tests` it uses.
+    fn decided(
+        &self,
+        condition: &Expression,
+        guaranteed: &FactList,
+        tests: &Tests,
+    ) -> Option<bool> {
+        match &condition.kind {
+            E::Bool(value) => Some(*value),
+            E::Binding { level, slot } => tests.get(&(*level, *slot)).copied().flatten(),
             E::Unary {
                 operator: UnaryOperator::Not,
                 operand,
                 ..
-            } => self.decided(operand, known).map(|value| !value),
+            } => self.decided(operand, guaranteed, tests).map(|value| !value),
             E::Binary {
                 operator: BinaryOperator::Logical(logical),
                 left,
                 right,
                 ..
             } => {
-                let (left, right) = (self.decided(left, known), self.decided(right, known));
+                let (left, right) = (
+                    self.decided(left, guaranteed, tests),
+                    self.decided(right, guaranteed, tests),
+                );
                 let decisive = *logical == LogicalOperator::Or;
                 if left == Some(decisive) || right == Some(decisive) {
                     Some(decisive)
@@ -212,23 +413,15 @@ impl Resolver<'_> {
             }
             E::Present { argument, .. } => {
                 let path = self.path(argument)?;
-                known.contains(&path).then_some(true)
+                self.first_fact(&path, guaranteed).map(|_| true)
             }
             E::TagTest { operand, arm } => {
-                let path = self.path(operand)?;
+                let key = self.path(operand)?.with(Step::AnyTag);
                 let Schema::Variant(arms) = operand.schema.required() else {
                     unreachable!("a tag test of a variant")
                 };
-                known.iter().find_map(|fact| match fact.steps.split_last() {
-                    Some((Step::Tag(tag), steps))
-                        if fact.level == path.level
-                            && fact.slot == path.slot
-                            && steps == path.steps =>
-                    {
-                        Some(*tag == arms[*arm].tag)
-                    }
-                    _ => None,
-                })
+                let (_, fact) = self.first_fact(&key, guaranteed)?;
+                Some(fact.steps.last() == Some(&Step::Tag(arms[*arm].tag.clone())))
             }
             E::Binary {
                 operator:
@@ -240,22 +433,16 @@ impl Resolver<'_> {
                 ..
             } => {
                 let (path, literal) = self.literal_comparison(left, right)?;
-                let equal = known
-                    .iter()
-                    .find_map(|fact| match fact.steps.split_last() {
-                        Some((step, steps))
-                            if fact.level == path.level
-                                && fact.slot == path.slot
-                                && steps == path.steps =>
-                        {
-                            match step {
-                                Step::Equal(value) => Some(*value == literal),
-                                Step::Unequal(value) if *value == literal => Some(false),
-                                _ => None,
-                            }
-                        }
-                        _ => None,
-                    })?;
+                let value = self.first_fact(&path.with(Step::AnyEqual), guaranteed);
+                let unequal = path.with(Step::Unequal(literal.clone()));
+                let equal = match (value, self.first_fact(&unequal, guaranteed)) {
+                    (None, None) => return None,
+                    // The earlier of the two decides.
+                    (Some((at, fact)), other) if other.is_none_or(|(other, _)| at < other) => {
+                        fact.steps.last() == Some(&Step::Equal(literal))
+                    }
+                    _ => false,
+                };
                 Some(equal == (*operator == ComparisonOperator::Equal))
             }
             _ => None,

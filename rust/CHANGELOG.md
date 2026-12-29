@@ -249,6 +249,14 @@
 
 ### Library
 
+- Preparation takes time near linear in the arms, branches, labels, names,
+  named tests and comment prefixes of a reader spec: 4,000 arms with a
+  `required when` condition took over six seconds and take 60 ms. A chain of
+  tests that each use the one before twice no longer doubles the time per
+  test, and a long chain no longer overflows the stack. A section header is
+  found by one walk of its line, and a branch of a choice with more than
+  eight by one walk of the text that its pattern starts with. The work charged
+  for both bounds the bytes compared.
 - `gecode_iris::build` accepts a choice whose arms give one field different
   value types or depths: `build()` checks a handle against the arm it was made
   in, where it refused the handle of every such field. The new

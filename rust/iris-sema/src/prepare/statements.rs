@@ -209,7 +209,7 @@ impl Resolver<'_> {
     /// exact decimal is an int in units, and its key has no places.
     fn instance_key(&mut self, node: &SyntaxNode) -> Result<Expression, Error> {
         let mut key = self.value_path(node)?;
-        key.schema = key.schema.unscaled();
+        key.schema = key.schema.unscaled().into();
         if !matches!(key.schema.required(), Schema::Int | Schema::String) {
             return Err(self.error(
                 ErrorCode::Type,
@@ -440,7 +440,7 @@ impl Resolver<'_> {
         let text = name.text();
         let spliced = target.enclosing.is_some_and(|level| {
             (!target.fresh && self.scopes.declares_at(level, text))
-                || target.fields.iter().any(|f| f.name == text)
+                || self.scopes.names_field(target.record, text)
         });
         if self.scopes.declares(text) || spliced {
             return Err(self.error(

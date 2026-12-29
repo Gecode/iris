@@ -6,10 +6,8 @@
 //! a use makes the earlier arm a prerequisite of the later arm's header.
 use super::{
     Arm, Commit, Constant, Count, DefaultValue, Expression, ExpressionKind as E, Label,
-    LineContext, Occurrence, Pattern, PatternItem, Reader, ReaderKind, Resolver, Schema, Sections,
-    Statement, Target, Terminator,
-    facts::Requirement,
-    keyword,
+    LineContext, Occurrence, Pattern, PatternItem, Prefixes, Reader, ReaderKind, Resolver, Schema,
+    Sections, Statement, Target, Terminator, keyword,
     readers::{layout_tree, public},
     span,
     statements::Fields,
@@ -17,6 +15,7 @@ use super::{
 };
 use crate::{Error, ErrorCode, decimal_units};
 use gecode_iris_syntax::{DecodedString, DiagnosticCode, SyntaxKind as K, SyntaxNode, TextRange};
+use std::collections::BTreeSet;
 
 /// A use of the value in `slot` of scope `level`, at `span`.
 struct Use {
@@ -36,14 +35,22 @@ impl Resolver<'_> {
         let level = self.scopes.level();
         let slot = self.scopes.next_slot();
         let mut arms = Vec::new();
+        // The slots of the bound arms ascend.
         let mut slots = Vec::new();
+        let requirements = self.requirements.len();
         for arm in node.children().filter(|child| child.kind() == K::Arm) {
             let bound = self.scopes.next_slot();
             let arm = self.arm(&arm, target, context)?;
-            slots.push(arm.target.as_ref().map(|_| bound));
+            if arm.target.is_some() {
+                slots.push((bound, arms.len()));
+            }
             arms.push(arm);
         }
-        self.disjoint(&arms)?;
+        let labels = Prefixes::new(arms.iter().enumerate().flat_map(|(at, arm)| {
+            let texts = arm.labels.iter().enumerate();
+            texts.map(move |(label, Label { text, .. })| (text.clone(), (at, label)))
+        }));
+        self.disjoint(&arms, &labels)?;
         for index in 0..arms.len() {
             let mut uses = Vec::new();
             reader_uses(&arms[index].reader, &mut uses);
@@ -51,11 +58,12 @@ impl Resolver<'_> {
                 expression_uses(lower, &mut uses);
                 expression_uses(upper, &mut uses);
             }
-            let mut prerequisites = Vec::new();
+            let mut prerequisites = BTreeSet::new();
             for used in uses.iter().filter(|used| used.level == level) {
-                let Some(earlier) = slots.iter().position(|bound| *bound == Some(used.slot)) else {
+                let Ok(bound) = slots.binary_search_by_key(&used.slot, |(slot, _)| *slot) else {
                     continue;
                 };
+                let earlier = slots[bound].1;
                 if !matches!(
                     arms[earlier].occurrence,
                     Occurrence::Required | Occurrence::Default(_)
@@ -66,12 +74,9 @@ impl Resolver<'_> {
                         "a section arm can only use an earlier arm that occurs exactly once",
                     ));
                 }
-                if !prerequisites.contains(&earlier) {
-                    prerequisites.push(earlier);
-                }
+                prerequisites.insert(earlier);
             }
-            prerequisites.sort_unstable();
-            arms[index].prerequisites = prerequisites;
+            arms[index].prerequisites = prerequisites.into_iter().collect();
         }
         let until = keyword(node, "until").expect("until keyword");
         let terminator = match node.children().find(|child| child.kind() == K::Pattern) {
@@ -91,12 +96,13 @@ impl Resolver<'_> {
         };
         // Facts that hold before the sections can decide a `required when`
         // condition, guaranteeing its arm once the sections close.
-        self.require_decided(&[], target);
+        self.require_decided(requirements, target);
         Ok(Statement::Sections(Box::new(Sections {
             keyword: sections_keyword,
             terminator,
             skip_other: keyword(node, "skip").is_some(),
             arms,
+            labels,
             slot,
         })))
     }
@@ -205,10 +211,7 @@ impl Resolver<'_> {
             field: self.declare_field(&name, &schema, public, layouts, sources, target),
         });
         if let (Some(arm), Occurrence::RequiredWhen(condition)) = (&target, &occurrence) {
-            self.requirements.push(Requirement {
-                condition: condition.clone(),
-                field: (record, arm.field),
-            });
+            self.add_requirement(condition.clone(), (record, arm.field));
         }
         Ok(Arm {
             target,
@@ -316,34 +319,50 @@ impl Resolver<'_> {
             _ => false,
         }
     }
-    /// Fail at the later of two labels that one line could match, except
-    /// that an `after` label may equal an inline one: it wins on a bare line.
-    fn disjoint(&self, arms: &[Arm]) -> Result<(), Error> {
-        let labels: Vec<_> = arms
-            .iter()
-            .flat_map(|arm| arm.labels.iter().map(|label| (label, arm.after)))
-            .collect();
-        for (at, (label, after)) in labels.iter().enumerate() {
-            let text = &label.text;
-            for (earlier, earlier_after) in &labels[..at] {
-                let other = &earlier.text;
-                let overlap = match (after, earlier_after) {
-                    (false, false) => covers(text, other) || covers(other, text),
-                    (true, true) => text == other,
-                    // A bare line equal to the `after` label matches both.
-                    (true, false) => text != other && covers(text, other),
-                    (false, true) => text != other && covers(other, text),
-                };
-                if overlap {
-                    return Err(self.error(
-                        ErrorCode::NameConflict,
-                        label.span,
-                        "this label overlaps an earlier label of these sections",
-                    ));
+    /// Fail at the first label that one line could match besides an earlier
+    /// one, except that an `after` label may equal an inline one: it wins on
+    /// a bare line.
+    fn disjoint(&self, arms: &[Arm], labels: &Prefixes<(usize, usize)>) -> Result<(), Error> {
+        let mut first: Option<(usize, usize)> = None;
+        // The inline labels that the current one starts with, shortest
+        // first, each at its first place. They sort before it.
+        let mut starts: Vec<(&str, (usize, usize))> = Vec::new();
+        let mut last_after = None;
+        for (text, place) in labels.sorted() {
+            let (text, after) = (text.as_str(), arms[place.0].after);
+            while starts
+                .pop_if(|(start, _)| !text.starts_with(*start))
+                .is_some()
+            {}
+            let inline = starts.iter().filter(|(start, _)| {
+                if start.len() == text.len() {
+                    !after
+                } else {
+                    start.ends_with(':') || text[start.len()..].starts_with([' ', ':'])
                 }
+            });
+            let mut overlap = inline.map(|(_, start)| *start).min();
+            if after {
+                if last_after == Some(text) {
+                    overlap = Some(*place);
+                }
+                last_after = Some(text);
+            } else if starts.last().is_none_or(|(start, _)| *start != text) {
+                starts.push((text, *place));
+            }
+            if let Some(other) = overlap {
+                let later = other.max(*place);
+                first = Some(first.map_or(later, |first| first.min(later)));
             }
         }
-        Ok(())
+        match first {
+            None => Ok(()),
+            Some((arm, label)) => Err(self.error(
+                ErrorCode::NameConflict,
+                arms[arm].labels[label].span,
+                "this label overlaps an earlier label of these sections",
+            )),
+        }
     }
     /// How a line commits to the terminator `pattern`: its leading literal
     /// word, or a leading int capture.
@@ -396,12 +415,6 @@ impl Resolver<'_> {
 fn normalized(label: &str) -> String {
     let words: Vec<_> = label.split([' ', '\t']).filter(|w| !w.is_empty()).collect();
     words.join(" ").replace(" :", ":").replace(": ", ":")
-}
-/// Whether a line matching the normalized label `long` also matches
-/// `short`: equal, or `short` followed by a token boundary or a colon.
-fn covers(long: &str, short: &str) -> bool {
-    long.strip_prefix(short)
-        .is_some_and(|rest| rest.is_empty() || short.ends_with(':') || rest.starts_with([' ', ':']))
 }
 /// The value bindings `reader` uses anywhere, including in readers and
 /// branches that might not run.

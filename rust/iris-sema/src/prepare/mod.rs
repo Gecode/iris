@@ -10,10 +10,12 @@ mod facts;
 mod labels;
 mod naming;
 mod patterns;
+mod prefixes;
 mod readers;
 mod scope;
 mod sections;
 mod settings;
+mod shapes;
 mod statements;
 
 use crate::{BigInt, Error, ErrorCode, Library, names};
@@ -23,7 +25,8 @@ use gecode_iris_syntax::{
     SyntaxToken, TextRange,
 };
 pub use labels::Labels;
-use std::sync::Arc;
+pub use prefixes::Prefixes;
+use std::{collections::HashSet, sync::Arc};
 
 /// The type of a value in a result. Later language versions can add kinds
 /// of value, so a match outside this crate needs a wildcard arm.
@@ -260,6 +263,8 @@ pub struct Sections {
     /// Whether a line that matches no label is skipped.
     pub skip_other: bool,
     pub arms: Vec<Arm>,
+    /// Every label, by the index of its arm and its own index there.
+    pub labels: Prefixes<(usize, usize)>,
     /// The scope slot of the first bound arm. The bound arms take
     /// consecutive slots in order, and the terminator's captures follow.
     pub slot: usize,
@@ -458,6 +463,9 @@ pub struct Choice {
     /// The branches in source order. Only a final `otherwise` has no
     /// pattern.
     pub branches: Vec<Branch>,
+    /// The leading text of each branch's pattern, by the branch's index, or
+    /// `None` for the few branches that execution tests one by one.
+    pub leading: Option<Prefixes<usize>>,
 }
 /// The item a choice inspects without consuming it until a branch commits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -631,7 +639,8 @@ pub enum PatternItem {
 #[derive(Debug, Clone)]
 pub struct Expression {
     pub kind: ExpressionKind,
-    pub schema: Schema,
+    /// The type of the value, shared by the expressions that name it.
+    pub schema: Arc<Schema>,
     pub span: TextRange,
 }
 #[derive(Debug, Clone)]
@@ -721,12 +730,19 @@ pub enum ExpressionKind {
         body: Box<Expression>,
     },
 }
-/// A field name of a variant and its slot in the record of each arm that
-/// can supply it, by arm.
+/// A field name of a variant and where its arms store it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Member {
     pub name: String,
-    pub slots: Vec<Option<usize>>,
+    /// The arms that supply the field, ascending, with its slot in each.
+    pub slots: Vec<(usize, usize)>,
+}
+impl Member {
+    /// The slot of the field in arm `arm`, if that arm supplies it.
+    pub fn slot(&self, arm: usize) -> Option<usize> {
+        let at = self.slots.binary_search_by_key(&arm, |(arm, _)| *arm);
+        at.ok().map(|at| self.slots[at].1)
+    }
 }
 /// How `floor`, `ceil` and `round` choose an int.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -909,7 +925,11 @@ struct Resolver<'a> {
     /// identifies the record a field belongs to.
     records: usize,
     /// The `required when` arms resolved so far, which facts can guarantee.
-    requirements: Vec<facts::Requirement>,
+    requirements: facts::Requirements,
+    /// What the checks so far have narrowed: steps below a record's field.
+    narrowed: HashSet<(usize, usize, Vec<facts::Step>)>,
+    /// The schemas of the paths resolved so far.
+    shapes: shapes::Shapes,
     /// Where names are defined and used, when the caller asks.
     names: Option<names::Recorder>,
     /// How many readers and expressions are being resolved, one inside the
@@ -933,7 +953,9 @@ impl<'a> Resolver<'a> {
             settings: Settings::default(),
             scopes: scope::Scopes::default(),
             records: 0,
-            requirements: Vec::new(),
+            requirements: facts::Requirements::default(),
+            narrowed: HashSet::new(),
+            shapes: shapes::Shapes::default(),
             names: None,
             depth: 0,
             deepest: 0,

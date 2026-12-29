@@ -87,7 +87,7 @@ impl Execution<'_> {
             Evaluated::Stored(mut selected) => match &self.columns[selected.column] {
                 Column::Variant { tags, rows, arms } => {
                     let arm = tags[selected.row];
-                    match member.slots[arm] {
+                    match member.slot(arm) {
                         Some(slot) => self.resolve(Selection::new(
                             self.record_field(arms[arm], slot),
                             rows[selected.row],
@@ -938,10 +938,10 @@ impl Execution<'_> {
                     witness.filter(|_| direct_path(operand)),
                 ))
             }
-            UnaryOperator::Negate if expression.schema == Schema::Float => {
+            UnaryOperator::Negate if *expression.schema == Schema::Float => {
                 Ok(Evaluated::Float(-self.float(&value)))
             }
-            UnaryOperator::Negate if expression.schema == Schema::BigInt => {
+            UnaryOperator::Negate if *expression.schema == Schema::BigInt => {
                 let ScalarRef::BigInt(value) = self.scalar_of(&value) else {
                     unreachable!("prepared bigint operand")
                 };

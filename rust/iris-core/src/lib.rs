@@ -289,7 +289,7 @@ impl Spec {
             .instances
             .as_ref()
             .and_then(|instances| instances.key.as_ref())
-            .map(|key| &key.schema)
+            .map(|key| &*key.schema)
     }
 
     fn prepared(&self) -> &gecode_iris_sema::prepare::Prepared {

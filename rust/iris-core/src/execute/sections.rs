@@ -135,75 +135,38 @@ impl<'a> Execution<'a> {
             }
         }
     }
-    /// The arm whose label starts the trimmed `line`. An `after` label
-    /// matches only the whole line, and then wins over an inline label.
+    /// The arm whose label starts the trimmed `line` and ends at a token
+    /// boundary or a colon. An `after` label matches only the whole line, and
+    /// then wins over an inline label.
     fn header<'s>(
         &mut self,
         sections: &'s Sections,
         line: Range<usize>,
     ) -> Result<Option<Header<'s>>, Failure> {
-        let mut inline = None;
-        for (index, arm) in sections.arms.iter().enumerate() {
-            for label in &arm.labels {
-                self.charge()?;
-                let Some(end) = self.label_end(&label.text, line.clone()) else {
-                    continue;
-                };
-                let header = Header {
-                    arm: index,
-                    label,
-                    bytes: line.start..end,
-                };
-                if !arm.after {
-                    inline.get_or_insert(header);
-                } else if end == line.end {
-                    return Ok(Some(header));
+        let end = line.end;
+        let (mut inline, mut after) = (None, None);
+        let compared = sections.labels.walk(
+            &self.cursor.bytes[line.clone()],
+            |place @ (arm, label), length| {
+                let at = line.start + length;
+                if sections.arms[arm].after {
+                    after = after.or((at == end).then_some((place, at)));
+                } else if sections.arms[arm].labels[label].text.ends_with(':')
+                    || self.cursor.boundary(at, end)
+                    || self.cursor.bytes[at] == b':'
+                {
+                    // Separators can end several labels in one line.
+                    inline = inline.into_iter().chain([(place, at)]).min();
                 }
-            }
-        }
-        Ok(inline)
-    }
-    /// The end of the normalized `label` at the start of the trimmed
-    /// `line`, matched with pattern padding and ending at a token boundary
-    /// or a colon.
-    fn label_end(&self, label: &str, line: Range<usize>) -> Option<usize> {
-        let bytes = &self.cursor.bytes[..line.end];
-        let blanks = |mut at: usize| {
-            while at < line.end && matches!(bytes[at], b' ' | b'\t') {
-                at += 1;
-            }
-            at
-        };
-        let mut at = line.start;
-        for (index, piece) in label.split(':').enumerate() {
-            if index > 0 {
-                at = blanks(at);
-                if bytes.get(at) != Some(&b':') {
-                    return None;
-                }
-                at += 1;
-                if !piece.is_empty() {
-                    at = blanks(at);
-                }
-            }
-            for (position, word) in piece.split(' ').enumerate() {
-                if position > 0 {
-                    let next = blanks(at);
-                    if next == at {
-                        return None;
-                    }
-                    at = next;
-                }
-                if !bytes[at..].starts_with(word.as_bytes()) {
-                    return None;
-                }
-                at += word.len();
-            }
-        }
-        let boundary = label.ends_with(':')
-            || self.cursor.boundary(at, line.end)
-            || bytes.get(at) == Some(&b':');
-        boundary.then_some(at)
+            },
+        );
+        self.charge()?;
+        self.charge_bytes(compared)?;
+        Ok(after.or(inline).map(|((arm, label), at)| Header {
+            arm,
+            label: &sections.arms[arm].labels[label],
+            bytes: line.start..at,
+        }))
     }
     /// Read the arm that `header` starts.
     fn arm(&mut self, reading: &mut Reading<'a>, header: &Header<'_>) -> Result<(), Failure> {

@@ -404,18 +404,17 @@ impl Recorder {
         });
         self.fields_of(records.map(|record| (record, slot)))
     }
-    /// The definitions of a variant member that arm `i` stores in
-    /// `slots[i]`, and the sources of their values.
+    /// The definitions of a variant member that each arm of `slots` stores in
+    /// its slot, and the sources of their values.
     pub(crate) fn member(
         &self,
         sources: &RecordSources,
-        slots: &[Option<usize>],
+        slots: &[(usize, usize)],
     ) -> FieldSelection {
         let fields = sources.0.iter().flat_map(|producer| match producer {
-            Producer::Variant(arms) => arms
+            Producer::Variant(arms) => slots
                 .iter()
-                .zip(slots)
-                .filter_map(|((_, record), slot)| Some((*record, (*slot)?)))
+                .filter_map(|(arm, slot)| Some((arms.get(*arm)?.1, *slot)))
                 .collect(),
             Producer::Record(_) => Vec::new(),
         });
