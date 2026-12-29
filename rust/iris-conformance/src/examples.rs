@@ -541,10 +541,8 @@ fn check_tree(destination: &Path, files: &Files) -> Result<(), String> {
     let mut differences = Vec::new();
     for (path, bytes) in files {
         match actual_files.get(path) {
-            None => differences.push(format!("missing {}", path.display())),
-            Some(actual) if actual != bytes => {
-                differences.push(format!("changed {}", path.display()))
-            }
+            None => differences.push(format!("missing {}", shown(path))),
+            Some(actual) if actual != bytes => differences.push(format!("changed {}", shown(path))),
             _ => {}
         }
     }
@@ -552,10 +550,10 @@ fn check_tree(destination: &Path, files: &Files) -> Result<(), String> {
         .keys()
         .filter(|path| !files.contains_key(*path))
     {
-        differences.push(format!("stale {}", path.display()));
+        differences.push(format!("stale {}", shown(path)));
     }
     for path in actual_directories.difference(&expected_directories) {
-        differences.push(format!("stale directory {}", path.display()));
+        differences.push(format!("stale directory {}", shown(path)));
     }
     if differences.is_empty() {
         Ok(())
@@ -566,6 +564,11 @@ fn check_tree(destination: &Path, files: &Files) -> Result<(), String> {
             differences.join("\n")
         ))
     }
+}
+
+/// `path` with forward slashes on every system
+fn shown(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
 }
 
 fn read_tree(
