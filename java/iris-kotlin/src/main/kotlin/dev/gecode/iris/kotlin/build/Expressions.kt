@@ -349,17 +349,47 @@ public infix fun DynExpr.ne(other: String): BoolExpr = ne(other)
 /** Whether this differs from [other]: `a != b`. */
 public infix fun DynExpr.ne(other: Boolean): BoolExpr = ne(other)
 
-/** Whether this and [other] hold: `a && b`. */
+/**
+ * Whether this and [other] hold: `a && b`.
+ *
+ * All infix functions have one precedence, so `a or b and c` is `(a or b) and c`, unlike in Iris.
+ * Use parentheses, or [allOf] and [anyOf].
+ */
 public infix fun BoolExpr.and(other: BoolOperand): BoolExpr = and(other)
 
-/** Whether this or [other] holds: `a || b`. */
+/**
+ * Whether this or [other] holds: `a || b`.
+ *
+ * All infix functions have one precedence, so `a or b and c` is `(a or b) and c`, unlike in Iris.
+ * Use parentheses, or [allOf] and [anyOf].
+ */
 public infix fun BoolExpr.or(other: BoolOperand): BoolExpr = or(other)
 
-/** Whether this and [other] hold: `a && b`. */
+/** Whether this and [other] hold: `a && b`. See the `and` of [BoolExpr] for its precedence. */
 public infix fun DynExpr.and(other: Expr<*>): DynExpr = and(other)
 
-/** Whether this or [other] holds: `a || b`. */
+/** Whether this or [other] holds: `a || b`. See the `or` of [BoolExpr] for its precedence. */
 public infix fun DynExpr.or(other: Expr<*>): DynExpr = or(other)
+
+/**
+ * Whether [first] and all of [others] hold: `a && b && c`. Its arguments need no parentheses:
+ * `allOf(x ge 1, x le 9)`.
+ */
+public fun allOf(first: BoolOperand, vararg others: BoolOperand): BoolExpr =
+    others.fold(first.asBool()) { all, other -> all.and(other) }
+
+/**
+ * Whether [first] or one of [others] holds: `a || b || c`. Its arguments need no parentheses:
+ * `anyOf(size(xs) eq 1, allOf(size(xs) gt 1, min(xs) gt 0))`.
+ */
+public fun anyOf(first: BoolOperand, vararg others: BoolOperand): BoolExpr =
+    others.fold(first.asBool()) { any, other -> any.or(other) }
+
+private fun BoolOperand.asBool(): BoolExpr =
+    when (this) {
+        is BoolExpr -> this
+        is DynExpr -> asBool()
+    }
 
 /** Whether a choice took the branch with the tag [tag]: `x is tag`. */
 public infix fun RecordExpr.isTag(tag: String): BoolExpr = `is`(tag)

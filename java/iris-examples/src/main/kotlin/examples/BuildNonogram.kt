@@ -33,7 +33,7 @@ val nonogram: Spec = irisSpec {
 
 /** A line without a block has the single clue 0; any other clue is a block of cells. */
 private fun StatementScope.checkClues(lines: IntField<List<LongArray>>, message: String) {
-    val fine = over(lines).all { (size(it) eq 1) or ((size(it) gt 1) and (min(it) gt 0)) }
+    val fine = over(lines).all { anyOf(size(it) eq 1, allOf(size(it) gt 1, min(it) gt 0)) }
     check(fine, message)
 }
 

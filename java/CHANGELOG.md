@@ -31,6 +31,8 @@
   Kotlin builders: `under("nodes").float1("x")` is `float1("nodes.x")`.
 - `arrayIndexed(n)` in the Kotlin builder is an opening whose block takes the
   index: `read(jobs, arrayIndexed(n).line()) { i -> ... }`.
+- `allOf(a, b, c)` and `anyOf(a, b, c)` in the Kotlin builder are `a && b && c`
+  and `a || b || c`, without the parentheses that `and` and `or` need.
 - The package of the Java builder has `@CheckReturnValue`, so Error Prone
   reports a reader, an expression or a handle that nothing uses, such as
   `array(3, intType());` without `read` around it.

@@ -254,7 +254,7 @@ declarations.
   `+ - * / %`, prefix `-` and `!`, and `..` and `..<` for ranges of ints, bigints
   and floats. `lt le gt ge eq ne and or isTag` are infix functions. All of them
   have one precedence, below arithmetic, so `(x ge 1) and (x le 9)` needs its
-  parentheses. A number on the left of `+ - * / %` or of a comparison goes
+  parentheses. `allOf(x ge 1, x le 9)` and `anyOf(...)` do without them. A number on the left of `+ - * / %` or of a comparison goes
   through `lit`, as in `lit(2.0) * scale`.
 - **Values.** `xs.at(i)` is an element and `job[machine]` the field of a record.
   `over(xs).filter { it gt 0 }.sum { it * it }` is `sum(x in xs where x > 0: x * x)`.

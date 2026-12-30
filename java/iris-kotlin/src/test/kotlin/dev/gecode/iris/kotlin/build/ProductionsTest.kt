@@ -624,6 +624,9 @@ class ProductionsTest {
             r = -f * 1.0 - (f + 0.5) >= 0.0
             t = b != 12n && b <= b && b > 3n
             u = x == y && x >= 1 && x <= 9
+            v = x > 0 && (y == 1 || y > 2 && y < 9) && e
+            w = e || x > 0 && y > 0
+            z = e
             """
         ) {
             read(x, int())
@@ -642,6 +645,10 @@ class ProductionsTest {
             compute(boolField("r"), -f * 1.0 - (f + 0.5) ge 0.0)
             compute(boolField("t"), (b ne BigInteger.valueOf(12)) and (b le b) and (b gt 3))
             compute(boolField("u"), (x eq y) and (x ge 1) and (x le 9))
+            val either = anyOf(y eq 1, allOf(y gt 2, y lt 9))
+            compute(boolField("v"), allOf(x gt 0, either, name("e")))
+            compute(boolField("w"), anyOf(name("e"), allOf(x gt 0, y gt 0)))
+            compute(boolField("z"), anyOf(name("e")))
         }
     }
 
