@@ -860,6 +860,9 @@ impl Resolver<'_> {
         }))
     }
     /// The matrix of `head` with cells that `element` reads.
+    // The box keeps the head out of the frames that nested readers repeat. It
+    // is small enough for the lint only on a 32-bit target.
+    #[allow(clippy::boxed_local)]
     #[inline(never)]
     fn matrix_reader(
         &self,
