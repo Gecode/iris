@@ -1047,17 +1047,19 @@ fn spelling(token: &SyntaxToken) -> String {
         text.to_owned()
     }
 }
-/// The range of the number `token`, with the sign that negates an integer,
-/// and what is wrong if no value represents it.
+/// The range of the number `token`, with the sign that negates it, and what
+/// is wrong if no value represents it.
 fn unrepresentable(token: &SyntaxToken) -> Option<(TextRange, &'static str)> {
+    let negated = || {
+        token
+            .parent()
+            .filter(|literal| literal.kind() == K::Literal)
+            .and_then(|literal| literal.parent())
+            .filter(|unary| unary.kind() == K::Unary && tokens(unary)[0].text() == "-")
+    };
     match token.kind() {
         K::Integer => {
-            let negated = token
-                .parent()
-                .filter(|literal| literal.kind() == K::Literal)
-                .and_then(|literal| literal.parent())
-                .filter(|unary| unary.kind() == K::Unary && tokens(unary)[0].text() == "-");
-            let (range, text) = match negated {
+            let (range, text) = match negated() {
                 Some(unary) => (span(&unary), format!("-{}", spelling(token))),
                 None => (token.text_range(), spelling(token)),
             };
@@ -1065,10 +1067,12 @@ fn unrepresentable(token: &SyntaxToken) -> Option<(TextRange, &'static str)> {
                 .is_err()
                 .then_some((range, "integer is outside the signed 64-bit range"))
         }
-        K::Float => (!spelling(token).parse::<f64>().is_ok_and(f64::is_finite)).then_some((
-            token.text_range(),
-            "the float is beyond the finite binary64 range",
-        )),
+        K::Float => (!spelling(token).parse::<f64>().is_ok_and(f64::is_finite)).then(|| {
+            (
+                negated().map_or(token.text_range(), |unary| span(&unary)),
+                "the float is beyond the finite binary64 range",
+            )
+        }),
         _ => None,
     }
 }

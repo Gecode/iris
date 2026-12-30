@@ -1,0 +1,5 @@
+# Derivation: The span of a source number is the complete literal with its sign, for a float as for
+#   an integer: -1e309 at 4..10.
+operation = "parse"
+section = "spec/1.0/operations.md#exact-diagnostic-spans"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"

@@ -16,6 +16,8 @@
   final `rest` needs no blank before it. A portable library cannot declare a
   constant with a reserved name (`E-LIBRARY-CONSTANT`). A comparison is no
   longer accepted as the bound of a range.
+- The span of an `E-SOURCE-NUMBER` error for a float literal includes its sign,
+  as for an integer: `x = -1e309` is reported at the `-`.
 - A string that holds NUL fails dzn export with the new code
   `E-EXPORT-VALUE` at its path; it used to be written as `\x00`, where
   MiniZinc ends the string.

@@ -1334,9 +1334,8 @@ private:
       literal = big(digits, minus.start, true);
     } else {
       // The sign is part of the literal, so `-0.0` keeps it
-      literal = floating(digits);
+      literal = floating(digits, minus.start);
       literal->number = -literal->number;
-      literal->range.start = minus.start;
     }
     literal->height++;
     return literal;
@@ -1399,19 +1398,20 @@ private:
     });
   }
 
-  /// Return the float literal at `digits`, which must not overflow
-  /// binary64; a subnormal value and underflow to zero are kept
-  /// (spec/1.0/values.md, numbers)
-  [[nodiscard]] Node<Expr> floating(Bytes digits) {
+  /// Return the float literal of the digits at `digits`, whose text starts at
+  /// `start`; it must not overflow binary64, but a subnormal value and
+  /// underflow to zero are kept (spec/1.0/values.md, numbers)
+  [[nodiscard]] Node<Expr> floating(Bytes digits, std::size_t start) {
     const std::string_view spelling =
         spec_.bytes.substr(digits.start, digits.end - digits.start);
     const std::optional<double> value = parse_float(spelling);
+    const Bytes range{start, digits.end};
     if (!value)
       defer(ErrorCode::SourceNumber, "the float is outside the binary64 range",
-            digits);
+            range);
     return make_filled<Expr>([&](Expr &made) {
       made.kind = ExprKind::Float;
-      made.range = digits;
+      made.range = range;
       made.number = value.value_or(0.0);
     });
   }
@@ -1428,8 +1428,10 @@ private:
       const Bytes digits = take().range;
       return big(digits, digits.start, false);
     }
-    case TokenKind::Float:
-      return floating(take().range);
+    case TokenKind::Float: {
+      const Bytes digits = take().range;
+      return floating(digits, digits.start);
+    }
     case TokenKind::String: {
       Token &literal = take();
       return make_filled<Expr>([&](Expr &made) {
