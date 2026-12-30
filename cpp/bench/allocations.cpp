@@ -19,9 +19,10 @@ namespace {
 /// The allocations since the last reset, on the one thread of the program
 iris::bench::Allocations made; // NOLINT(*-avoid-non-const-global-variables)
 
-/// Room before each block for its size, which keeps the block aligned
+/// Room before each block for its size, which keeps the block aligned. The
+/// plain operator new promises an alignment that can exceed max_align_t's.
 std::size_t header(std::size_t alignment) {
-  return std::max(alignment, alignof(std::max_align_t));
+  return std::max<std::size_t>(alignment, __STDCPP_DEFAULT_NEW_ALIGNMENT__);
 }
 
 void *allocate(std::size_t bytes, std::size_t alignment) {
