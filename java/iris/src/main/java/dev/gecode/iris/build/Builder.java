@@ -37,6 +37,7 @@ public final class Builder {
    * @return the prepared reader spec, whose errors name the call of their statement
    * @throws BuildException if a check fails or the language rejects the reader spec
    */
+  @CanIgnoreReturnValue
   public Spec build() {
     return build(List.of());
   }
@@ -49,6 +50,7 @@ public final class Builder {
    * @throws BuildException if a check fails or the language rejects the reader spec
    * @throws IrisException if a library cannot be registered
    */
+  @CanIgnoreReturnValue
   public Spec build(List<Library> libraries) {
     Printed printed = printed();
     Spec spec;

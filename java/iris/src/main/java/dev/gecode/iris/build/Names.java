@@ -8,6 +8,7 @@ final class Names {
   private Names() {}
 
   /** Returns {@code name}, which must be an Iris name. */
+  @CanIgnoreReturnValue
   static String check(String name) {
     if (!Text.isName(name)) {
       throw unprintable("'" + name + "' is not a name; names are identifiers other than `_`");
@@ -16,6 +17,7 @@ final class Names {
   }
 
   /** Returns {@code text}, which must be Unicode text. */
+  @CanIgnoreReturnValue
   static String text(String text) {
     if (text.codePoints()
         .anyMatch(c -> c >= Character.MIN_SURROGATE && c <= Character.MAX_SURROGATE)) {

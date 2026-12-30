@@ -1127,6 +1127,7 @@ public final class Iris {
   }
 
   /** Begins a statement of the open block. */
+  @CanIgnoreReturnValue
   private static Block statement(String text, StackTraceElement site) {
     Block block = open(Takes.STATEMENTS, "a statement", site);
     block.statement(site);
@@ -1318,6 +1319,7 @@ public final class Iris {
    * @param value the value
    * @return the value by its name, for later expressions of this block
    */
+  @CanIgnoreReturnValue
   public static <S> S let(String name, Expr<S> value) {
     StackTraceElement site = Site.caller();
     Names.check(name);
@@ -1337,6 +1339,7 @@ public final class Iris {
    * @param reader the reader
    * @return the reader by its name
    */
+  @CanIgnoreReturnValue
   public static <K extends ValueKind> Reader<K> defineType(String name, Reader<K> reader) {
     return new Reader<>(type(name, reader));
   }
@@ -1349,6 +1352,7 @@ public final class Iris {
    * @param body makes the statements of the block
    * @return the reader by its name
    */
+  @CanIgnoreReturnValue
   public static Reader<ValueKind.Record> defineType(String name, Runnable body) {
     return defineType(name, block(body));
   }
@@ -1361,6 +1365,7 @@ public final class Iris {
    * @param reader the reader
    * @return the reader by its name
    */
+  @CanIgnoreReturnValue
   public static <K extends ValueKind> Scalar<K> defineType(String name, Scalar<K> reader) {
     return new Scalar<>(reader.kind(), type(name, reader));
   }

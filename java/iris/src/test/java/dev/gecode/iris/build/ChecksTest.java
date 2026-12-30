@@ -33,6 +33,7 @@ class ChecksTest {
   }
 
   /** Runs {@code body}, which sets {@code at[0]}, and checks that the failure names that line. */
+  @CanIgnoreReturnValue
   static BuildException fails(Kind kind, int[] at, Executable body) {
     BuildException failure = assertThrows(BuildException.class, body);
     assertEquals(kind, failure.kind(), failure.getMessage());
@@ -43,6 +44,7 @@ class ChecksTest {
     return failure;
   }
 
+  @CanIgnoreReturnValue
   private static BuildException fails(Kind kind, Runnable body) {
     BuildException failure = assertThrows(BuildException.class, () -> spec(body));
     assertEquals(kind, failure.kind(), failure.getMessage());
@@ -92,20 +94,21 @@ class ChecksTest {
   @Test
   void aBodyKeptAndRunLaterThrows() throws InterruptedException {
     AtomicReference<@Nullable Runnable> kept = new AtomicReference<>();
-    builder(() -> kept.set(() -> check(lit(true), "kept")));
+    var _ = builder(() -> kept.set(() -> check(lit(true), "kept")));
     Runnable body = requireNonNull(kept.get());
     assertThrows(IllegalStateException.class, body::run);
     AtomicReference<@Nullable Throwable> thrown = new AtomicReference<>();
-    builder(() -> {
-      Thread other = new Thread(() -> check(lit(true), "elsewhere"));
-      other.setUncaughtExceptionHandler((thread, error) -> thrown.set(error));
-      other.start();
-      try {
-        other.join();
-      } catch (InterruptedException e) {
-        throw new AssertionError(e);
-      }
-    });
+    var _ =
+        builder(() -> {
+          Thread other = new Thread(() -> check(lit(true), "elsewhere"));
+          other.setUncaughtExceptionHandler((thread, error) -> thrown.set(error));
+          other.start();
+          try {
+            other.join();
+          } catch (InterruptedException e) {
+            throw new AssertionError(e);
+          }
+        });
     assertInstanceOf(IllegalStateException.class, thrown.get());
   }
 
@@ -207,7 +210,7 @@ class ChecksTest {
     int[] at = new int[1];
     AtomicReference<IntExpr> kept = new AtomicReference<>(lit(0));
     int defined = next();
-    builder(() -> kept.set(let("half", lit(1))));
+    var _ = builder(() -> kept.set(let("half", lit(1))));
     BuildException failure =
         fails(
             Kind.PROVENANCE,
@@ -224,7 +227,7 @@ class ChecksTest {
   @Test
   void aTypeOfAnotherBuilderIsAProvenanceError() {
     AtomicReference<Reader<ValueKind.Int>> kept = new AtomicReference<>(intType());
-    builder(() -> kept.set(defineType("Row", array(3, intType()))));
+    var _ = builder(() -> kept.set(defineType("Row", array(3, intType()))));
     fails(Kind.PROVENANCE, () -> read(int1("r"), kept.get()));
   }
 

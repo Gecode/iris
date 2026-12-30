@@ -19,6 +19,7 @@
  * and the annotation processor generate do not use this package; {@link dev.gecode.iris.Fields}
  * makes their handles.
  */
+@CheckReturnValue
 @NullMarked
 package dev.gecode.iris.build;
 

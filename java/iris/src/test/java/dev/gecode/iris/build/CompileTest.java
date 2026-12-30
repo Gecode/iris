@@ -353,34 +353,76 @@ class CompileTest {
   @Test
   void nullAwayReportsAnAbsentValue(@TempDir Path directory)
       throws IOException, InterruptedException {
-    String body =
-        """
-        @NullMarked
-        class Optional {
-          static final StringField<@Nullable String> name = optional(stringField("name"));
-          static final StringField<String> label = stringField("label");
-          static final DynField open = dynamic("open");
+    List<Long> lines =
+        errorProne(
+            directory,
+            "NullAway",
+            " -XepOpt:NullAway:OnlyNullMarked=true -XepOpt:NullAway:JSpecifyMode=true",
+            """
+            @NullMarked
+            class Optional {
+              static final StringField<@Nullable String> name = optional(stringField("name"));
+              static final StringField<String> label = stringField("label");
+              static final DynField open = dynamic("open");
 
-          int readOptional(Data data) {
-            return data.get(name).length();
-          }
+              int readOptional(Data data) {
+                return data.get(name).length();
+              }
 
-          int readRequired(Data data) {
-            return data.get(label).length();
-          }
+              int readRequired(Data data) {
+                return data.get(label).length();
+              }
 
-          int readChecked(Data data) {
-            String value = data.get(name);
-            return value == null ? 0 : value.length();
-          }
+              int readChecked(Data data) {
+                String value = data.get(name);
+                return value == null ? 0 : value.length();
+              }
 
-          int readDynamic(Data data) {
-            return data.get(open).value().hashCode();
-          }
-        }
-        """;
+              int readDynamic(Data data) {
+                return data.get(open).value().hashCode();
+              }
+            }
+            """);
+    assertEquals(List.of(8L), lines);
+  }
+
+  /**
+   * Error Prone reports a reader, an expression or a handle that no statement uses, and no
+   * statement.
+   */
+  @Test
+  void errorProneReportsAnUnusedResult(@TempDir Path directory)
+      throws IOException, InterruptedException {
+    List<Long> lines =
+        errorProne(
+            directory,
+            "CheckReturnValue",
+            "",
+            """
+            class Unused {
+              static final IntField<Long> n = intField("n");
+
+              static void body() {
+                array(3, intType());
+                read(n, intType());
+                n.gt(0);
+                check(n.gt(0), "positive");
+                line(() -> read(n, intType()));
+                intField("m");
+                under("a").int1("b");
+                let("half", n.div(2));
+                defineType("Row", array(3, intType()));
+              }
+            }
+            """);
+    assertEquals(List.of(5L, 7L, 9L, 10L, 11L), lines);
+  }
+
+  /** The lines of {@code body} where Error Prone's {@code check}, run alone, reports an error. */
+  private static List<Long> errorProne(Path directory, String check, String options, String body)
+      throws IOException, InterruptedException {
     long offset = IMPORTS.lines().count();
-    Path file = directory.resolve("Optional.java");
+    Path file = directory.resolve("Checked.java");
     Files.writeString(file, IMPORTS + body, UTF_8);
     String errorProne = System.getProperty("iris.errorprone");
     assertTrue(errorProne != null && !errorProne.isEmpty(), "iris.errorprone is not set");
@@ -399,8 +441,7 @@ class CompileTest {
             "--should-stop=ifError=FLOW",
             "-processorpath",
             errorProne,
-            "-Xplugin:ErrorProne -XepDisableAllChecks -Xep:NullAway:ERROR"
-                + " -XepOpt:NullAway:OnlyNullMarked=true -XepOpt:NullAway:JSpecifyMode=true",
+            "-Xplugin:ErrorProne -XepDisableAllChecks -Xep:" + check + ":ERROR" + options,
             "-classpath",
             System.getProperty("java.class.path"),
             "-d",
@@ -413,13 +454,13 @@ class CompileTest {
     List<Long> lines = new ArrayList<>();
     String prefix = file + ":";
     for (String line : output.lines().toList()) {
-      if (line.startsWith(prefix) && line.contains("error: [NullAway]")) {
+      if (line.startsWith(prefix) && line.contains("error: [" + check + "]")) {
         lines.add(
             Long.parseLong(line.substring(prefix.length(), line.indexOf(':', prefix.length())))
                 - offset);
       }
     }
-    assertEquals(List.of(8L), lines, output);
+    return lines;
   }
 
   private static String javac() {

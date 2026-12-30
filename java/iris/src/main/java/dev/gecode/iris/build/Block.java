@@ -155,6 +155,7 @@ final class Block {
   // Definitions
 
   /** Defines {@code name} here, visible from now on. */
+  @CanIgnoreReturnValue
   Definition define(
       @Nullable String name,
       Meaning meaning,
@@ -314,6 +315,7 @@ final class Block {
   }
 
   /** The name of a local, an index or a type, if it has one, which must be in reach here. */
+  @CanIgnoreReturnValue
   @Nullable String named(Definition definition, StackTraceElement site) {
     if (definition.block.state != state) {
       throw state.fail(

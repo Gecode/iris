@@ -1030,7 +1030,6 @@ decides the builder's stability.
 | Friction | Proposal |
 |---|---|
 | **`import static Iris.*`.** A method of the class hides every imported method of its name: a private `decimal(Data, IntField<Long>)` in `BuildBinpack` made `decimal(1)` a type error that names the private method. | Say so in the Javadoc of `Iris`, with the qualified call `Iris.decimal(1)` as the way out. The statements need the import, so there is no better default. |
-| **Unused readers.** A reader is a value, so `array(3, intType());` without `read` around it compiles and adds nothing to the spec. No check reports it. | An annotation `@CheckReturnValue` in `dev.gecode.iris.build` on the factories of readers and expressions, which Error Prone reads by its simple name. |
 
 Five more were settled in task v1-005. A null handle, as a static field gives
 that is declared below the spec, throws a `NullPointerException` that says to

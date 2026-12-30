@@ -133,6 +133,7 @@ final class Printer {
     return name;
   }
 
+  @CanIgnoreReturnValue
   private String binder(Object identity, @Nullable String name) {
     if (name != null) {
       generated.put(identity, name);
