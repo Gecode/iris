@@ -292,21 +292,24 @@ impl Renderer<'_> {
                     if domain.text.len() > self.width / 2 {
                         self.hoist(&mut domain, hoist);
                     }
-                    let parameter = |operand: &Operand| {
-                        if operand.binders.contains(binder) {
-                            self.names[*binder].clone()
-                        } else {
-                            "_".to_owned()
+                    let name = &self.names[*binder];
+                    // `|x| sum(x)` is the function `sum` itself.
+                    let closure = |operand: &Operand, value: &str| {
+                        let function = value
+                            .strip_suffix(&format!("({name})"))
+                            .filter(|f| Function::from_name(f).is_some());
+                        let uses = operand.binders.contains(binder);
+                        match function {
+                            Some(function) => function.to_owned(),
+                            None if uses => format!("|{name}| {value}"),
+                            None => format!("|_| {value}"),
                         }
                     };
                     let mut parts = vec![format!("over({})", domain.text)];
                     let mut binders = domain.binders.clone();
                     if let Some(filter) = &filter {
-                        parts.push(format!(
-                            ".filter(|{}| {})",
-                            parameter(filter),
-                            filter.argument(Value::Bool)
-                        ));
+                        let condition = closure(filter, &filter.argument(Value::Bool));
+                        parts.push(format!(".filter({condition})"));
                         binders.extend(filter.binders.iter().copied());
                     }
                     binders.retain(|bound| bound != binder);
@@ -318,15 +321,7 @@ impl Renderer<'_> {
                         }
                         Quantifier::Sum => ("sum", body.dynamic(), Value::Dyn),
                     };
-                    // `|x| sum(x)` is the function `sum` itself.
-                    let name = &self.names[*binder];
-                    let function = argument
-                        .strip_suffix(&format!("({name})"))
-                        .filter(|f| Function::from_name(f).is_some());
-                    parts.push(match function {
-                        Some(function) => format!(".{method}({function})"),
-                        None => format!(".{method}(|{}| {argument})", parameter(&body)),
-                    });
+                    parts.push(format!(".{method}({})", closure(&body, &argument)));
                     // rustfmt breaks a chain wider than its width, so a
                     // prefix that uses no outer binder moves into a `let`.
                     while binders.is_empty()

@@ -336,6 +336,10 @@ fn expressions() {
             "let d = b.compute(\"d\", distinct(xs));",
         ),
         (
+            "rows: [2] [2] int\nr = all(r in rows where distinct(r): distinct(r))",
+            "let r_3 = b.compute(\"r\", over(rows).filter(distinct).all(distinct));",
+        ),
+        (
             "check all(e in xs: e > 0) at xs \"positive\"",
             "b.check_at(over(xs).all(|e| e.gt(0)), xs, \"positive\");",
         ),
