@@ -5,6 +5,12 @@ plugins {
 
 dependencies { implementation(project(":iris")) }
 
+tasks.test {
+  // Reading ten million instances of nothing, up to the driver's maximum of work, keeps 700 MB. In
+  // the default heap of 512 MB it ended in an OutOfMemoryError, which could hit the test runner.
+  maxHeapSize = "2g"
+}
+
 application {
   mainClass = "dev.gecode.iris.driver.Main"
   applicationDefaultJvmArgs = listOf("-XX:TieredStopAtLevel=1", "-XX:+UseSerialGC", "-XX:-UsePerfData")
