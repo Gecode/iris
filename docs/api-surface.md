@@ -391,7 +391,7 @@ The module `dev.gecode.iris` exports `dev.gecode.iris` and
 `ApiTest` asserts that every other package is under
 `dev.gecode.iris.internal.` and that no export is qualified. The exported
 package `dev.gecode.iris` has 26 public top-level types; `dev.gecode.iris.build`
-has 60 public types in 77 files. Under `internal` are 52 files.
+has 61 public types in 78 files. Under `internal` are 52 files.
 
 - `CanonicalJson` is internal (`java/iris/src/main/java/dev/gecode/iris/internal/read/CanonicalJson.java:10`),
   but the exported API offers canonical JSON through `Data.toJson()`
@@ -426,7 +426,7 @@ which are also expressions. [The README](../java/README.md) describes the API.
 | `IrisException`, `IrisError`, `ErrorCode`, `Location` | `IrisException.java:23`, `IrisError.java:9`, `ErrorCode.java:8` | hosts | Stable | — | Errors | none; `ErrorCode` can gain constants, and its Javadoc asks for a `default` branch |
 | `Field`, `Fields`, `Values`, `RecordReader` | `Field.java:17`, `Fields.java:43`, `Values.java:13`, `RecordReader.java:35` | views, processor | Stable | — | Typed access and records | none found |
 | `dev.gecode.iris.internal.*` | 52 files | the library | Internal | not exported (already) | — | none; the README says that class-path access is unsupported |
-| `dev.gecode.iris.build` | 77 files | hosts, Kotlin DSL | See [section 5](#5-builders-and-generated-code) | separate exported package | Builder choice | — |
+| `dev.gecode.iris.build` | 78 files | hosts, Kotlin DSL | See [section 5](#5-builders-and-generated-code) | separate exported package | Builder choice | — |
 
 ### 3.6 Kotlin
 
@@ -1257,8 +1257,8 @@ needs `requires static` for the processor; and a module that exports views needs
   a condition. It catches neither a wrong depth nor a wrong path, and nothing
   reports a reader that no statement uses.
 - Friction: the table in [builders.md](builders.md#friction-in-the-format-builders)
-  lists what is left. The paths far from their statements weigh most, since
-  every handle meets them.
+  lists what is left. The paths far from their statements weighed most; `under`
+  shortens those of a group, and `build()` still checks each.
 
 **Proposed opt-in.** Document a provisional status of the package
 `dev.gecode.iris.build`, in its Javadoc and the README, with no other marker. javac has no opt-in of its own, so an

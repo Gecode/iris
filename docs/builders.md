@@ -799,8 +799,7 @@ spec, in ktfmt's kotlinlang layout. The builder has no stability tier yet.
 
 The thirteen hand-written builders in
 [`java/iris-examples`](../java/iris-examples/src/main/kotlin/examples) showed
-these rough edges. The Kotlin builder shares Java's handles, so the first row of
-the [Java table](#friction-in-the-format-builders), on paths, applies to it too. The last four rows come from the trial of
+these rough edges. The last three rows come from the trial of
 [the API inventory](api-surface.md#66-kotlin), which also compiled mistakes on
 purpose. No proposal decides the builder's stability.
 
@@ -857,7 +856,9 @@ marks a field that a read can leave out as a whole:
 `optional(float1("nodes.x"))` a nullable `double[]`. Where elements can be
 absent too, as below an optional field of a repeated record,
 `optionalFloat1("rows.x")` reads a `List` with null at each level that can be
-absent. The types of `java.util` and `java.lang` spell the shape:
+absent. `under("nodes").float1("x")` is `float1("nodes.x")`, so a group of
+fields that occurs under two names is one record of handles whose factory takes
+the prefix. The types of `java.util` and `java.lang` spell the shape:
 `IntField<List<long[]>>`. Above depth 3, `intN("x", depth)` reads `Values`, and
 `dynamic("x")` leaves the type and the depth open too. A statement takes the
 handle that it defines, and `build()` checks each one against the success
@@ -1026,7 +1027,6 @@ decides the builder's stability.
 
 | Friction | Proposal |
 |---|---|
-| **Paths far from the statements.** A handle repeats its parent's path, and only `build()` finds a wrong one. `BuildTsplib` has the same four fields under `nodes` and `display`, and needs a record of handles whose factory joins strings, `optionalFloat1(path + ".x")`. | `under("nodes")` returns the handle factories with that prefix: `under("nodes").float1("x")`. A repeated group then takes one argument, and no path is joined by hand. |
 | **`import static Iris.*`.** A method of the class hides every imported method of its name: a private `decimal(Data, IntField<Long>)` in `BuildBinpack` made `decimal(1)` a type error that names the private method. | Say so in the Javadoc of `Iris`, with the qualified call `Iris.decimal(1)` as the way out. The statements need the import, so there is no better default. |
 | **`after(...)` around the reader.** The text puts `after` before the label, `weights: after "EDGE_WEIGHT_SECTION" matrix[n, n]`, and the builder wraps the reader in it, inside the longest expression of the arm. Leaving it out is a syntax error of the printed text, at the right call site, that does not mention `after`. | Mark the label: `arm(weights, after("EDGE_WEIGHT_SECTION"), matrix(n, n, atLeast(0)))`. The reader then stands alone, and the order is that of the text. |
 | **Nested lambdas.** A table is `array(n, line(block(() -> { ... })))`, and google-java-format indents the body by 14 columns, so bodies move to methods for their layout alone. | `line(Runnable)` and `array(count, Runnable)` for a record body, beside `readLine(Runnable)`: `array(n, line(() -> { ... }))`. |

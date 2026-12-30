@@ -986,6 +986,18 @@ public final class Iris {
         new Handle(Names.path(path), HandleType.DYNAMIC, null, Presence.ANYWHERE, true));
   }
 
+  /**
+   * {@return the factories of handles below {@code prefix}}
+   *
+   * <p>A group of fields that occurs under several names takes one argument: {@code
+   * under("nodes").float1("x")} is {@code float1("nodes.x")}.
+   *
+   * @param prefix the path of the field that has the fields
+   */
+  public static Under under(String prefix) {
+    return new Under(prefix);
+  }
+
   // ---------------------------------------------------------------------------------------------
   // Parameters
   // ---------------------------------------------------------------------------------------------

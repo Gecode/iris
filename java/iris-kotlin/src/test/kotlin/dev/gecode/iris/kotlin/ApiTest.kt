@@ -124,7 +124,8 @@ class ApiTest {
                 kinds
                     .map { (_, field) -> "<V : Any> optional(field: $field<V>): $field<V?>" }
                     .distinct() +
-                "dynamic(path: String): DynField"
+                "dynamic(path: String): DynField" +
+                "under(prefix: String): Under"
         val factories = facades("build/").single { it.simpleName == "HandlesKt" }
         // `path` joins names for a helper of the builder and makes no handle.
         val actual = signatures(factories).lines().drop(1).filter { !it.startsWith("  fun path(") }

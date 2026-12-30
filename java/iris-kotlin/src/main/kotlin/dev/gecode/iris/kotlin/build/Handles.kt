@@ -25,6 +25,7 @@ import dev.gecode.iris.build.Iris
 import dev.gecode.iris.build.RecordField
 import dev.gecode.iris.build.StringField
 import dev.gecode.iris.build.TrackCaller
+import dev.gecode.iris.build.Under
 import java.math.BigInteger
 
 // Ints
@@ -363,6 +364,12 @@ public fun <V : Any> optional(field: FloatMatrixField<V>): FloatMatrixField<V?> 
  * optional in a way that only the data tells.
  */
 public fun dynamic(path: String): DynField = Iris.dynamic(path)
+
+/**
+ * The factories of handles below [prefix], for a group of fields that occurs under several names:
+ * `under("nodes").float1("x")` is `float1("nodes.x")`.
+ */
+public fun under(prefix: String): Under = Iris.under(prefix)
 
 /**
  * The path of the field [name] of the open record, for a helper that several records use: a handle

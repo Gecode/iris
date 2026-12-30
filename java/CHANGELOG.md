@@ -27,6 +27,8 @@
   its factories of the same names. `Values`, which the handles of any depth
   read, moved from `dev.gecode.iris.build` to `dev.gecode.iris` and is an
   interface.
+- `under("nodes")` gives the factories of handles below a path in the Java and
+  Kotlin builders: `under("nodes").float1("x")` is `float1("nodes.x")`.
 - Kotlin's own `check(condition)` and `check(condition) { message }` do not
   compile inside a block of the Kotlin builder. They used to compare handles
   while the reader spec was built and to add nothing to it.

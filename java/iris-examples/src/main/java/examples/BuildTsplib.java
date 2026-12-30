@@ -16,6 +16,7 @@ import dev.gecode.iris.build.Reader;
 import dev.gecode.iris.build.RecordField;
 import dev.gecode.iris.build.Scalar;
 import dev.gecode.iris.build.StringField;
+import dev.gecode.iris.build.Under;
 import dev.gecode.iris.build.ValueKind;
 import java.lang.invoke.MethodHandles;
 import java.nio.file.Path;
@@ -51,12 +52,13 @@ public final class BuildTsplib {
       IntField<long @Nullable []> id,
       FloatField<double @Nullable []> x,
       FloatField<double @Nullable []> y) {
-    static Points at(String path) {
+    static Points at(String section) {
+      Under point = under(section);
       return new Points(
-          optional(record1(path)),
-          optional(int1(path + ".id")),
-          optional(float1(path + ".x")),
-          optional(float1(path + ".y")));
+          optional(record1(section)),
+          optional(point.int1("id")),
+          optional(point.float1("x")),
+          optional(point.float1("y")));
     }
   }
 

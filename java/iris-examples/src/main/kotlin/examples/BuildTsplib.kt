@@ -23,12 +23,13 @@ private val layoutNames =
         layout("UPPER_DIAG_COL", Packing.UPPER_DIAGONAL_BY_COLUMNS),
     )
 
-/** The handles of an optional section at [path] with the coordinates of each node. */
-private class Points(path: String) {
-    val all = optional(record1(path))
-    val id = optional(int1("$path.id"))
-    val x = optional(float1("$path.x"))
-    val y = optional(float1("$path.y"))
+/** The handles of an optional [section] with the coordinates of each node. */
+private class Points(section: String) {
+    private val point = under(section)
+    val all = optional(record1(section))
+    val id = optional(point.int1("id"))
+    val x = optional(point.float1("x"))
+    val y = optional(point.float1("y"))
 }
 
 private val name = optional(stringField("name"))

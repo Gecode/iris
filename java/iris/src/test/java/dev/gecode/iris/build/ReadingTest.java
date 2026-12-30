@@ -19,6 +19,8 @@ import dev.gecode.iris.ReadOptions;
 import dev.gecode.iris.Spec;
 import dev.gecode.iris.Value;
 import dev.gecode.iris.Values;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -106,6 +108,36 @@ class ReadingTest {
     assertArrayEquals(new long[] {2, 0}, data.get(m));
     assertArrayEquals(new long[] {4, 3}, data.get(duration).get(0));
     assertArrayEquals(new long[0], data.get(duration).get(1));
+  }
+
+  @Test
+  void handlesBelowAPrefixAreThoseOfTheWholePath() throws ReflectiveOperationException {
+    Under steps = under("jobs").under("steps");
+    assertEquals("jobs.steps.machine", steps.int2("machine").path());
+    assertEquals("jobs.steps.a.b", steps.dynamic("a.b").path());
+    Data data = Spec.parse("rs: [2] { p: { a: int, b: word } }").read("1 x 2 y");
+    assertArrayEquals(new long[] {1, 2}, data.get(under("rs.p").int1("a")));
+    assertEquals(List.of("x", "y"), data.get(under("rs.p").string1("b")));
+    assertThrows(BuildException.class, () -> under("a."));
+    assertThrows(BuildException.class, () -> steps.int1("_"));
+
+    int factories = 0;
+    for (Method factory : Under.class.getDeclaredMethods()) {
+      if (!Modifier.isPublic(factory.getModifiers()) || factory.getName().equals("under")) {
+        continue;
+      }
+      Method whole = Iris.class.getMethod(factory.getName(), factory.getParameterTypes());
+      assertEquals(whole.getGenericReturnType(), factory.getGenericReturnType());
+      boolean open = factory.getParameterCount() == 2;
+      var below =
+          (Entry<?, ?, ?>) (open ? factory.invoke(steps, "x", 4) : factory.invoke(steps, "x"));
+      var same =
+          (Entry<?, ?, ?>)
+              (open ? whole.invoke(null, "jobs.steps.x", 4) : whole.invoke(null, "jobs.steps.x"));
+      assertEquals(same.handle, below.handle);
+      factories++;
+    }
+    assertEquals(81, factories);
   }
 
   /** An array without elements has the type that its handle promises. */
