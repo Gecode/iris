@@ -37,7 +37,20 @@ public sealed class Scope {
     internal fun require() {
         block.require()
     }
+
+    /** Takes the place of Kotlin's own `check`, which would add nothing to the reader spec. */
+    @Deprecated(KOTLINS_CHECK, level = DeprecationLevel.ERROR)
+    public fun check(value: Boolean): Unit = throw UnsupportedOperationException("check($value)")
+
+    /** Takes the place of Kotlin's own `check`, which would add nothing to the reader spec. */
+    @Deprecated(KOTLINS_CHECK, level = DeprecationLevel.ERROR)
+    public fun check(value: Boolean, lazyMessage: () -> Any): Unit =
+        throw UnsupportedOperationException("check($value) { ${lazyMessage()} }")
 }
+
+private const val KOTLINS_CHECK =
+    "This is Kotlin's check, which runs while the reader spec is built. A check of the input is " +
+        "check(condition, \"message\"), and == between handles compares the handles: write a eq b."
 
 /**
  * The statements of a block.

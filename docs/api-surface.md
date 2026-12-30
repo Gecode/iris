@@ -1345,8 +1345,8 @@ nullability and a changed type of a factory failed `ApiTest`.
   says.
 - Friction: the table in
   [builders.md](builders.md#friction-in-the-kotlin-format-builders). Kotlin's own
-  `check(condition) { message }` weighs most, since it compiles inside a block
-  and leaves the check out of the reader spec.
+  `check(condition) { message }` weighed most, since it left the check out of
+  the reader spec; a block now refuses it.
 
 **Proposed opt-in.** Kotlin has a mechanism that Java lacks. Declare
 `@RequiresOptIn annotation class ExperimentalIrisBuilder` in

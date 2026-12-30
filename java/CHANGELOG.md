@@ -27,6 +27,9 @@
   its factories of the same names. `Values`, which the handles of any depth
   read, moved from `dev.gecode.iris.build` to `dev.gecode.iris` and is an
   interface.
+- Kotlin's own `check(condition)` and `check(condition) { message }` do not
+  compile inside a block of the Kotlin builder. They used to compare handles
+  while the reader spec was built and to add nothing to it.
 - `dev.gecode:iris-processor` has a module descriptor, so a named module that
   uses `@IrisSpec` compiles with `-Xlint:all -Werror` without
   `-Xlint:-requires-automatic`.

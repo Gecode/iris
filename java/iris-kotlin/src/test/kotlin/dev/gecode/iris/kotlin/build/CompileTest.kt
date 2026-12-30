@@ -122,6 +122,17 @@ class CompileTest {
         )
     }
 
+    /** Kotlin's `check(Boolean)` would compare two handles while the spec is built. */
+    @Test
+    fun kotlinsOwnCheckIsRejected() {
+        val message = "is deprecated. This is Kotlin's check"
+        assertStatementFails("check(n == n)", message)
+        assertStatementFails("check(n == n) { \"different\" }", message)
+        assertStatementFails("read(record1(\"r\"), array(2)) { check(n == n) { \"\" } }", message)
+        assertStatementFails("sections(untilEof()) { check(n == n) { \"\" } }", message)
+        assertStatementFails("read(variantField(\"v\"), choice()) { check(n == n) }", message)
+    }
+
     /** `label: after [n] line { ... }`: the language wants `after` before an opening. */
     @Test
     fun anArmTakesAnOpeningOnlyAfterAfter() {

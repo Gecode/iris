@@ -258,8 +258,8 @@ declarations.
 - **Values.** `xs.at(i)` is an element and `job[machine]` the field of a record.
   `over(xs).filter { it gt 0 }.sum { it * it }` is `sum(x in xs where x > 0: x * x)`.
 - **A check takes its message as an argument**, `check(n gt 0, "no jobs")`.
-  `check(a == b) { "..." }` is Kotlin's own `check`, which compares the two
-  handles while the spec is built and adds nothing to it.
+  Kotlin's own `check(a == b) { "..." }`, which would compare the two handles
+  while the spec is built, does not compile in a block, and the error names `eq`.
 
 `data[handle]` is the typed read of `Data` itself, and `data["name"]` the extension
 above. `data.getInt(nJobs)` narrows the `Long` of a handle to an `Int`.
