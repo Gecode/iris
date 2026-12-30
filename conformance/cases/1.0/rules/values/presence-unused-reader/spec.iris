@@ -1,0 +1,13 @@
+n: 0..5
+type T = {
+  sections until "end" {
+    required when n > 0 m: "s" int
+  }
+}
+type U = {
+  sections until "end" {
+    optional q: "s" int
+  }
+  check n > 0 "x"
+}
+x: U

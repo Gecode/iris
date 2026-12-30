@@ -252,6 +252,15 @@ void Preparer::drop_nodes(std::size_t kept) {
   members_.erase(members_.lower_bound(kept), members_.end());
   layout_columns_.erase(layout_columns_.lower_bound(kept),
                         layout_columns_.end());
+  // Later nodes take the same numbers, so what is known by record goes too.
+  // An empty path comes first, and only dropped records follow `kept`
+  while (!requirements_.empty() && (requirements_.back().record >= kept))
+    requirements_.pop_back();
+  decided_by_.erase(decided_by_.lower_bound({kept, {}}), decided_by_.end());
+  compared_.erase(compared_.lower_bound({kept, {}}), compared_.end());
+  narrowed_.erase(narrowed_.lower_bound({kept, 0, {}}), narrowed_.end());
+  copies_.erase(copies_.lower_bound({kept, {}}), copies_.end());
+  copied_.erase(copied_.lower_bound({kept, {}, 0}), copied_.end());
 }
 
 void Preparer::make_optional(std::size_t node) {

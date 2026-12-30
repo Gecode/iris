@@ -1,0 +1,8 @@
+type T = {
+  sections until "end" {
+    optional m: "s" int
+  }
+  check present(m) "x"
+}
+x: T
+y: T

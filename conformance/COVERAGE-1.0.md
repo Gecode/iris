@@ -6,7 +6,7 @@ exercise it. Each section below matches one heading of
 [Values](../spec/1.0/values.md), [Reading](../spec/1.0/reading.md),
 [Operations](../spec/1.0/operations.md), [Data](../spec/1.0/data.md) and
 [Errors](../spec/1.0/errors.md). A row names one rule and some of the cases
-that test it, not every one. It has 284 rule rows in 37 sections.
+that test it, not every one. It has 285 rule rows in 37 sections.
 
 The kind of a case says where it comes from:
 
@@ -111,6 +111,7 @@ keeps its own [coverage map](COVERAGE.md).
 | A value is present only if every value on its path is | [presence-of-whole-path](cases/1.0/rules/values/presence-of-whole-path) | New |
 | A known true `required when` condition is a presence fact, which can decide the next one | [presence-of-required-arm](cases/1.0/rules/values/presence-of-required-arm), [presence-of-required-arm-in-sections](cases/1.0/rules/values/presence-of-required-arm-in-sections) | New |
 | The facts of a bare line block hold after it, and those of an iteration end with it | [presence-line-block](cases/1.0/rules/values/presence-line-block), [presence-element](cases/1.0/rules/values/presence-element) | New |
+| A check in a named reader makes a field required at each use of that reader, and in no other reader | [presence-named-reader](cases/1.0/rules/values/presence-named-reader), [presence-unused-reader](cases/1.0/rules/values/presence-unused-reader) | New |
 | A failed fact check reports its first failure | [cases--incomplete-header-check](cases/1.0/spec-examples/cases--incomplete-header-check) | Example |
 | Inside an instance, facts hold only for later checks, not for reads after a rejection | [cases--unguarded-local-after-rejection](cases/1.0/spec-examples/cases--unguarded-local-after-rejection), [cases--first-rejection-guard](cases/1.0/spec-examples/cases--first-rejection-guard), [cases--guarded-instance](cases/1.0/spec-examples/cases--guarded-instance), [presence-instance](cases/1.0/rules/values/presence-instance), [presence-instance-rejected](cases/1.0/rules/values/presence-instance-rejected) | Example, New |
 | In an instance, a computed field that names a value present in every accepted instance is required in the result | [instance-checked-member](cases/1.0/rules/values/instance-checked-member), [instance-checked-alias](cases/1.0/rules/values/instance-checked-alias) | New |
