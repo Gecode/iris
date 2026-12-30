@@ -949,8 +949,9 @@ the text, `failure()` gives the `IrisException`, `text()` the emitted text, and
 keeps the call site of each emitted line, so an `IrisException` from reading
 names its statement as well: `callSite()` returns an
 `Optional<StackTraceElement>`, and the message ends with a `call site:` line. A
-failure that names no statement has none, nor does a catalog rejection, which is
-a summary in the data, nor a spec parsed from text.
+rejection in a catalog has the call site of its check too, as
+`IrisError.callSite()`. A failure that names no statement has none, nor does one
+of a spec parsed from text.
 
 `import module` (JEP 511, final in Java 25) imports every package the
 module exports. Static members still need the static import of `Iris.*`.
@@ -983,8 +984,8 @@ with the view's handles as constants, a `specBuilder()` that returns the
 
 The thirteen hand-written builders in
 [`java/iris-examples`](../java/iris-examples/src/main/java/examples) showed
-these rough edges. None of the proposals is implemented, and none decides the
-builder's stability.
+these rough edges, and the trial of task v1-005 the last one. No proposal
+decides the builder's stability.
 
 | Friction | Proposal |
 |---|---|
@@ -994,11 +995,16 @@ builder's stability.
 | **`import static Iris.*`.** A method of the class hides every imported method of its name: a private `decimal(Data, IntField<Long>)` in `BuildBinpack` made `decimal(1)` a type error that names the private method. | Say so in the Javadoc of `Iris`, with the qualified call `Iris.decimal(1)` as the way out. The statements need the import, so there is no better default. |
 | **`after(...)` around the reader.** The text puts `after` before the label, `weights: after "EDGE_WEIGHT_SECTION" matrix[n, n]`, and the builder wraps the reader in it, inside the longest expression of the arm. Leaving it out is a syntax error of the printed text, at the right call site, that does not mention `after`. | Mark the label: `arm(weights, after("EDGE_WEIGHT_SECTION"), matrix(n, n, atLeast(0)))`. The reader then stands alone, and the order is that of the text. |
 | **Nested lambdas.** A table is `array(n, line(block(() -> { ... })))`, and google-java-format indents the body by 14 columns, so bodies move to methods for their layout alone. | `line(Runnable)` and `array(count, Runnable)` for a record body, beside `readLine(Runnable)`: `array(n, line(() -> { ... }))`. |
-| **Order of the static fields.** A spec constant declared above a handle fails, when its body is a method, with `NullPointerException: Cannot read field "handle"` in an `ExceptionInInitializerError`. | The statements and operands reject a null handle and say to declare it above the spec. A lazy constant removes the cause later. |
-| **No text from a `Spec`.** `spec(body)` drops the `Builder`, so printing the text needs a second `builder(body)`. | `Spec.source()`, for built and parsed specs alike. |
-| **Records and selection.** `RecordReader.read` takes no `Selector`, so `BuildJobshop` writes `reader.of(spec.read(path, Selector.key(name)))`. | `read(path, selector)`, and `readAll` for a list of records. |
-| **`ErrorCode` in text.** `"%s".formatted(e.code())` prints the constant's name, `E_CHECK_FAILED`, not the registered code `E-CHECK-FAILED` that every other message shows. | `toString()` returns `text()`. |
-| **Rejections without a call site.** A catalog's rejection names a span of the printed text alone. Its statement is found by reading that instance again. | `spec.callSite(error)`, which looks up the span of any error of that spec. |
+| **Unused readers.** A reader is a value, so `array(3, intType());` without `read` around it compiles and adds nothing to the spec. No check reports it. | An annotation `@CheckReturnValue` in `dev.gecode.iris.build` on the factories of readers and expressions, which Error Prone reads by its simple name. |
+
+Five more were settled in task v1-005. A null handle, as a static field gives
+that is declared below the spec, throws a `NullPointerException` that says to
+declare handles above it; a lazy constant removes the cause later.
+`Spec.source()` returns the text of a built or parsed spec. `RecordReader.read`
+takes a `Selector`, and `readAll` returns a list of records.
+`ErrorCode.toString()` returns the registered code. A catalog's rejection has
+its call site in `IrisError.callSite()`; a component of the error needs no
+lookup in the spec that made it, which `spec.callSite(error)` would.
 
 ### TypeScript
 

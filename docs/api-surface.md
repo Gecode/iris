@@ -390,8 +390,8 @@ The module `dev.gecode.iris` exports `dev.gecode.iris` and
 `dev.gecode.iris.build` (`java/iris/src/main/java/module-info.java:8`–`9`);
 `ApiTest` asserts that every other package is under
 `dev.gecode.iris.internal.` and that no export is qualified. The exported
-package `dev.gecode.iris` has 12 public top-level types; `dev.gecode.iris.build`
-has 44 public types in 62 files. Under `internal` are 38 files.
+package `dev.gecode.iris` has 24 public top-level types; `dev.gecode.iris.build`
+has 60 public types in 76 files. Under `internal` are 52 files.
 
 - `CanonicalJson` is internal (`java/iris/src/main/java/dev/gecode/iris/internal/read/CanonicalJson.java:10`),
   but the exported API offers canonical JSON through `Data.toJson()`
@@ -418,15 +418,16 @@ that `Data.get` reads, `Spec.reader` makes a `RecordReader` into nested records,
 whose components `@FieldPath` names, and `Param` is a typed parameter that
 `Params.with` binds. `dev.gecode.iris.build` holds the handle classes, which
 generated views name, beside the builder's statements, so the views need that
-package even if the builder gets a weaker tier. [The README](../java/README.md) describes the API.
+package even if the builder gets a weaker tier; [section 6.5](#65-java)
+recommends to end that first. [The README](../java/README.md) describes the API.
 
 | Item | Where | Used by | Proposed tier | Marker or mechanism | Reason | Change needed before 1.0 (candidate) |
 |---|---|---|---|---|---|---|
 | `Spec`, `Data`, `Entry`, `Value`, `ValueType`, `Params` | `dev/gecode/iris/Spec.java:36`, `Data.java:42`, `Params.java:23` | hosts | Stable | module export | The data API | Language version per design-019 |
-| `IrisException`, `IrisError`, `ErrorCode`, `Location` | `IrisException.java:23`, `IrisError.java:9`, `ErrorCode.java:8` | hosts | Stable | — | Errors | Adding an `ErrorCode` constant breaks exhaustive `switch` in user code; say whether that counts as breaking |
+| `IrisException`, `IrisError`, `ErrorCode`, `Location` | `IrisException.java:23`, `IrisError.java:9`, `ErrorCode.java:8` | hosts | Stable | — | Errors | none; `ErrorCode` can gain constants, and its Javadoc asks for a `default` branch |
 | `Field`, `RecordReader` | `Field.java:17`, `RecordReader.java:35` | views, processor | Stable | — | Typed access and records | none found |
-| `dev.gecode.iris.internal.*` | 38 files | the library, the processor | Internal | not exported (already) | — | Say in the README that class-path access is unsupported |
-| `dev.gecode.iris.build` | 62 files | hosts, Kotlin DSL | See [section 5](#5-builders-and-generated-code) | separate exported package | Builder choice | — |
+| `dev.gecode.iris.internal.*` | 52 files | the library | Internal | not exported (already) | — | none; the README says that class-path access is unsupported |
+| `dev.gecode.iris.build` | 76 files | hosts, Kotlin DSL | See [section 5](#5-builders-and-generated-code) | separate exported package | Builder choice | — |
 
 ### 3.6 Kotlin
 
@@ -475,7 +476,7 @@ entry named as `iris gen --lang java` names it, and a `RecordReader`) and
 |---|---|---|---|---|---|---|
 | `@IrisSpec` and the option `iris.root` | `IrisSpec.java:46` | hosts | Stable at publication | — | The annotation alone is small | none |
 | Names and types of the generated handles and record components | `Generator.java` | hosts | Same tier as views ([section 3.8](#38-non-library-surfaces)) | — | User code names them | none found |
-| Layout and helpers of the generated classes | `Generator.java`, `Layout.java` | — | Internal | documentation | Users should not depend on them | State it |
+| Layout and helpers of the generated classes | `Generator.java`, `Layout.java` | — | Internal | documentation | Users should not depend on them | none; the README states it |
 | Use of the library's internal packages | `build.gradle.kts` | the processor | Internal | — | Ties the processor's version to the library's | Publish both with one version, as now |
 
 ### 3.8 Non-library surfaces
@@ -1167,6 +1168,112 @@ in `iris::build`. The maintainer chooses after trying the builders.
 - (c) A namespace that says so, such as `iris::experimental::build`, or a
   versioned inline namespace.
 - (d) A separate CMake target for the builder, such as `iris::build`.
+
+### 6.5 Java
+
+The state of the follow-ups for `dev.gecode:iris` and
+`dev.gecode:iris-processor`, as of task v1-005. The builder's tier is not
+decided here.
+
+| Follow-up | State | Evidence |
+|---|---|---|
+| 1. Package boundaries | Documented: stable, open, not covered and internal, copies, lifetimes and threads | `java/README.md`, section "Public API and stability"; the Javadoc of both exported packages; `ApiTest` |
+| 2. Data and reading contracts | Covered through the public API: libraries, whole-file reads, `readAll`, `catalog`, keys against indices, the caller's maximum of work, retained results, matrix shapes, exact bigints, absent values, narrowing with its path and reads on threads | the tests of `java/iris` and `java/iris-consumer`, `java/release-check` |
+| 3. Structured errors | `ErrorCode` is documented as open, so a `switch` needs a `default` branch; the enum is checked against the registry | `ErrorCodeTest`, the release check |
+| 4. CLI and machine contracts | `toJson()` of data, instances, catalogs and errors gives the canonical documents, which the conformance suite compares | `./gradlew conformance` |
+| 5. Generated clients | Hand-written clients compile against the published artifacts, fresh views and `@IrisSpec` classes with explicit names and types, and run | `java/release-check`, the `client` job of `.github/workflows/java.yml` |
+| 6. Builder trial | Done, recorded below; tier open | this section |
+
+**API added.** Each closes a gap that the format builders found, and none
+belongs to the builder. No public type was renamed or moved.
+
+| Addition | Counterparts |
+|---|---|
+| `ErrorCode.toString()` and `ErrorClass.toString()` return `text()` | Rust's `Display`; the code is a string in Python and TypeScript |
+| `RecordReader.read` with a `Selector`, and `RecordReader.readAll` | Only Java has record readers, and the forms are those of `Spec.read` and `Spec.readAll` |
+| `Spec.source()` | Rust's `Spec::source`; Python, TypeScript and C++ have none |
+| `IrisError.callSite`, also of a catalog's rejection | Rust's `Error` of a rejection and its `call_site()` |
+| A null handle is refused with a message that names the usual cause, a static field declared below the spec | A handle cannot be null in Rust and C++ |
+
+**Handle boundary.** The views and the annotation processor import
+`IntField`, `RecordField` and their kin from `dev.gecode.iris.build` and
+statically the factories of `Iris`. These classes are builder expressions as
+well: `IntField<V>` implements `IntExpr`, with `plus` and `lt`. ADR 0025 makes
+the types of generated handles part of the contract, so today a stable view
+names ten handle classes, `Values` and `Iris` of a package without a tier, and
+an unstable builder could not change them.
+
+*Recommendation:* before the builder gets a tier, let the views and the
+processor declare their constants as `dev.gecode.iris.Field<V>`, made by
+factories in `dev.gecode.iris`, such as
+`Field<List<long[]>> jobsStepsMachine = Fields.int2("jobs.steps.machine")`.
+`Data.get` takes any `Field<V>`, so reading needs no subclass, and the builder
+keeps its handle classes and factories. This is the split that Python made
+([section 6.1](#61-python)) with fewer types. A view's handle then no longer
+serves as a builder expression. No example uses one so, and the round trip,
+which requires the two to be equal, would compare their paths and types. The change is not mechanical: `Field` needs concrete
+implementations beside the builder's, and `iris-gen`, the processor,
+`iris-views`, the round trip and the Kotlin views that task v1-049 writes all
+name the present classes. It was therefore not made in v1-005.
+
+**The client check.** `java/release-check` finds `dev.gecode` only in a local
+Maven repository. Its Java client is a named module that lists the exported
+packages, every public type of `dev.gecode.iris`, and each handle and record
+component of the generated classes. It fails when a type, handle or component
+is missing, extra, renamed or of another type or presence, which trial changes
+of each kind confirmed. Error Prone and NullAway check presence as the client
+wrote it. The client showed three things that the documentation now says: the
+generated classes are public only where the annotated type is; a named module
+needs `requires static` for the processor, an automatic module, with a lint to
+switch off; and a module that exports views needs
+`requires transitive dev.gecode.iris`.
+
+**Open questions.**
+
+- The processor is an automatic module, so `-Xlint:all -Werror` needs
+  `-Xlint:-requires-automatic` in a named module. A module descriptor for it
+  would remove that.
+- `Data.toString()` prints the class name and a hash, while a `Value` prints
+  its JSON.
+- Narrowing through a handle has no form: a caller narrows with
+  `ArrayValue.toIntArray` of a projection, whose error has the path, or reads
+  into a record.
+
+**The builder trial.**
+
+- Construction and typed use: the 13 classes `java/iris-examples` has for the
+  formats read all 52 format cases, with none skipped.
+- Generated examples: the Java round trip, which covers the 13 format specs,
+  generated 1,091 programs and compared 403 specs as syntax trees, with 218
+  skipped, 688 extra and no differences. It compared 3,474 handles in 656 case
+  reads, and google-java-format, Error Prone and NullAway found nothing.
+- Diagnostics, in a scratch program. Each `BuildException` names the line of
+  the statement: a field `"clause list"` is `PRINTABLE`, as is a pattern with
+  more `{}`s than captures; a handle outside its block is `REFERENCE`; a
+  handle of another depth is `HANDLE`; a field of one arm read through a
+  required handle is `PRESENCE`, and says that it needs an optional handle; a
+  second root field `n` is `LANGUAGE` with `E-SOURCE-DUPLICATE`, and an
+  operand that is read later the same with `E-SOURCE-NAME`. A statement
+  outside `spec(...)` is an `IllegalStateException`. A read through a handle
+  that the data does not have, or of another type, is an
+  `IllegalArgumentException` that names both. The compiler catches a reader of
+  another value type than the handle's, and Java's own `==` between handles as
+  a condition. It catches neither a wrong depth nor a wrong path, and nothing
+  reports a reader that no statement uses.
+- Friction: the table in [builders.md](builders.md#friction-in-the-format-builders)
+  lists what is left. The paths far from their statements, the depth in every
+  factory name and `optional` at every level weigh most, since every handle
+  meets them.
+
+**Proposed opt-in.** Document a provisional status of the package
+`dev.gecode.iris.build`, in its Javadoc and the README, with no other marker,
+once the views no longer name it. javac has no opt-in of its own, so an
+`@Experimental` annotation would tell a program nothing that the package name
+does not. A separate artifact and module would make the choice visible in a
+build file, but the builder shares call sites and handle internals with
+`dev.gecode.iris`, which would then need qualified exports, and a later move
+back would break its users. This is also option (a) for Python, TypeScript and
+C++.
 
 ## 7. Questions this report leaves open
 
