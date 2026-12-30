@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `Spec.source()` returns the text of a reader spec, parsed or built.
 - `RecordReader.read` takes a `Selector` in the forms that `Spec.read` has,
   and `RecordReader.readAll` returns the records of every instance as a list.
 - `ErrorCode` and `ErrorClass` print as error documents spell them:

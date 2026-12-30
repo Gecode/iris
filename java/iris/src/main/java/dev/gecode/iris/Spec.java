@@ -177,6 +177,14 @@ public final class Spec {
         () -> new Spec(Preparer.prepare(spec, Parser.parse(spec), declarations), sites));
   }
 
+  /**
+   * {@return the text of this reader spec: the one that {@link #parse(String)} was given, or that a
+   * spec builder printed}
+   */
+  public String source() {
+    return new String(prepared.spec().bytes(), StandardCharsets.UTF_8);
+  }
+
   /** {@return the schema of the data that every read returns, and of each instance} */
   public Schema.RecordSchema schema() {
     return prepared.shape().schema();

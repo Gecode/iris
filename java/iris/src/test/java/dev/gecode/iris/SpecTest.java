@@ -53,6 +53,16 @@ class SpecTest {
   }
 
   @Test
+  void aSpecKeepsItsText() {
+    String source = "# naïve 🙂\r\nn: int\r\n";
+    assertEquals(source, Spec.parse(source).source());
+    byte[] bytes = source.getBytes(UTF_8);
+    Spec spec = Spec.parse(bytes, "s");
+    bytes[0] = 'x';
+    assertEquals(source, spec.source());
+  }
+
+  @Test
   void reportsTheSecondOfTwoDeclarations() {
     IrisError error = sourceError("n: int\nn: int\n");
     assertEquals(ErrorCode.E_SOURCE_DUPLICATE, error.code());
