@@ -424,7 +424,8 @@ is done, so the same command continues an interrupted run, and it refuses a
 name whose sizes, samples, rounds, programs or script differ. `analyze` prints
 the tables of a finished run or of the JSON file of one. [The reader
 measurements](../docs/1.0-reader-performance.md) say what the phases mean in
-each language.
+each language. Read the resident memory of a run on macOS only: Linux starts
+the peak of a process at that of the script that started it.
 
 `python3 -I scripts/test-reader-benchmark.py TIMED COUNTED` tests the script
 on tiny workloads with the two phase programs of a 1.0 reader: that a run

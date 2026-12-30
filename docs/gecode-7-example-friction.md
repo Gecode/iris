@@ -104,8 +104,9 @@ spec, that turn the data into what the model uses. For Gecode that is the
 file branch of the reading class and the accessors and model lines that
 index its result; for a port, its constructor, accessors and functions.
 Code the port keeps unchanged, such as the job-shop bounds and the TSPLIB
-distance arithmetic, is left out of both. Speed is measured in task v1-076,
-not here; the allocation counts stand for the cost of access.
+distance arithmetic, is left out of both. [The reader
+measurements](1.0-reader-performance.md) cover the speed of the readers; here the
+allocation counts stand for the cost of access.
 
 ## Summary
 
@@ -629,7 +630,8 @@ from the candidate tree of task v1-079 and not published:
   formats read through the ported code, its typed values agreed with
   untyped access, and its allocation counts matched the summary above.
   Each read through a memory resource used no global allocations.
-- **Not covered:** wall-clock timing, which task v1-076 measures; GCC and
+- **Not covered:** wall-clock timing, which [the reader
+  measurements](1.0-reader-performance.md) record; GCC and
   MSVC, which the C++ workflow runs; and Gecode itself: the ports use the
   `IntArgs` stand-in, and no Gecode change is part of this task.
 

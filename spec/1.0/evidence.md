@@ -238,6 +238,8 @@ The [0.1 reader baseline](../../docs/0.1-reader-baseline.md) records actual
 reader measurements at doubling sizes, separately from the storage and
 dispatch experiments above. It includes reproducible inputs, phase boundaries,
 failure locations, measurement limits and the old reader's source revision.
+[The measurements of the 1.0 readers](../../docs/1.0-reader-performance.md)
+compare the finished readers with Iris 0.1.
 
 Prepare an immutable plan once. Resolve paths to field slots, attach
 scalar conversions and bounds, compile patterns into literal and capture
