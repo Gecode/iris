@@ -1,12 +1,22 @@
-# Exceptions for the generated builder programs only, on top of java/detekt.yml. Each rule here
-# measures the spec rather than the generator, so a program could pass it only by changing the
-# spec it prints, and a spec of any size must round trip.
+# Exceptions for the generated programs and views only, on top of java/detekt.yml. Each rule here
+# measures the spec rather than the generator, and a spec of any size must round trip.
 style:
   # The numbers are the spec's own literals, such as the 3 of `atLeast(3)`: a named constant for
   # each would hide the text the program prints.
   MagicNumber:
     excludes: ['**/build/programs/**']
+  # ktfmt chooses the line breaks. Only a name or a string too long for any line, or a block
+  # nested far to the right, is left beyond the limit.
+  MaxLineLength:
+    excludes: ['**/build/programs/**']
+  # A program has a handle for each field of the result. A caller reads the data with it, even where
+  # the spec does not name it, as with the fields of a named type.
+  UnusedPrivateProperty:
+    excludes: ['**/build/programs/**']
 complexity:
+  # A view has a property for each field of the spec.
+  LargeClass:
+    excludes: ['**/build/programs/**']
   # `specBuilder` holds the spec's statements, so its length is the spec's.
   LongMethod:
     excludes: ['**/build/programs/**']

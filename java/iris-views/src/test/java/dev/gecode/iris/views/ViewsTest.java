@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.gecode.iris.Data;
+import dev.gecode.iris.Field;
 import dev.gecode.iris.Library;
 import dev.gecode.iris.ReadOptions;
 import dev.gecode.iris.RecordReader;
@@ -14,6 +15,7 @@ import dev.gecode.iris.Schema;
 import dev.gecode.iris.Selector;
 import dev.gecode.iris.Spec;
 import dev.gecode.iris.roundtrip.Handles;
+import dev.gecode.iris.roundtrip.kotlin.KotlinHandlesKt;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
@@ -27,15 +29,18 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 /**
- * Holds the views that {@code iris gen --lang java} prints, and the classes that iris-processor
- * generates, to what they promise, for every format and the specs of {@code specs/}:
+ * Holds the views that {@code iris gen --lang java} and {@code --lang kotlin} print, and the
+ * classes that iris-processor generates, to what they promise, for every format and the specs of
+ * {@code specs/}:
  *
  * <ul>
  *   <li>each view has a handle for every field that the schema describes;
  *   <li>the processor's handles have the identifiers, types and paths of the view, which compares
  *       the processor's Java port of the naming with the Rust printer;
+ *   <li>the Kotlin view has the same handles, with the same types on the JVM;
  *   <li>every input reads the same through every handle as through untyped access, with the type
- *       and presence that the handle declares, and the processor's record holds the same values.
+ *       and presence that the handle declares, which in Kotlin is its nullability, and the
+ *       processor's record holds the same values.
  * </ul>
  */
 final class ViewsTest {
@@ -45,6 +50,10 @@ final class ViewsTest {
   private record View(String name, Path path) {
     Class<?> view() throws ClassNotFoundException {
       return Class.forName("dev.gecode.iris.views.java." + name);
+    }
+
+    Class<?> kotlin() throws ClassNotFoundException {
+      return Class.forName("dev.gecode.iris.views.kotlin." + name);
     }
 
     Class<?> processed() throws ClassNotFoundException {
@@ -163,9 +172,26 @@ final class ViewsTest {
           handles.stream().map(Handles.Handle::toString).toList(),
           Handles.of(view.processed()).stream().map(Handles.Handle::toString).toList(),
           view.name());
+      assertEquals(types(view.view()), types(view.kotlin()), view.name());
       count += handles.size();
     }
-    System.out.printf("%d views, %d handles compared with the processor's%n", views.size(), count);
+    System.out.printf(
+        "%d views, %d handles compared with Kotlin's and the processor's%n", views.size(), count);
+  }
+
+  /**
+   * The handles of a view and their types without nullability, which Kotlin keeps in its own
+   * metadata. An identifier can differ, since each language reserves its own names.
+   */
+  private static List<String> types(Class<?> view) throws IllegalAccessException {
+    List<String> types = new ArrayList<>();
+    for (var field : view.getDeclaredFields()) {
+      field.setAccessible(true);
+      if (field.get(null) instanceof Field<?> handle) {
+        types.add(field.getGenericType().getTypeName() + " " + handle);
+      }
+    }
+    return types;
   }
 
   @Test
@@ -175,7 +201,8 @@ final class ViewsTest {
     int records = 0;
     for (View view : views()) {
       Spec spec = view.spec();
-      List<Handles.Handle> handles = Handles.of(view.view());
+      List<Handles.Handle> handles = new ArrayList<>(Handles.of(view.view()));
+      handles.addAll(KotlinHandlesKt.handlesOf(view.kotlin()));
       RecordReader<?> reader = reader(view);
       List<Path> inputs = view.inputs();
       assertTrue(!inputs.isEmpty(), "no input of " + view.name());

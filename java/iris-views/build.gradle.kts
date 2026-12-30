@@ -2,20 +2,20 @@ import com.diffplug.gradle.spotless.JavaExtension
 import java.io.ByteArrayOutputStream
 import javax.inject.Inject
 
-plugins { id("iris.java-conventions") }
+plugins { id("iris.kotlin-conventions") }
 
-// The views that `iris gen --lang java` prints for every format, for the specs in specs/ and for a
-// sweep of declaration widths, compiled with the build's flags, Error Prone, NullAway and the style
-// checks; and the classes that iris-processor generates for the same specs. Each package that
-// receives generated code declares classes named after the types the code uses, which it must not
-// resolve to. The tests read every case through both and compare what each handle gives with
-// untyped access. The round trip of java/iris-round-trip does the same for every spec of the
-// conformance suite. Task v1-049 adds the Kotlin views.
+// The views that `iris gen --lang java` and `--lang kotlin` print for every format, for the specs
+// in specs/ and for a sweep of declaration widths, compiled with the build's flags, Error Prone,
+// NullAway, detekt and the style checks; and the classes that iris-processor generates for the same
+// specs. Each package that receives generated code declares classes named after the types the code
+// uses, which it must not resolve to. The tests read every case through all of them and compare
+// what each handle gives with untyped access. The round trips of java/iris-round-trip and
+// java/iris-kotlin-round-trip do the same for every spec of the conformance suite.
 dependencies {
-    implementation(project(":iris"))
+    implementation(project(":iris-kotlin"))
     compileOnly(project(":iris-processor"))
     annotationProcessor(project(":iris-processor"))
-    testImplementation(project(":iris-round-trip"))
+    testImplementation(project(":iris-kotlin-round-trip"))
 }
 
 val repository: File = rootDir.parentFile
@@ -81,7 +81,7 @@ val writeWidths =
         }
     }
 
-/** Prints the view of each spec into a package, and lists the views in order. */
+/** Prints the Java and Kotlin view of each spec into a package, and lists the views in order. */
 abstract class GenerateViews @Inject constructor(private val exec: ExecOperations) : DefaultTask() {
     @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val cli: RegularFileProperty
 
@@ -97,12 +97,17 @@ abstract class GenerateViews @Inject constructor(private val exec: ExecOperation
         root.deleteRecursively()
         val manifest = StringBuilder()
         for (spec in specs.files.sortedBy { it.path }) {
-            val java = print(spec)
+            val java = print(spec, "java")
             val name = Regex("public final class (\\w+) \\{").find(java)!!.groupValues[1]
             write(
                 root.resolve("java/dev/gecode/iris/views/java/$name.java"),
                 java,
                 "package dev.gecode.iris.views.java;",
+            )
+            write(
+                root.resolve("kotlin/dev/gecode/iris/views/kotlin/$name.kt"),
+                print(spec, "kotlin"),
+                "package dev.gecode.iris.views.kotlin",
             )
             manifest.append(name).append('\t').append(spec.path).append('\n')
         }
@@ -113,11 +118,11 @@ abstract class GenerateViews @Inject constructor(private val exec: ExecOperation
     }
 
     // A spec NAME.iris that names a library has its declaration beside it in NAME.library.
-    private fun print(spec: File): String {
+    private fun print(spec: File, language: String): String {
         val text = ByteArrayOutputStream()
         val library = spec.resolveSibling("${spec.nameWithoutExtension}.library")
         exec.exec {
-            commandLine(cli.get().asFile.path, "gen", "--lang", "java", spec.path)
+            commandLine(cli.get().asFile.path, "gen", "--lang", language, spec.path)
             if (library.exists()) args("--library", library.path)
             standardOutput = text
         }
@@ -134,7 +139,7 @@ abstract class GenerateViews @Inject constructor(private val exec: ExecOperation
 
 val generateViews =
     tasks.register<GenerateViews>("generateViews") {
-        description = "Prints the Java view of every format and test spec."
+        description = "Prints the Java and Kotlin view of every format and test spec."
         dependsOn(buildCli)
         cli = cargoTarget.map { RegularFile { it.resolve("debug/$executable") } }
         specs.from(fileTree(repository.resolve("formats")) { include("*/*.iris") })
@@ -149,6 +154,10 @@ sourceSets {
         resources.srcDir(generateViews.map { it.output.dir("resources") })
     }
 }
+
+kotlin { sourceSets.main { kotlin.srcDir(generateViews.map { it.output.dir("kotlin") }) } }
+
+detekt { config.from(file("detekt.yml")) }
 
 // The annotated types of src/main/java name their reader specs relative to the repository, and the
 // processor reads them at compile time.

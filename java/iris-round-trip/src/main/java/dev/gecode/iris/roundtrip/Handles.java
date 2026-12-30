@@ -37,7 +37,7 @@ public final class Handles {
       field.setAccessible(true);
       try {
         if (field.get(null) instanceof Field<?> handle) {
-          handles.add(new Handle(field.getName(), field.getAnnotatedType(), handle));
+          handles.add(new Handle(field.getName(), new JavaType(field.getAnnotatedType()), handle));
         }
       } catch (IllegalAccessException e) {
         throw new IllegalStateException(e);
@@ -46,14 +46,39 @@ public final class Handles {
     return handles;
   }
 
+  /** The type that a property declares for a handle. */
+  public interface HandleType {
+    /**
+     * Throws unless a value has the type that the handle declares for it.
+     *
+     * @param value what {@code data.get} gives
+     */
+    void check(@Nullable Object value);
+  }
+
+  /** The type of a Java field. */
+  private record JavaType(AnnotatedType type) implements HandleType {
+    @Override
+    public void check(@Nullable Object value) {
+      if (type instanceof AnnotatedParameterizedType declared) {
+        conforms(declared.getAnnotatedActualTypeArguments()[0], value);
+      }
+    }
+
+    @Override
+    public String toString() {
+      return type.toString();
+    }
+  }
+
   /**
    * A handle in a field of a generated class.
    *
    * @param name the name of the Java field
-   * @param type the type that the Java field declares
+   * @param type the type that the field declares
    * @param field the handle
    */
-  public record Handle(String name, AnnotatedType type, Field<?> field) {
+  public record Handle(String name, HandleType type, Field<?> field) {
     /**
      * How the handle and untyped access differ on {@code data}, or null. The value must also have
      * the declared type, with null only where that is nullable.
@@ -64,9 +89,7 @@ public final class Handles {
     public @Nullable String difference(Data data) {
       try {
         Object value = data.get(field);
-        if (type instanceof AnnotatedParameterizedType declared) {
-          conforms(declared.getAnnotatedActualTypeArguments()[0], value);
-        }
+        type.check(value);
         String typed = typed(value);
         String untyped = untyped(data.root(), List.of(field.path().split("\\.")), false);
         return typed.equals(untyped) ? null : typed + " is not " + untyped;

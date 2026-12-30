@@ -22,7 +22,7 @@ tasks.compileJava {
 // runner in one compilation, with the build's flags, Error Prone and NullAway, where iris-processor
 // writes its classes for the same specs, and Spotless checks both with the build's
 // google-java-format.
-val sources = providers.gradleProperty("irisRoundTripSources")
+val sources = providers.gradleProperty("irisJavaRoundTripSources")
 val programs = layout.buildDirectory.dir("programs")
 
 val copyPrograms =
@@ -58,11 +58,11 @@ tasks.register<JavaExec>("roundTrip") {
   // The limit specs nest blocks 255 deep, and each block of the builder takes several frames,
   // more than the default stack holds while the frames are still interpreted.
   jvmArgs("-Xss256m")
-  val cases = providers.gradleProperty("irisRoundTripCases")
-  val out = providers.gradleProperty("irisRoundTripOut")
+  val cases = providers.gradleProperty("irisJavaRoundTripCases")
+  val out = providers.gradleProperty("irisJavaRoundTripOut")
   doFirst {
     require(sources.isPresent && cases.isPresent && out.isPresent) {
-      "set -PirisRoundTripSources=DIR, -PirisRoundTripCases=DIR and -PirisRoundTripOut=DIR"
+      "set -PirisJavaRoundTripSources=DIR, -PirisJavaRoundTripCases=DIR and -PirisJavaRoundTripOut=DIR"
     }
   }
   argumentProviders.add(

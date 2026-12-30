@@ -1,34 +1,25 @@
 /**
- * Runs the builder programs of the Kotlin round trip. Each program is a file
- * `rt/NAME/SpecBuilder.kt` of the package `rt.NAME` with a function `specBuilder()`; the runner
- * writes the spec that it builds to `OUT/NAME.iris`, or why it built none to `OUT/NAME.error`.
+ * Runs the builder programs of the Kotlin round trip, which
+ * `rust/gecode-iris/tests/builder_round_trip_kotlin.rs` generates, with the runner of the Java one.
+ * Each program is a file `rt/NAME/SpecBuilder.kt` of the package `rt.NAME` with a function
+ * `specBuilder()`, and its handles start with those of the object `rt.NAME.View`, the view of its
+ * reader spec.
  */
 package dev.gecode.iris.roundtrip.kotlin
 
-import dev.gecode.iris.kotlin.build.IrisBuilder
-import java.lang.reflect.InvocationTargetException
-import java.nio.file.Path
-import kotlin.io.path.createDirectories
-import kotlin.io.path.listDirectoryEntries
-import kotlin.io.path.name
-import kotlin.io.path.writeText
+import dev.gecode.iris.build.Builder
+import dev.gecode.iris.roundtrip.Runner
 
-/** Runs every program under `args[0]` and writes its result to `args[1]`. */
+/** Runs every program: the directories of the programs, of their cases and for the results. */
 fun main(args: Array<String>) {
-    val programs = Path.of(args[0]).resolve("rt")
-    val out = Path.of(args[1]).createDirectories()
-    for (name in programs.listDirectoryEntries().map { it.name }.sorted()) {
-        runCatching { source(name) }
-            .onSuccess { out.resolve("$name.iris").writeText(it) }
-            .onFailure { failure ->
-                val cause = (failure as? InvocationTargetException)?.cause ?: failure
-                out.resolve("$name.error").writeText(cause.toString())
-            }
-    }
+    Runner.run(::load, args)
 }
 
-/** The spec that the program `rt.NAME` builds. */
-private fun source(name: String): String {
-    val method = Class.forName("rt.$name.SpecBuilderKt").getDeclaredMethod("specBuilder")
-    return (method.invoke(null) as IrisBuilder<*>).source()
+private fun load(name: String): Runner.Program {
+    val program = Class.forName("rt.$name.SpecBuilderKt")
+    val builder = program.getDeclaredMethod("specBuilder").invoke(null) as Builder
+    val view = handlesOf(Class.forName("rt.$name.View"))
+    // The handles outside the result and the parameters come last.
+    val handles = handlesOf(program).take(view.size)
+    return Runner.Program(builder, handles, mapOf("View" to view), null)
 }

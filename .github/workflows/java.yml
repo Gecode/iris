@@ -21,9 +21,9 @@ on:
       # library through the grammar of the Specification.
       - 'spec/1.0/grammar.lark'
       # Gradle runs the conformance runner and the iris command through Cargo,
-      # and the round trip is a test of gecode-iris, so every crate they depend
+      # and the round trips are tests of gecode-iris, so every crate they depend
       # on counts. They build none of iris-js, iris-wasm, iris-driver or the
-      # fuzz crate. The historical jobs check out the saved revision.
+      # fuzz crate. The historical job checks out the saved revision.
       - 'rust/**'
       - '!rust/iris-js/**'
       - '!rust/iris-wasm/**'
@@ -50,7 +50,7 @@ concurrency:
 # format builders, the development accounting of the draft cases through the
 # Rust runner, and the API reference, so each job needs Rust.
 # conformance/gaps/java-tests.json names the modules, sources and tests that
-# the live build leaves out until their 1.0 ports. The historical jobs run the
+# the live build leaves out until their 1.0 ports. The historical job runs the
 # saved Iris 0.1 build of every module.
 # Full debug information more than doubles the cached target directories, and
 # the repository's caches share 10 GB. Line tables are enough for backtraces.
@@ -245,10 +245,11 @@ jobs:
       - name: Run the clients against the published artifacts
         run: ./gradlew -p release-check check
 
-  # The Kotlin round trip over the 0.1 corpus at the saved revision, with ktfmt
-  # and one kotlinc run, until task v1-049 ports it.
+  # The builder round trip for Kotlin, without a processor: a builder program
+  # and a view for every accepted spec, checked with ktfmt through Spotless and
+  # with detekt, and compiled in one kotlinc run with the warnings as errors.
   kotlin-round-trip:
-    name: Historical Kotlin builder round trip
+    name: Kotlin builder round trip
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     defaults:
@@ -257,8 +258,6 @@ jobs:
         working-directory: rust
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: e32d9f308c9593116505843ef1f3cb432250cd56
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
           distribution: temurin
@@ -269,6 +268,7 @@ jobs:
             java/gradle/libs.versions.toml
             java/gradle/wrapper/gradle-wrapper.properties
       - uses: ./.github/actions/rust-toolchain
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
       - name: Cache Cargo artifacts
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -281,3 +281,10 @@ jobs:
             kotlin-round-trip-cargo-lines-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock', 'rust-toolchain.toml') }}-
       - name: Round trip
         run: cargo test --locked -p gecode-iris --test builder_round_trip_kotlin -- --ignored --nocapture
+      - name: Upload the Gradle log
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: kotlin-round-trip-log
+          path: rust/target/tmp/kotlin-round-trip/gradle.log
+          if-no-files-found: ignore
