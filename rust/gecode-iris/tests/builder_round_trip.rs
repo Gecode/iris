@@ -117,6 +117,7 @@ fn round_trip_every_spec() {
             "deep_arm" => DEEP_ARM_INPUTS,
             "arm_types" => round_trip::ARM_TYPES_INPUTS,
             "settled_arms" => round_trip::SETTLED_ARMS_INPUTS,
+            "section_arms" => round_trip::SECTION_ARMS_INPUTS,
             _ => &[],
         };
         let cases = input_cases(&path, inputs);
@@ -211,6 +212,7 @@ fn extra_specs() -> Vec<(String, String)> {
     specs.push(("deep_arm".into(), DEEP_ARM.into()));
     specs.push(("arm_types".into(), round_trip::ARM_TYPES.into()));
     specs.push(("settled_arms".into(), round_trip::SETTLED_ARMS.into()));
+    specs.push(("section_arms".into(), round_trip::SECTION_ARMS.into()));
     specs
 }
 

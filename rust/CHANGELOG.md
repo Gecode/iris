@@ -177,6 +177,12 @@
   migrate, rewrite builders of the 0.1 API with the 1.0 statements, or
   generate them with `iris gen builder --lang rust`, and rename handles to
   their paths.
+- In the builder a section arm takes every reader that the language gives it:
+  `.inline(|r| r.each(n).read(int()))` is `xs: "X" [n] int`, and a scalar, a
+  matrix, `raw`, `chars` or a named reader goes through `.read(...)`. The
+  payload of `.keyed(low, high)` does the same, and a discarded arm has
+  `.inline`, `.after` and `.keyed`, which it lacked although `iris gen
+  builder` printed the last two.
 
 - `iris gen builder --lang typescript` and `iris gen --lang typescript`
   print builder programs and views of Iris 1.0 specs for the 1.0 API of

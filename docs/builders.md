@@ -454,6 +454,11 @@ A field reads like its text, left to right: `field("jobs")`, then the
 prefixes `.each(n)`, `.line()` and the others, then a reader. Each array
 prefix raises the handle's depth. `block` returns the record's handle and
 the closure's value, so the handles of a nested block come out as a tuple.
+A section arm takes a reader the same way. `a.arm("xs", &["X"]).read(int())`
+is `xs: "X" int`, `.inline(|r| r.each(n).read(int()))` gives the rest of the
+label's line to a reader that needs prefixes, a `choice` or an `if`,
+`.after(...)` starts it on the next line and `.keyed(low, high)` stands before
+the reader of one element.
 A Rust range over `lit` is an Iris range: `a..b` prints `a..<b` and `a..=b`
 prints `a..b`. `range` reads ints, `float_range` floats and `bigint_range`
 bigints, from the type of the ends.

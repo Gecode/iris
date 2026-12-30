@@ -738,16 +738,25 @@ class Arm(Generic[_O, _P]):
 
         return scope_class(depth)(arms._parent._state, depth, maybe, self._site, enter, exit)
 
+    def inline(self) -> Any:
+        """``name: "LABEL" reader``, with a reader written with prefixes or a
+        block, such as ``[n] int``, a ``choice`` or an ``if``, returned to be
+        finished. It reads the rest of the label's line."""
+        return self._reader(self._head(False), self._depth, self._maybe)
+
     def after(self) -> Any:
         """``name: after "LABEL" reader``: the section's reader, returned to
         be finished, starts after its label line."""
+        return self._reader(self._head(True), self._depth, self._maybe)
+
+    def _reader(self, head: Iterable[Token], depth: int | None, maybe: bool) -> Any:
         arms = self._arms
-        arms._begin(self._site, self._head(True))
+        arms._begin(self._site, head)
         inline = arms._define(self._name, True, self._site)
         state = arms._parent._state
         reader = state.begin_reader(self._site, arms._scope)
-        return read_class(self._depth)(
-            state, arms._scope, arms._scope, reader, self._site, inline, self._depth, self._maybe
+        return read_class(depth)(
+            state, arms._scope, arms._scope, reader, self._site, inline, depth, maybe
         )
 
     def keyed(self, low: object, high: object) -> KeyedArm[Any]:
@@ -826,11 +835,13 @@ class KeyedArm(Generic[_O]):
         return f"<{type(self).__name__}>"
 
     def read(self, reader: Reader) -> Any:
-        """``... of scalar``."""
+        """``... of reader``, with a reader written without a block."""
+        if not isinstance(reader, Reader):
+            raise TypeError(f"a keyed arm takes a reader, not {type(reader).__name__}")
         arm = self._arm
-        scalar = _scalar(reader, "a keyed arm")
-        arm._arms._begin(arm._site, [*self._tokens, *scalar._tokens])
-        return arm._arms._field(arm._name, scalar._value, False, arm._site, self._depth, True)[0]
+        arm._arms._begin(arm._site, [*self._tokens, *reader._tokens])
+        depth = deeper(self._depth, reader._arrays)
+        return arm._arms._field(arm._name, reader._value, False, arm._site, depth, True)[0]
 
     def read_or(self, reader: Reader, default: object) -> Any:
         """``... of scalar default value``."""
@@ -852,6 +863,11 @@ class KeyedArm(Generic[_O]):
     def block(self) -> Any:
         """``... of { ... }``, entered with ``with``."""
         return self._arm._block(list(self._tokens), self._depth, True)
+
+    def inline(self) -> Any:
+        """``... of reader``, with a reader written with prefixes or a block,
+        such as ``[n] int``, returned to be finished."""
+        return self._arm._reader(self._tokens, self._depth, True)
 
 
 class KeyedArm0(KeyedArm[_O]):
@@ -937,40 +953,103 @@ class DiscardArm:
 
     def read(self, reader: Reader) -> None:
         """``_: "LABEL" reader``."""
-        if not isinstance(reader, Reader):
-            raise TypeError(f"read takes a reader, not {type(reader).__name__}")
-        arm = self._arm
-        arm._arms._begin(arm._site, [*arm._head(False), *reader._tokens])
+        _discard_read(self._arm, self._arm._head(False), reader)
 
     def read_or(self, reader: Reader, default: object) -> None:
         """``_: "LABEL" scalar default value``."""
-        arm = self._arm
-        scalar = _scalar(reader, "read_or")
-        arm._arms._begin(
-            arm._site,
-            [
-                *arm._head(False),
-                *scalar._tokens,
-                ("text", " default "),
-                ("expr", operand(default, scalar._value), ATOM),
-            ],
-        )
+        _discard_read_or(self._arm, self._arm._head(False), reader, default)
 
     def block(self) -> ScopeN[Any]:
         """``_: "LABEL" { ... }``, entered with ``with``."""
-        arm = self._arm
-        arms = arm._arms
+        return _discard_block(self._arm, self._arm._head(False))
 
-        def enter(scope: Scope[Any]) -> None:
-            arms._begin(arm._site, [*arm._head(False), ("open",)])
-            state = arms._parent._state
-            record = state.record(state.scopes[arms._scope].record, "_")
-            scope._id = state.scope(arms._scope, record)
+    def inline(self) -> Any:
+        """``_: "LABEL" reader``, with a reader written with prefixes or a
+        block, returned to be finished."""
+        return _discard_reader(self._arm, self._arm._head(False))
 
-        def exit(scope: Scope[Any]) -> None:
-            scope._state.tokens.append(("close",))
+    def after(self) -> Any:
+        """``_: after "LABEL" reader``: the section's reader, returned to be
+        finished, starts after its label line."""
+        return _discard_reader(self._arm, self._arm._head(True))
 
-        return ScopeN(arms._parent._state, None, True, arm._site, enter, exit)
+    def keyed(self, low: object, high: object) -> KeyedDiscardArm:
+        """``_: "LABEL" keyed lo..hi of ...``."""
+        return KeyedDiscardArm(self._arm.keyed(low, high))
+
+
+class KeyedDiscardArm:
+    """A keyed arm whose value is not kept, ``_: "LABEL" keyed lo..hi of
+    ...``. Its readers return no handle."""
+
+    __slots__ = ("_keyed",)
+
+    def __init__(self, keyed: KeyedArm[Any]) -> None:
+        self._keyed = keyed
+
+    def __repr__(self) -> str:
+        return "<KeyedDiscardArm>"
+
+    def read(self, reader: Reader) -> None:
+        """``... of reader``, with a reader written without a block."""
+        _discard_read(self._keyed._arm, self._keyed._tokens, reader)
+
+    def read_or(self, reader: Reader, default: object) -> None:
+        """``... of scalar default value``."""
+        _discard_read_or(self._keyed._arm, self._keyed._tokens, reader, default)
+
+    def block(self) -> ScopeN[Any]:
+        """``... of { ... }``, entered with ``with``."""
+        return _discard_block(self._keyed._arm, self._keyed._tokens)
+
+    def inline(self) -> Any:
+        """``... of reader``, with a reader written with prefixes or a block,
+        returned to be finished."""
+        return _discard_reader(self._keyed._arm, self._keyed._tokens)
+
+
+def _discard_read(arm: Arm[Any, Any], head: Iterable[Token], reader: Reader) -> None:
+    if not isinstance(reader, Reader):
+        raise TypeError(f"read takes a reader, not {type(reader).__name__}")
+    arm._arms._begin(arm._site, [*head, *reader._tokens])
+
+
+def _discard_read_or(
+    arm: Arm[Any, Any], head: Iterable[Token], reader: Reader, default: object
+) -> None:
+    scalar = _scalar(reader, "read_or")
+    arm._arms._begin(
+        arm._site,
+        [
+            *head,
+            *scalar._tokens,
+            ("text", " default "),
+            ("expr", operand(default, scalar._value), ATOM),
+        ],
+    )
+
+
+def _discard_reader(arm: Arm[Any, Any], head: Iterable[Token]) -> Any:
+    arms = arm._arms
+    arms._begin(arm._site, head)
+    state = arms._parent._state
+    reader = state.begin_reader(arm._site, arms._scope)
+    return DiscardRead(state, arms._scope, arms._scope, reader, arm._site, _Discard(), None, True)
+
+
+def _discard_block(arm: Arm[Any, Any], head: Iterable[Token]) -> ScopeN[Any]:
+    arms = arm._arms
+
+    def enter(scope: Scope[Any]) -> None:
+        arms._begin(arm._site, [*head, ("open",)])
+        state = arms._parent._state
+        record = state.record(state.scopes[arms._scope].record, "_")
+        scope._id = state.scope(arms._scope, record)
+
+    def exit(scope: Scope[Any]) -> None:
+        scope._state.tokens.append(("close",))
+
+    return ScopeN(arms._parent._state, None, True, arm._site, enter, exit)
 
 
 class Choice(Generic[_O]):

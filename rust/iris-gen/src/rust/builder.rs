@@ -56,12 +56,9 @@ fn step(event: &Event) -> Step {
         | Event::Instances(_)
         | Event::LineBlock
         | Event::Type(_) => Step::Open { transparent: false },
-        Event::Arm { payload, .. } => match payload {
-            Payload::After => Step::Open { transparent: true },
+        Event::Arm { payload, .. } => match payload.element() {
+            Payload::After | Payload::Inline => Step::Open { transparent: true },
             Payload::Block => Step::Open { transparent: false },
-            Payload::Keyed { payload, .. } if matches!(**payload, Payload::Block) => {
-                Step::Open { transparent: false }
-            }
             _ => Step::Stay,
         },
         Event::End => Step::Close,
@@ -1277,8 +1274,12 @@ impl Writer<'_> {
                     calls.push(".block(".into());
                     self.statement_closure(Kind::Scope, "s", calls, Some(def), true);
                 }
-                Payload::After => {
-                    calls.push(".after(".into());
+                Payload::After | Payload::Inline => {
+                    let call = match payload {
+                        Payload::After => ".after(",
+                        _ => ".inline(",
+                    };
+                    calls.push(call.into());
                     self.open(
                         Kind::Read,
                         "r",

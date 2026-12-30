@@ -87,12 +87,9 @@ fn step(event: &Event) -> Step {
         | Event::Instances(_)
         | Event::LineBlock
         | Event::Type(_) => Step::Open { transparent: false },
-        Event::Arm { payload, .. } => match payload {
-            Payload::After => Step::Open { transparent: true },
+        Event::Arm { payload, .. } => match payload.element() {
+            Payload::After | Payload::Inline => Step::Open { transparent: true },
             Payload::Block => Step::Open { transparent: false },
-            Payload::Keyed { payload, .. } if matches!(**payload, Payload::Block) => {
-                Step::Open { transparent: false }
-            }
             _ => Step::Stay,
         },
         Event::End => Step::Close,
@@ -1396,11 +1393,30 @@ impl Writer<'_> {
                     let target = (!discard).then_some(Bind::Var(def));
                     self.statement_closure(Kind::Scope, 's', chain, "block", Vec::new(), target);
                 }
-                Payload::After => {
+                Payload::After | Payload::Inline => {
                     if chain.calls.len() >= 2 {
                         chain = self.bind_chain(chain);
                     }
-                    let call = format!("{}.after(", chain.js().text);
+                    let method = match payload {
+                        Payload::After => "after",
+                        _ => "inline",
+                    };
+                    // The function's end decides whether the call gives the
+                    // field alone or with the block's names, so leave room
+                    // for both.
+                    let head = match self.names[def].as_str() {
+                        name if !discard && !name.is_empty() => {
+                            format!("const [{name}, o1234] = ").len()
+                        }
+                        _ => 0,
+                    };
+                    let call = |chain: &Chain| format!("{}.{method}(", chain.js().text);
+                    if !chain.calls.is_empty()
+                        && !self.fits(head + call(&chain).len() + "(r1) => {".len())
+                    {
+                        chain = self.bind_chain(chain);
+                    }
+                    let call = call(&chain);
                     self.open(
                         Kind::Read,
                         'r',

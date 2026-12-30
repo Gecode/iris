@@ -239,6 +239,7 @@ fn extra_specs() -> Vec<(String, String)> {
     ));
     specs.push(("arm_types".into(), round_trip::ARM_TYPES.into()));
     specs.push(("settled_arms".into(), round_trip::SETTLED_ARMS.into()));
+    specs.push(("section_arms".into(), round_trip::SECTION_ARMS.into()));
     specs.extend(helper_specs());
     specs
 }

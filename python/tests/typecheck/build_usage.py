@@ -141,6 +141,11 @@ def sections(data: iris.Data) -> None:
             node = depot.field("node").read(ib.int_)
         after = arms.arm("edges", "EDGES").after().each(n).read(ib.int_)
         arms.discard("EOF").read(ib.rest)
+        row = arms.arm("row", "ROW").inline().each(n).read(ib.int_)
+        rows = arms.arm("rows", "ROWS").keyed(1, n).inline().each(n).read(ib.int_)
+        grid = arms.arm("grid", "GRID").keyed(1, n).read(ib.chars)
+        arms.discard("SKIP").keyed(1, n).inline().each(n).read(ib.int_)
+        arms.discard("REST").after().line().read(ib.rest)
     assert_type(data[size], int)
     assert_type(data[note], str | None)
     assert_type(data[tags], list[str])
@@ -148,6 +153,9 @@ def sections(data: iris.Data) -> None:
     assert_type(data[demand], list[int | None] | None)
     assert_type(data[node], int)
     assert_type(data[after], list[int])
+    assert_type(data[row], list[int])
+    assert_type(data[rows], list[list[int | None] | None] | None)
+    assert_type(data[grid], list[list[str | None] | None] | None)
     with (
         b.sections(ib.until(("END",))) as optional,
         optional.arm("extra", "EXTRA").optional().block() as extra,

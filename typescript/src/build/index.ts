@@ -88,6 +88,7 @@ export {
   eof,
   InstanceBlock,
   KeyedArm,
+  KeyedDiscardArm,
   Scope,
   spec,
   SpecBuilder,

@@ -559,6 +559,11 @@ impl Lowering {
     fn reader(&mut self, ty: &SyntaxNode, target: Option<DefId>, mut arrays: usize, maybe: bool) {
         let mut ty = ty.clone();
         loop {
+            if let Some((leaf, value, own)) = self.leaf(&ty) {
+                self.finish(target, value, arrays + own, maybe);
+                self.emit(Event::Finish(Finish::Read(leaf)));
+                return;
+            }
             let node = ty
                 .children()
                 .find(|child| child.kind() != K::Adjustment)
@@ -670,76 +675,76 @@ impl Lowering {
                     });
                     return;
                 }
-                K::Matrix => {
-                    let dimension = child(&node, K::Dimension).expect("a dimension");
-                    let sizes = expressions(&dimension);
-                    let rows = self.expression(&sizes[0]);
-                    let columns = self.expression(&sizes[1]);
-                    let cell_type = child(&node, K::Type).expect("a cell reader");
-                    let cell = self.scalar(&cell_type);
-                    let layout = if let Some(layout) = child(&node, K::Layout) {
-                        let path = expressions(&layout).pop().expect("a layout path");
-                        MatrixLayout::Layout(self.expression(&path))
-                    } else if has_word(&node, "strict") {
-                        MatrixLayout::Strict
-                    } else if has_word(&node, "wrapped") {
-                        MatrixLayout::Wrapped
-                    } else {
-                        MatrixLayout::Rows
-                    };
-                    let value = match self.scalar_value(&cell) {
-                        Value::Float => Value::Matrix(crate::program::Cell::Float),
-                        Value::BigInt => Value::Matrix(crate::program::Cell::BigInt),
-                        _ => Value::Matrix(crate::program::Cell::Int),
-                    };
-                    self.finish(target, value, arrays, maybe);
-                    self.emit(Event::Finish(Finish::Read(Leaf::Matrix {
-                        rows,
-                        columns,
-                        cell,
-                        layout,
-                    })));
-                    return;
-                }
-                K::Alphabet => {
-                    let alphabet = strings(&node).pop();
-                    let base = integers(&node).first().copied();
-                    let value = if base.is_some() {
-                        Value::Int
-                    } else {
-                        Value::Str
-                    };
-                    self.finish(target, value, arrays + 1, maybe);
-                    self.emit(Event::Finish(Finish::Read(Leaf::Chars { alphabet, base })));
-                    return;
-                }
-                K::BaseType if idents(&node).first().is_some_and(|w| w == "raw") => {
-                    self.finish(target, Value::Str, arrays, maybe);
-                    self.emit(Event::Finish(Finish::Read(Leaf::Raw)));
-                    return;
-                }
-                K::TypeName => {
-                    let scalar = self.scalar(&ty);
-                    let Scalar::Named(def) = scalar else {
-                        self.finish(target, Value::Int, arrays, maybe);
-                        self.emit(Event::Finish(Finish::Read(Leaf::Scalar(scalar))));
-                        return;
-                    };
-                    let named = &self.program.definitions[def];
-                    let (value, own) = (named.value, named.arrays);
-                    self.finish(target, value, arrays + own, maybe);
-                    self.emit(Event::Finish(Finish::Read(Leaf::Named(def))));
-                    return;
-                }
-                _ => {
-                    let scalar = self.scalar(&ty);
-                    let value = self.scalar_value(&scalar);
-                    self.finish(target, value, arrays, maybe);
-                    self.emit(Event::Finish(Finish::Read(Leaf::Scalar(scalar))));
-                    return;
-                }
+                kind => unreachable!("{kind:?} is a leaf"),
             }
         }
+    }
+
+    /// The reader `ty`, its value and the arrays it adds, if it is one that a
+    /// builder writes without a block or a prefix.
+    fn leaf(&mut self, ty: &SyntaxNode) -> Option<(Leaf, Value, usize)> {
+        let node = ty
+            .children()
+            .find(|child| child.kind() != K::Adjustment)
+            .expect("a reader");
+        Some(match node.kind() {
+            K::ArrayReader | K::LineReader | K::Block | K::Keyed | K::Choice | K::Conditional => {
+                return None;
+            }
+            K::Matrix => {
+                let dimension = child(&node, K::Dimension).expect("a dimension");
+                let sizes = expressions(&dimension);
+                let rows = self.expression(&sizes[0]);
+                let columns = self.expression(&sizes[1]);
+                let cell_type = child(&node, K::Type).expect("a cell reader");
+                let cell = self.scalar(&cell_type);
+                let layout = if let Some(layout) = child(&node, K::Layout) {
+                    let path = expressions(&layout).pop().expect("a layout path");
+                    MatrixLayout::Layout(self.expression(&path))
+                } else if has_word(&node, "strict") {
+                    MatrixLayout::Strict
+                } else if has_word(&node, "wrapped") {
+                    MatrixLayout::Wrapped
+                } else {
+                    MatrixLayout::Rows
+                };
+                let value = match self.scalar_value(&cell) {
+                    Value::Float => Value::Matrix(crate::program::Cell::Float),
+                    Value::BigInt => Value::Matrix(crate::program::Cell::BigInt),
+                    _ => Value::Matrix(crate::program::Cell::Int),
+                };
+                let leaf = Leaf::Matrix {
+                    rows,
+                    columns,
+                    cell,
+                    layout,
+                };
+                (leaf, value, 0)
+            }
+            K::Alphabet => {
+                let alphabet = strings(&node).pop();
+                let base = integers(&node).first().copied();
+                let value = if base.is_some() {
+                    Value::Int
+                } else {
+                    Value::Str
+                };
+                (Leaf::Chars { alphabet, base }, value, 1)
+            }
+            K::BaseType if idents(&node).first().is_some_and(|w| w == "raw") => {
+                (Leaf::Raw, Value::Str, 0)
+            }
+            _ => match self.scalar(ty) {
+                Scalar::Named(def) => {
+                    let named = &self.program.definitions[def];
+                    (Leaf::Named(def), named.value, named.arrays)
+                }
+                scalar => {
+                    let value = self.scalar_value(&scalar);
+                    (Leaf::Scalar(scalar), value, 0)
+                }
+            },
+        })
     }
 
     /// Type the definition a reader finishes.
@@ -846,18 +851,60 @@ impl Lowering {
             Modifier::None => (0, false),
         };
         let def = self.define(&name, DefKind::Field, Value::Dyn);
-        let default = child(node, K::Default).map(|default| {
+        // A keyed arm has the reader and the default of one element.
+        let keyed = child(node, K::SparseKeyed);
+        let element = keyed.as_ref().unwrap_or(node);
+        let default = child(element, K::Default).map(|default| {
             let value = expressions(&default).pop().expect("a default");
             self.expression(&value)
         });
-        if after {
-            self.emit(Event::Arm {
-                def,
-                labels,
-                modifier,
-                payload: Payload::After,
-            });
-            let ty = child(node, K::Type).expect("an after reader");
+        let keys = keyed.as_ref().map(|keyed| {
+            let bounds = expressions(keyed);
+            (self.expression(&bounds[0]), self.expression(&bounds[1]))
+        });
+        let (extra, maybe) = match keys {
+            Some(_) => (extra + 1, default.is_none()),
+            None => (extra, maybe && default.is_none()),
+        };
+        let ty = child(element, K::Type).expect("an arm's reader");
+        let block = child(&ty, K::Block).filter(|_| !after);
+        let leaf = if after || block.is_some() {
+            None
+        } else {
+            self.leaf(&ty)
+        };
+        let payload = if after {
+            Payload::After
+        } else if block.is_some() {
+            self.finish(Some(def), Value::Record, extra, maybe);
+            Payload::Block
+        } else if let Some((leaf, value, own)) = leaf {
+            self.finish(Some(def), value, extra + own, maybe);
+            match (default, leaf) {
+                (Some(default), Leaf::Scalar(scalar)) => Payload::ReadOr(scalar, default),
+                (Some(default), Leaf::Named(named)) => {
+                    Payload::ReadOr(Scalar::Named(named), default)
+                }
+                (_, leaf) => Payload::Read(leaf),
+            }
+        } else {
+            Payload::Inline
+        };
+        let chain = matches!(payload, Payload::After | Payload::Inline);
+        self.emit(Event::Arm {
+            def,
+            labels,
+            modifier,
+            payload: match keys {
+                Some((low, high)) => Payload::Keyed {
+                    low,
+                    high,
+                    payload: Box::new(payload),
+                },
+                None => payload,
+            },
+        });
+        if chain {
             self.work.push(Work::Emit(Event::End));
             self.work.push(Work::Reader {
                 node: ty,
@@ -865,98 +912,14 @@ impl Lowering {
                 arrays: extra,
                 maybe,
             });
-            return;
-        }
-        if let Some(keyed) = child(node, K::SparseKeyed) {
-            let bounds = expressions(&keyed);
-            let low = self.expression(&bounds[0]);
-            let high = self.expression(&bounds[1]);
-            let ty = child(&keyed, K::Type).expect("a keyed payload");
-            let default = child(&keyed, K::Default).map(|default| {
-                let value = expressions(&default).pop().expect("a default");
-                self.expression(&value)
-            });
-            let block = child(&ty, K::Block);
-            let inner = if block.is_some() {
-                Payload::Block
-            } else {
-                let scalar = self.scalar(&ty);
-                match default.clone() {
-                    Some(default) => Payload::ReadOr(scalar, default),
-                    None => Payload::Read(Leaf::Scalar(scalar)),
-                }
-            };
-            let value = match &inner {
-                Payload::Read(Leaf::Scalar(scalar)) | Payload::ReadOr(scalar, _) => {
-                    self.scalar_value(scalar)
-                }
-                _ => Value::Record,
-            };
-            self.finish(Some(def), value, 1, default.is_none());
-            self.emit(Event::Arm {
-                def,
-                labels,
-                modifier,
-                payload: Payload::Keyed {
-                    low,
-                    high,
-                    payload: Box::new(inner),
-                },
-            });
-            if let Some(block) = block {
-                let definition = &self.program.definitions[def];
-                let (arrays, maybe) = (definition.arrays, definition.maybe);
-                self.open(Some(def), arrays, maybe);
-                self.work.push(Work::Emit(Event::End));
-                self.work.push(Work::Pop);
-                self.statements(&block);
-            }
-            return;
-        }
-        let ty = child(node, K::Type).expect("an arm reader");
-        if let Some(block) = child(&ty, K::Block) {
-            self.finish(Some(def), Value::Record, extra, maybe);
-            self.emit(Event::Arm {
-                def,
-                labels,
-                modifier,
-                payload: Payload::Block,
-            });
+        } else if let Some(block) = block {
             let definition = &self.program.definitions[def];
             let (arrays, maybe) = (definition.arrays, definition.maybe);
             self.open(Some(def), arrays, maybe);
             self.work.push(Work::Emit(Event::End));
             self.work.push(Work::Pop);
             self.statements(&block);
-            return;
         }
-        let scalar = self.scalar(&ty);
-        let (value, own) = match &scalar {
-            Scalar::Named(named) => {
-                let named = &self.program.definitions[*named];
-                (named.value, named.arrays)
-            }
-            other => (self.scalar_value(other), 0),
-        };
-        let payload = match default {
-            Some(default) => {
-                self.finish(Some(def), value, extra + own, false);
-                Payload::ReadOr(scalar, default)
-            }
-            None => {
-                self.finish(Some(def), value, extra + own, maybe);
-                Payload::Read(match scalar {
-                    Scalar::Named(named) => Leaf::Named(named),
-                    scalar => Leaf::Scalar(scalar),
-                })
-            }
-        };
-        self.emit(Event::Arm {
-            def,
-            labels,
-            modifier,
-            payload,
-        });
     }
 
     fn branch(&mut self, node: &SyntaxNode) {

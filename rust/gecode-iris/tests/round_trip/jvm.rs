@@ -104,6 +104,7 @@ fn round_trip_every_spec(backend: &Backend) {
         let mut cases = match title.as_str() {
             "arm_types" => input_cases(&path, round_trip::ARM_TYPES_INPUTS),
             "settled_arms" => input_cases(&path, round_trip::SETTLED_ARMS_INPUTS),
+            "section_arms" => input_cases(&path, round_trip::SECTION_ARMS_INPUTS),
             _ => Vec::new(),
         };
         for case in &mut cases {
@@ -211,6 +212,7 @@ fn extra_specs(backend: &Backend) -> Vec<(String, String)> {
         ("negated_literals", round_trip::NEGATED_LITERALS),
         ("arm_types", round_trip::ARM_TYPES),
         ("settled_arms", round_trip::SETTLED_ARMS),
+        ("section_arms", round_trip::SECTION_ARMS),
     ] {
         specs.push((name.into(), text.into()));
     }

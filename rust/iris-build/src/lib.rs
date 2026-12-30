@@ -46,8 +46,8 @@ pub use reader::{
     float, float_range, int, layouts, matrix, one_of, range, raw, rest, ty, word,
 };
 pub use scope::{
-    Arm, Arms, Choice, DiscardArm, Instances, KeyedArm, Scope, Sections, SpecBuilder, Until, eof,
-    until,
+    Arm, Arms, Choice, DiscardArm, Instances, KeyedArm, KeyedDiscardArm, Scope, Sections,
+    SpecBuilder, Until, eof, until,
 };
 
 #[doc(hidden)]

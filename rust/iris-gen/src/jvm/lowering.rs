@@ -110,7 +110,13 @@ enum Sink {
     /// `read`, or `discard` without a handle.
     Read(Option<Node>),
     Type(DefId),
-    After(ArmHead),
+    /// The reader of a sections arm.
+    Arm {
+        arm: ArmHead,
+        /// The keys of a keyed arm
+        keys: Option<Node>,
+        after: bool,
+    },
     /// An arm of the `if` below it.
     Then,
     Else,
@@ -200,19 +206,14 @@ fn readers(program: &Program) -> (Vec<Option<bool>>, Vec<bool>) {
                 target = *def;
                 plain = false;
             }
-            Event::Arm {
-                def,
-                payload: Payload::After,
-                ..
-            } => {
-                target = Some(*def);
-                plain = false;
-            }
-            Event::Arm {
-                def,
-                payload: Payload::Read(Leaf::Named(named)),
-                ..
-            } => variants[*def] = variants[*named],
+            Event::Arm { def, payload, .. } => match payload.element() {
+                Payload::After | Payload::Inline => {
+                    target = Some(*def);
+                    plain = false;
+                }
+                Payload::Read(Leaf::Named(named)) => variants[*def] = variants[*named],
+                _ => {}
+            },
             Event::Compute { def, .. } => variants[*def] = None,
             Event::Prefix(_) | Event::Finish(Finish::If(_)) => plain = false,
             Event::Finish(finish) => {
@@ -772,8 +773,13 @@ impl<'a> Writer<'a> {
                 self.local(def, "defineType", vec![name, reader]);
                 self.frames.push(Frame::Done);
             }
-            Sink::After(arm) => {
-                self.arm_statement(arm, Node::Call("after", vec![reader]));
+            Sink::Arm { arm, keys, after } => {
+                let payload = match keys {
+                    Some(keys) => Node::Call("keyed", vec![keys, reader]),
+                    None if after => Node::Call("after", vec![reader]),
+                    None => reader,
+                };
+                self.arm_statement(arm, payload);
                 self.frames.push(Frame::Done);
             }
             Sink::Then => {
@@ -828,10 +834,11 @@ impl<'a> Writer<'a> {
                 self.open(Kind::Arm(arm, keys), place);
                 return;
             }
-            Payload::After => {
+            Payload::After | Payload::Inline => {
+                let after = matches!(payload, Payload::After);
                 self.frames.push(Frame::Chain(Chain {
                     prefixes: Vec::new(),
-                    sink: Sink::After(arm),
+                    sink: Sink::Arm { arm, keys, after },
                     place,
                     want,
                 }));

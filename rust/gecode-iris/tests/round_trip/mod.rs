@@ -137,6 +137,45 @@ pub const SETTLED_ARMS_INPUTS: &[&str] = &[
     "a 3 a 4 a 1 2 b 3\n",
 ];
 
+/// Section arms with every reader that one takes, with each modifier, kept
+/// and discarded.
+pub const SECTION_ARMS: &str = r#"type Pair = [2] int
+sections until "END" {
+  array: "ARRAY" [2] int
+  many deep: "DEEP" [] [2] { x: int }
+  optional indexed: "INDEXED" [2 as i] i..9
+  many move: "MOVE" choice {
+    "left" => turn { degrees: int }
+    "go" => walk { distance: 0.. }
+  }
+  many either: "EITHER" if size(array) > 1 then [2] int else [1] int
+  board: "BOARD" matrix[1, 2] int
+  cells: "CELLS" chars
+  title: "TITLE" raw
+  pair: "PAIR" Pair
+  slots: "SLOT" keyed 1..3 of [2] int
+  pairs: "PAIRS" keyed 1..2 of Pair
+  letters: "LETTERS" keyed 1..2 of chars
+  forms: "FORM" keyed 1..2 of choice { "n" => n { v: int }, "w" => w { v: word } }
+  _: "SKIP" [2] int
+  optional _: "SKIP2" choice { "a" => a { v: int } }
+  _: after "REST" [2] line int
+  _: "KEYED" keyed 1..2 of int
+  _: "KEYED2" keyed 1..2 of [2] int
+  _: "KEYED3" keyed 1..2 of int default 0
+  _: "KEYED4" keyed 1..2 of { v: int }
+}
+"#;
+
+/// Inputs for [`SECTION_ARMS`]: one that it accepts and one that it refuses.
+pub const SECTION_ARMS_INPUTS: &[&str] = &[
+    "ARRAY 3 4\nDEEP 1 2 3 4\nDEEP\nINDEXED 5 6\nMOVE left 9\nMOVE go 2\nEITHER 1 2\n\
+     BOARD 1 2\nCELLS ab\nTITLE a b\nPAIR 1 2\nSLOT 2 5 6\nPAIRS 1 3 4\nLETTERS 2 xy\n\
+     FORM 1 n 3\nFORM 2 w a\nSKIP 1 2\nREST\n1\n2\nKEYED 1 2\nKEYED2 1 2 3\n\
+     KEYED3 2 3\nKEYED4 1 3\nEND\n",
+    "ARRAY 3 4 5\nEND\n",
+];
+
 /// A case that reads each of `inputs` with the spec at `spec`.
 pub fn input_cases(spec: &Path, inputs: &[&str]) -> Vec<Case> {
     let name = spec.file_stem().unwrap().to_string_lossy();

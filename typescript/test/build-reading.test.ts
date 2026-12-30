@@ -8,6 +8,7 @@ import { test } from "node:test";
 import type { Data } from "gecode-iris";
 import {
   bigint,
+  chars,
   distinct,
   eof,
   Field,
@@ -436,6 +437,30 @@ test("a discarded arm reads its section and keeps nothing", () => {
     data.schema.fields.map(([fieldName]) => fieldName),
     ["size"],
   );
+});
+
+test("arms that read the rest of the label line give their handles", () => {
+  const b = new SpecBuilder();
+  const [size, w, slot, row] = b.sections(eof(), (a) => {
+    const sizes = a.arm("size", ["SIZE"]).inline((r) => r.each(2).read(int()));
+    const [, widths] = a
+      .arm("boxes", ["BOX"])
+      .many()
+      .inline((r) => r.open().block((s) => s.field("w").read(int())));
+    a.discard(["SKIP"]).inline((r) => r.each(2).read(int()));
+    a.discard(["OLD"]).keyed(1, 2).read(int());
+    const slots = a.arm("slot", ["SLOT"]).keyed(1, 2).read(chars());
+    const rows = a
+      .arm("row", ["ROW"])
+      .keyed(1, 2)
+      .inline((r) => r.each(2).read(int()));
+    return [sizes, widths, slots, rows] as const;
+  });
+  const data = read(b, "SIZE 3 4\nBOX 1 2\nBOX\nSKIP 1 2\nOLD 1 5\nSLOT 2 ab\nROW 1 7 8\n");
+  assert.deepEqual(data.get(size), [3, 4]);
+  assert.deepEqual(data.get(w), [[1, 2], []]);
+  assert.deepEqual(data.get(slot), [null, [" ", "a", "b"]]);
+  assert.deepEqual(data.get(row), [[7, 8], null]);
 });
 
 test("spec() returns the built spec with the handles its body gives", () => {

@@ -2163,6 +2163,34 @@ class DiscardArm:
     def block(self) -> ScopeN[None]:
         """``_: "LABEL" { ... }``, entered with ``with``."""
 
+    def inline(self) -> DiscardRead:
+        """``_: "LABEL" reader``, with a reader written with prefixes or a
+        block, returned to be finished."""
+
+    def after(self) -> DiscardRead:
+        """``_: after "LABEL" reader``: the section's reader, returned to be
+        finished, starts after its label line."""
+
+    def keyed(self, low: _Int, high: _Int) -> KeyedDiscardArm:
+        """``_: "LABEL" keyed lo..hi of ...``."""
+
+class KeyedDiscardArm:
+    """A keyed arm whose value is not kept, ``_: "LABEL" keyed lo..hi of
+    ...``. Its readers return no handle."""
+
+    def read(self, reader: Reader) -> None:
+        """``... of reader``, with a reader written without a block."""
+
+    def read_or(self, reader: Reader, default: _Value) -> None:
+        """``... of scalar default value``."""
+
+    def block(self) -> ScopeN[None]:
+        """``... of { ... }``, entered with ``with``."""
+
+    def inline(self) -> DiscardRead:
+        """``... of reader``, with a reader written with prefixes or a block,
+        returned to be finished."""
+
 class Choice(Generic[_O]):
     """The branches of a ``choice``, entered with ``with``."""
 
@@ -4592,6 +4620,11 @@ class Arm0(Arm[_O, _P]):
         """``name: "LABEL" { ... }``, entered with ``with``; ``record`` is
         the arm's handle."""
 
+    def inline(self) -> Read0[_P]:
+        """``name: "LABEL" reader``, with a reader written with prefixes or a
+        block, such as ``[n] int``, a ``choice`` or an ``if``, returned to be
+        finished. It reads the rest of the label's line."""
+
     def after(self) -> Read0[_P]:
         """``name: after "LABEL" reader``: the section's reader, returned to
         be finished, starts after its label line."""
@@ -4700,6 +4733,11 @@ class Arm1(Arm[_O, _P]):
     def block(self) -> Scope1[_P]:
         """``name: "LABEL" { ... }``, entered with ``with``; ``record`` is
         the arm's handle."""
+
+    def inline(self) -> Read1[_P]:
+        """``name: "LABEL" reader``, with a reader written with prefixes or a
+        block, such as ``[n] int``, a ``choice`` or an ``if``, returned to be
+        finished. It reads the rest of the label's line."""
 
     def after(self) -> Read1[_P]:
         """``name: after "LABEL" reader``: the section's reader, returned to
@@ -4823,6 +4861,11 @@ class Arm2(Arm[_O, _P]):
     def block(self) -> Scope2[_P]:
         """``name: "LABEL" { ... }``, entered with ``with``; ``record`` is
         the arm's handle."""
+
+    def inline(self) -> Read2[_P]:
+        """``name: "LABEL" reader``, with a reader written with prefixes or a
+        block, such as ``[n] int``, a ``choice`` or an ``if``, returned to be
+        finished. It reads the rest of the label's line."""
 
     def after(self) -> Read2[_P]:
         """``name: after "LABEL" reader``: the section's reader, returned to
@@ -4954,6 +4997,11 @@ class Arm3(Arm[_O, _P]):
     def block(self) -> Scope3[_P]:
         """``name: "LABEL" { ... }``, entered with ``with``; ``record`` is
         the arm's handle."""
+
+    def inline(self) -> Read3[_P]:
+        """``name: "LABEL" reader``, with a reader written with prefixes or a
+        block, such as ``[n] int``, a ``choice`` or an ``if``, returned to be
+        finished. It reads the rest of the label's line."""
 
     def after(self) -> Read3[_P]:
         """``name: after "LABEL" reader``: the section's reader, returned to
@@ -5099,6 +5147,11 @@ class Arm4(Arm[_O, _P]):
     def block(self) -> Scope4[_P]:
         """``name: "LABEL" { ... }``, entered with ``with``; ``record`` is
         the arm's handle."""
+
+    def inline(self) -> Read4[_P]:
+        """``name: "LABEL" reader``, with a reader written with prefixes or a
+        block, such as ``[n] int``, a ``choice`` or an ``if``, returned to be
+        finished. It reads the rest of the label's line."""
 
     def after(self) -> Read4[_P]:
         """``name: after "LABEL" reader``: the section's reader, returned to
@@ -5260,6 +5313,11 @@ class Arm5(Arm[_O, _P]):
     def block(self) -> Scope5[_P]:
         """``name: "LABEL" { ... }``, entered with ``with``; ``record`` is
         the arm's handle."""
+
+    def inline(self) -> Read5[_P]:
+        """``name: "LABEL" reader``, with a reader written with prefixes or a
+        block, such as ``[n] int``, a ``choice`` or an ``if``, returned to be
+        finished. It reads the rest of the label's line."""
 
     def after(self) -> Read5[_P]:
         """``name: after "LABEL" reader``: the section's reader, returned to
@@ -5459,6 +5517,11 @@ class Arm6(Arm[_O, _P]):
         """``name: "LABEL" { ... }``, entered with ``with``; ``record`` is
         the arm's handle."""
 
+    def inline(self) -> Read6[_P]:
+        """``name: "LABEL" reader``, with a reader written with prefixes or a
+        block, such as ``[n] int``, a ``choice`` or an ``if``, returned to be
+        finished. It reads the rest of the label's line."""
+
     def after(self) -> Read6[_P]:
         """``name: after "LABEL" reader``: the section's reader, returned to
         be finished, starts after its label line."""
@@ -5637,6 +5700,11 @@ class Arm7(Arm[_O, _P]):
         """``name: "LABEL" { ... }``, entered with ``with``; ``record`` is
         the arm's handle."""
 
+    def inline(self) -> Read7[_P]:
+        """``name: "LABEL" reader``, with a reader written with prefixes or a
+        block, such as ``[n] int``, a ``choice`` or an ``if``, returned to be
+        finished. It reads the rest of the label's line."""
+
     def after(self) -> Read7[_P]:
         """``name: after "LABEL" reader``: the section's reader, returned to
         be finished, starts after its label line."""
@@ -5791,6 +5859,11 @@ class Arm8(Arm[_O, _P]):
         """``name: "LABEL" { ... }``, entered with ``with``; ``record`` is
         the arm's handle."""
 
+    def inline(self) -> Read8[_P]:
+        """``name: "LABEL" reader``, with a reader written with prefixes or a
+        block, such as ``[n] int``, a ``choice`` or an ``if``, returned to be
+        finished. It reads the rest of the label's line."""
+
     def after(self) -> Read8[_P]:
         """``name: after "LABEL" reader``: the section's reader, returned to
         be finished, starts after its label line."""
@@ -5824,6 +5897,11 @@ class ArmN(Arm[_O, _P]):
         """``name: "LABEL" { ... }``, entered with ``with``; ``record`` is
         the arm's handle."""
 
+    def inline(self) -> ReadN[_P]:
+        """``name: "LABEL" reader``, with a reader written with prefixes or a
+        block, such as ``[n] int``, a ``choice`` or an ``if``, returned to be
+        finished. It reads the rest of the label's line."""
+
     def after(self) -> ReadN[_P]:
         """``name: after "LABEL" reader``: the section's reader, returned to
         be finished, starts after its label line."""
@@ -5839,12 +5917,64 @@ class KeyedArm0(KeyedArm[_O]):
     @overload
     def read(self, reader: IntReader) -> IntField[int | None]: ...
     @overload
+    def read(self, reader: Array1[IntReader]) -> IntField[list[int | None] | None]: ...
+    @overload
+    def read(self, reader: Array2[IntReader]) -> IntField[list[list[int | None] | None] | None]: ...
+    @overload
     def read(self, reader: BigIntReader) -> BigIntField[int | None]: ...
+    @overload
+    def read(self, reader: Array1[BigIntReader]) -> BigIntField[list[int | None] | None]: ...
+    @overload
+    def read(
+        self, reader: Array2[BigIntReader]
+    ) -> BigIntField[list[list[int | None] | None] | None]: ...
     @overload
     def read(self, reader: FloatReader) -> FloatField[float | None]: ...
     @overload
-    def read(self, reader: StrReader) -> StrField[str | None]:
-        """``... of scalar``."""
+    def read(self, reader: Array1[FloatReader]) -> FloatField[list[float | None] | None]: ...
+    @overload
+    def read(
+        self, reader: Array2[FloatReader]
+    ) -> FloatField[list[list[float | None] | None] | None]: ...
+    @overload
+    def read(self, reader: StrReader) -> StrField[str | None]: ...
+    @overload
+    def read(self, reader: Array1[StrReader]) -> StrField[list[str | None] | None]: ...
+    @overload
+    def read(self, reader: Array2[StrReader]) -> StrField[list[list[str | None] | None] | None]: ...
+    @overload
+    def read(self, reader: RecordReader) -> RecordField[Record | None]: ...
+    @overload
+    def read(self, reader: Array1[RecordReader]) -> RecordField[list[Record | None] | None]: ...
+    @overload
+    def read(
+        self, reader: Array2[RecordReader]
+    ) -> RecordField[list[list[Record | None] | None] | None]: ...
+    @overload
+    def read(self, reader: MatrixReader[int]) -> MatrixField[Matrix[int] | None]: ...
+    @overload
+    def read(
+        self, reader: Array1[MatrixReader[int]]
+    ) -> MatrixField[list[Matrix[int] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: Array2[MatrixReader[int]]
+    ) -> MatrixField[list[list[Matrix[int] | None] | None] | None]: ...
+    @overload
+    def read(self, reader: MatrixReader[float]) -> MatrixField[Matrix[float] | None]: ...
+    @overload
+    def read(
+        self, reader: Array1[MatrixReader[float]]
+    ) -> MatrixField[list[Matrix[float] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: Array2[MatrixReader[float]]
+    ) -> MatrixField[list[list[Matrix[float] | None] | None] | None]: ...
+    @overload
+    def read(self, reader: DynReader) -> DynField:
+        """Finish with a reader written without a block: a scalar, a
+        matrix, ``raw``, ``chars`` or a named reader. The handle reads
+        the reader's value at this depth."""
 
     @overload
     def read_or(self, reader: IntReader, default: _Int) -> IntField[int | _O]: ...
@@ -5859,6 +5989,10 @@ class KeyedArm0(KeyedArm[_O]):
     def block(self) -> Scope0[None]:
         """``... of { ... }``, entered with ``with``."""
 
+    def inline(self) -> Read0[None]:
+        """``... of reader``, with a reader written with prefixes or a block,
+        such as ``[n] int``, returned to be finished."""
+
 class KeyedArm1(KeyedArm[_O]):
     """A keyed arm being written: a slot without a section is absent
     unless the arm has a default."""
@@ -5866,12 +6000,76 @@ class KeyedArm1(KeyedArm[_O]):
     @overload
     def read(self, reader: IntReader) -> IntField[list[int | None] | None]: ...
     @overload
+    def read(self, reader: Array1[IntReader]) -> IntField[list[list[int | None] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: Array2[IntReader]
+    ) -> IntField[list[list[list[int | None] | None] | None] | None]: ...
+    @overload
     def read(self, reader: BigIntReader) -> BigIntField[list[int | None] | None]: ...
+    @overload
+    def read(
+        self, reader: Array1[BigIntReader]
+    ) -> BigIntField[list[list[int | None] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: Array2[BigIntReader]
+    ) -> BigIntField[list[list[list[int | None] | None] | None] | None]: ...
     @overload
     def read(self, reader: FloatReader) -> FloatField[list[float | None] | None]: ...
     @overload
-    def read(self, reader: StrReader) -> StrField[list[str | None] | None]:
-        """``... of scalar``."""
+    def read(
+        self, reader: Array1[FloatReader]
+    ) -> FloatField[list[list[float | None] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: Array2[FloatReader]
+    ) -> FloatField[list[list[list[float | None] | None] | None] | None]: ...
+    @overload
+    def read(self, reader: StrReader) -> StrField[list[str | None] | None]: ...
+    @overload
+    def read(self, reader: Array1[StrReader]) -> StrField[list[list[str | None] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: Array2[StrReader]
+    ) -> StrField[list[list[list[str | None] | None] | None] | None]: ...
+    @overload
+    def read(self, reader: RecordReader) -> RecordField[list[Record | None] | None]: ...
+    @overload
+    def read(
+        self, reader: Array1[RecordReader]
+    ) -> RecordField[list[list[Record | None] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: Array2[RecordReader]
+    ) -> RecordField[list[list[list[Record | None] | None] | None] | None]: ...
+    @overload
+    def read(self, reader: MatrixReader[int]) -> MatrixField[list[Matrix[int] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: Array1[MatrixReader[int]]
+    ) -> MatrixField[list[list[Matrix[int] | None] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: Array2[MatrixReader[int]]
+    ) -> MatrixField[list[list[list[Matrix[int] | None] | None] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: MatrixReader[float]
+    ) -> MatrixField[list[Matrix[float] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: Array1[MatrixReader[float]]
+    ) -> MatrixField[list[list[Matrix[float] | None] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: Array2[MatrixReader[float]]
+    ) -> MatrixField[list[list[list[Matrix[float] | None] | None] | None] | None]: ...
+    @overload
+    def read(self, reader: DynReader) -> DynField:
+        """Finish with a reader written without a block: a scalar, a
+        matrix, ``raw``, ``chars`` or a named reader. The handle reads
+        the reader's value at this depth."""
 
     @overload
     def read_or(self, reader: IntReader, default: _Int) -> IntField[list[int | _O] | _O]: ...
@@ -5890,6 +6088,10 @@ class KeyedArm1(KeyedArm[_O]):
     def block(self) -> Scope1[None]:
         """``... of { ... }``, entered with ``with``."""
 
+    def inline(self) -> Read1[None]:
+        """``... of reader``, with a reader written with prefixes or a block,
+        such as ``[n] int``, returned to be finished."""
+
 class KeyedArm2(KeyedArm[_O]):
     """A keyed arm being written: a slot without a section is absent
     unless the arm has a default."""
@@ -5897,12 +6099,84 @@ class KeyedArm2(KeyedArm[_O]):
     @overload
     def read(self, reader: IntReader) -> IntField[list[list[int | None] | None] | None]: ...
     @overload
+    def read(
+        self, reader: Array1[IntReader]
+    ) -> IntField[list[list[list[int | None] | None] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: Array2[IntReader]
+    ) -> IntField[list[list[list[list[int | None] | None] | None] | None] | None]: ...
+    @overload
     def read(self, reader: BigIntReader) -> BigIntField[list[list[int | None] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: Array1[BigIntReader]
+    ) -> BigIntField[list[list[list[int | None] | None] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: Array2[BigIntReader]
+    ) -> BigIntField[list[list[list[list[int | None] | None] | None] | None] | None]: ...
     @overload
     def read(self, reader: FloatReader) -> FloatField[list[list[float | None] | None] | None]: ...
     @overload
-    def read(self, reader: StrReader) -> StrField[list[list[str | None] | None] | None]:
-        """``... of scalar``."""
+    def read(
+        self, reader: Array1[FloatReader]
+    ) -> FloatField[list[list[list[float | None] | None] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: Array2[FloatReader]
+    ) -> FloatField[list[list[list[list[float | None] | None] | None] | None] | None]: ...
+    @overload
+    def read(self, reader: StrReader) -> StrField[list[list[str | None] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: Array1[StrReader]
+    ) -> StrField[list[list[list[str | None] | None] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: Array2[StrReader]
+    ) -> StrField[list[list[list[list[str | None] | None] | None] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: RecordReader
+    ) -> RecordField[list[list[Record | None] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: Array1[RecordReader]
+    ) -> RecordField[list[list[list[Record | None] | None] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: Array2[RecordReader]
+    ) -> RecordField[list[list[list[list[Record | None] | None] | None] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: MatrixReader[int]
+    ) -> MatrixField[list[list[Matrix[int] | None] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: Array1[MatrixReader[int]]
+    ) -> MatrixField[list[list[list[Matrix[int] | None] | None] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: Array2[MatrixReader[int]]
+    ) -> MatrixField[list[list[list[list[Matrix[int] | None] | None] | None] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: MatrixReader[float]
+    ) -> MatrixField[list[list[Matrix[float] | None] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: Array1[MatrixReader[float]]
+    ) -> MatrixField[list[list[list[Matrix[float] | None] | None] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: Array2[MatrixReader[float]]
+    ) -> MatrixField[list[list[list[list[Matrix[float] | None] | None] | None] | None] | None]: ...
+    @overload
+    def read(self, reader: DynReader) -> DynField:
+        """Finish with a reader written without a block: a scalar, a
+        matrix, ``raw``, ``chars`` or a named reader. The handle reads
+        the reader's value at this depth."""
 
     @overload
     def read_or(
@@ -5923,6 +6197,10 @@ class KeyedArm2(KeyedArm[_O]):
     def block(self) -> Scope2[None]:
         """``... of { ... }``, entered with ``with``."""
 
+    def inline(self) -> Read2[None]:
+        """``... of reader``, with a reader written with prefixes or a block,
+        such as ``[n] int``, returned to be finished."""
+
 class KeyedArm3(KeyedArm[_O]):
     """A keyed arm being written: a slot without a section is absent
     unless the arm has a default."""
@@ -5933,17 +6211,99 @@ class KeyedArm3(KeyedArm[_O]):
     ) -> IntField[list[list[list[int | None] | None] | None] | None]: ...
     @overload
     def read(
+        self, reader: Array1[IntReader]
+    ) -> IntField[list[list[list[list[int | None] | None] | None] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: Array2[IntReader]
+    ) -> IntField[list[list[list[list[list[int | None] | None] | None] | None] | None] | None]: ...
+    @overload
+    def read(
         self, reader: BigIntReader
     ) -> BigIntField[list[list[list[int | None] | None] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: Array1[BigIntReader]
+    ) -> BigIntField[list[list[list[list[int | None] | None] | None] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: Array2[BigIntReader]
+    ) -> BigIntField[
+        list[list[list[list[list[int | None] | None] | None] | None] | None] | None
+    ]: ...
     @overload
     def read(
         self, reader: FloatReader
     ) -> FloatField[list[list[list[float | None] | None] | None] | None]: ...
     @overload
     def read(
+        self, reader: Array1[FloatReader]
+    ) -> FloatField[list[list[list[list[float | None] | None] | None] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: Array2[FloatReader]
+    ) -> FloatField[
+        list[list[list[list[list[float | None] | None] | None] | None] | None] | None
+    ]: ...
+    @overload
+    def read(
         self, reader: StrReader
-    ) -> StrField[list[list[list[str | None] | None] | None] | None]:
-        """``... of scalar``."""
+    ) -> StrField[list[list[list[str | None] | None] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: Array1[StrReader]
+    ) -> StrField[list[list[list[list[str | None] | None] | None] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: Array2[StrReader]
+    ) -> StrField[list[list[list[list[list[str | None] | None] | None] | None] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: RecordReader
+    ) -> RecordField[list[list[list[Record | None] | None] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: Array1[RecordReader]
+    ) -> RecordField[list[list[list[list[Record | None] | None] | None] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: Array2[RecordReader]
+    ) -> RecordField[
+        list[list[list[list[list[Record | None] | None] | None] | None] | None] | None
+    ]: ...
+    @overload
+    def read(
+        self, reader: MatrixReader[int]
+    ) -> MatrixField[list[list[list[Matrix[int] | None] | None] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: Array1[MatrixReader[int]]
+    ) -> MatrixField[list[list[list[list[Matrix[int] | None] | None] | None] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: Array2[MatrixReader[int]]
+    ) -> MatrixField[
+        list[list[list[list[list[Matrix[int] | None] | None] | None] | None] | None] | None
+    ]: ...
+    @overload
+    def read(
+        self, reader: MatrixReader[float]
+    ) -> MatrixField[list[list[list[Matrix[float] | None] | None] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: Array1[MatrixReader[float]]
+    ) -> MatrixField[list[list[list[list[Matrix[float] | None] | None] | None] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: Array2[MatrixReader[float]]
+    ) -> MatrixField[
+        list[list[list[list[list[Matrix[float] | None] | None] | None] | None] | None] | None
+    ]: ...
+    @overload
+    def read(self, reader: DynReader) -> DynField:
+        """Finish with a reader written without a block: a scalar, a
+        matrix, ``raw``, ``chars`` or a named reader. The handle reads
+        the reader's value at this depth."""
 
     @overload
     def read_or(
@@ -5966,6 +6326,10 @@ class KeyedArm3(KeyedArm[_O]):
     def block(self) -> Scope3[None]:
         """``... of { ... }``, entered with ``with``."""
 
+    def inline(self) -> Read3[None]:
+        """``... of reader``, with a reader written with prefixes or a block,
+        such as ``[n] int``, returned to be finished."""
+
 class KeyedArm4(KeyedArm[_O]):
     """A keyed arm being written: a slot without a section is absent
     unless the arm has a default."""
@@ -5976,17 +6340,115 @@ class KeyedArm4(KeyedArm[_O]):
     ) -> IntField[list[list[list[list[int | None] | None] | None] | None] | None]: ...
     @overload
     def read(
+        self, reader: Array1[IntReader]
+    ) -> IntField[list[list[list[list[list[int | None] | None] | None] | None] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: Array2[IntReader]
+    ) -> IntField[
+        list[list[list[list[list[list[int | None] | None] | None] | None] | None] | None] | None
+    ]: ...
+    @overload
+    def read(
         self, reader: BigIntReader
     ) -> BigIntField[list[list[list[list[int | None] | None] | None] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: Array1[BigIntReader]
+    ) -> BigIntField[
+        list[list[list[list[list[int | None] | None] | None] | None] | None] | None
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array2[BigIntReader]
+    ) -> BigIntField[
+        list[list[list[list[list[list[int | None] | None] | None] | None] | None] | None] | None
+    ]: ...
     @overload
     def read(
         self, reader: FloatReader
     ) -> FloatField[list[list[list[list[float | None] | None] | None] | None] | None]: ...
     @overload
     def read(
+        self, reader: Array1[FloatReader]
+    ) -> FloatField[
+        list[list[list[list[list[float | None] | None] | None] | None] | None] | None
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array2[FloatReader]
+    ) -> FloatField[
+        list[list[list[list[list[list[float | None] | None] | None] | None] | None] | None] | None
+    ]: ...
+    @overload
+    def read(
         self, reader: StrReader
-    ) -> StrField[list[list[list[list[str | None] | None] | None] | None] | None]:
-        """``... of scalar``."""
+    ) -> StrField[list[list[list[list[str | None] | None] | None] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: Array1[StrReader]
+    ) -> StrField[list[list[list[list[list[str | None] | None] | None] | None] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: Array2[StrReader]
+    ) -> StrField[
+        list[list[list[list[list[list[str | None] | None] | None] | None] | None] | None] | None
+    ]: ...
+    @overload
+    def read(
+        self, reader: RecordReader
+    ) -> RecordField[list[list[list[list[Record | None] | None] | None] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: Array1[RecordReader]
+    ) -> RecordField[
+        list[list[list[list[list[Record | None] | None] | None] | None] | None] | None
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array2[RecordReader]
+    ) -> RecordField[
+        list[list[list[list[list[list[Record | None] | None] | None] | None] | None] | None] | None
+    ]: ...
+    @overload
+    def read(
+        self, reader: MatrixReader[int]
+    ) -> MatrixField[list[list[list[list[Matrix[int] | None] | None] | None] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: Array1[MatrixReader[int]]
+    ) -> MatrixField[
+        list[list[list[list[list[Matrix[int] | None] | None] | None] | None] | None] | None
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array2[MatrixReader[int]]
+    ) -> MatrixField[
+        list[list[list[list[list[list[Matrix[int] | None] | None] | None] | None] | None] | None]
+        | None
+    ]: ...
+    @overload
+    def read(
+        self, reader: MatrixReader[float]
+    ) -> MatrixField[list[list[list[list[Matrix[float] | None] | None] | None] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: Array1[MatrixReader[float]]
+    ) -> MatrixField[
+        list[list[list[list[list[Matrix[float] | None] | None] | None] | None] | None] | None
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array2[MatrixReader[float]]
+    ) -> MatrixField[
+        list[list[list[list[list[list[Matrix[float] | None] | None] | None] | None] | None] | None]
+        | None
+    ]: ...
+    @overload
+    def read(self, reader: DynReader) -> DynField:
+        """Finish with a reader written without a block: a scalar, a
+        matrix, ``raw``, ``chars`` or a named reader. The handle reads
+        the reader's value at this depth."""
 
     @overload
     def read_or(
@@ -6009,6 +6471,10 @@ class KeyedArm4(KeyedArm[_O]):
     def block(self) -> Scope4[None]:
         """``... of { ... }``, entered with ``with``."""
 
+    def inline(self) -> Read4[None]:
+        """``... of reader``, with a reader written with prefixes or a block,
+        such as ``[n] int``, returned to be finished."""
+
 class KeyedArm5(KeyedArm[_O]):
     """A keyed arm being written: a slot without a section is absent
     unless the arm has a default."""
@@ -6019,9 +6485,39 @@ class KeyedArm5(KeyedArm[_O]):
     ) -> IntField[list[list[list[list[list[int | None] | None] | None] | None] | None] | None]: ...
     @overload
     def read(
+        self, reader: Array1[IntReader]
+    ) -> IntField[
+        list[list[list[list[list[list[int | None] | None] | None] | None] | None] | None] | None
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array2[IntReader]
+    ) -> IntField[
+        list[
+            list[list[list[list[list[list[int | None] | None] | None] | None] | None] | None] | None
+        ]
+        | None
+    ]: ...
+    @overload
+    def read(
         self, reader: BigIntReader
     ) -> BigIntField[
         list[list[list[list[list[int | None] | None] | None] | None] | None] | None
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array1[BigIntReader]
+    ) -> BigIntField[
+        list[list[list[list[list[list[int | None] | None] | None] | None] | None] | None] | None
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array2[BigIntReader]
+    ) -> BigIntField[
+        list[
+            list[list[list[list[list[list[int | None] | None] | None] | None] | None] | None] | None
+        ]
+        | None
     ]: ...
     @overload
     def read(
@@ -6031,9 +6527,117 @@ class KeyedArm5(KeyedArm[_O]):
     ]: ...
     @overload
     def read(
+        self, reader: Array1[FloatReader]
+    ) -> FloatField[
+        list[list[list[list[list[list[float | None] | None] | None] | None] | None] | None] | None
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array2[FloatReader]
+    ) -> FloatField[
+        list[
+            list[list[list[list[list[list[float | None] | None] | None] | None] | None] | None]
+            | None
+        ]
+        | None
+    ]: ...
+    @overload
+    def read(
         self, reader: StrReader
-    ) -> StrField[list[list[list[list[list[str | None] | None] | None] | None] | None] | None]:
-        """``... of scalar``."""
+    ) -> StrField[list[list[list[list[list[str | None] | None] | None] | None] | None] | None]: ...
+    @overload
+    def read(
+        self, reader: Array1[StrReader]
+    ) -> StrField[
+        list[list[list[list[list[list[str | None] | None] | None] | None] | None] | None] | None
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array2[StrReader]
+    ) -> StrField[
+        list[
+            list[list[list[list[list[list[str | None] | None] | None] | None] | None] | None] | None
+        ]
+        | None
+    ]: ...
+    @overload
+    def read(
+        self, reader: RecordReader
+    ) -> RecordField[
+        list[list[list[list[list[Record | None] | None] | None] | None] | None] | None
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array1[RecordReader]
+    ) -> RecordField[
+        list[list[list[list[list[list[Record | None] | None] | None] | None] | None] | None] | None
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array2[RecordReader]
+    ) -> RecordField[
+        list[
+            list[list[list[list[list[list[Record | None] | None] | None] | None] | None] | None]
+            | None
+        ]
+        | None
+    ]: ...
+    @overload
+    def read(
+        self, reader: MatrixReader[int]
+    ) -> MatrixField[
+        list[list[list[list[list[Matrix[int] | None] | None] | None] | None] | None] | None
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array1[MatrixReader[int]]
+    ) -> MatrixField[
+        list[list[list[list[list[list[Matrix[int] | None] | None] | None] | None] | None] | None]
+        | None
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array2[MatrixReader[int]]
+    ) -> MatrixField[
+        list[
+            list[
+                list[list[list[list[list[Matrix[int] | None] | None] | None] | None] | None] | None
+            ]
+            | None
+        ]
+        | None
+    ]: ...
+    @overload
+    def read(
+        self, reader: MatrixReader[float]
+    ) -> MatrixField[
+        list[list[list[list[list[Matrix[float] | None] | None] | None] | None] | None] | None
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array1[MatrixReader[float]]
+    ) -> MatrixField[
+        list[list[list[list[list[list[Matrix[float] | None] | None] | None] | None] | None] | None]
+        | None
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array2[MatrixReader[float]]
+    ) -> MatrixField[
+        list[
+            list[
+                list[list[list[list[list[Matrix[float] | None] | None] | None] | None] | None]
+                | None
+            ]
+            | None
+        ]
+        | None
+    ]: ...
+    @overload
+    def read(self, reader: DynReader) -> DynField:
+        """Finish with a reader written without a block: a scalar, a
+        matrix, ``raw``, ``chars`` or a named reader. The handle reads
+        the reader's value at this depth."""
 
     @overload
     def read_or(
@@ -6056,6 +6660,10 @@ class KeyedArm5(KeyedArm[_O]):
     def block(self) -> Scope5[None]:
         """``... of { ... }``, entered with ``with``."""
 
+    def inline(self) -> Read5[None]:
+        """``... of reader``, with a reader written with prefixes or a block,
+        such as ``[n] int``, returned to be finished."""
+
 class KeyedArm6(KeyedArm[_O]):
     """A keyed arm being written: a slot without a section is absent
     unless the arm has a default."""
@@ -6068,9 +6676,53 @@ class KeyedArm6(KeyedArm[_O]):
     ]: ...
     @overload
     def read(
+        self, reader: Array1[IntReader]
+    ) -> IntField[
+        list[
+            list[list[list[list[list[list[int | None] | None] | None] | None] | None] | None] | None
+        ]
+        | None
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array2[IntReader]
+    ) -> IntField[
+        list[
+            list[
+                list[list[list[list[list[list[int | None] | None] | None] | None] | None] | None]
+                | None
+            ]
+            | None
+        ]
+        | None
+    ]: ...
+    @overload
+    def read(
         self, reader: BigIntReader
     ) -> BigIntField[
         list[list[list[list[list[list[int | None] | None] | None] | None] | None] | None] | None
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array1[BigIntReader]
+    ) -> BigIntField[
+        list[
+            list[list[list[list[list[list[int | None] | None] | None] | None] | None] | None] | None
+        ]
+        | None
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array2[BigIntReader]
+    ) -> BigIntField[
+        list[
+            list[
+                list[list[list[list[list[list[int | None] | None] | None] | None] | None] | None]
+                | None
+            ]
+            | None
+        ]
+        | None
     ]: ...
     @overload
     def read(
@@ -6080,11 +6732,160 @@ class KeyedArm6(KeyedArm[_O]):
     ]: ...
     @overload
     def read(
+        self, reader: Array1[FloatReader]
+    ) -> FloatField[
+        list[
+            list[list[list[list[list[list[float | None] | None] | None] | None] | None] | None]
+            | None
+        ]
+        | None
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array2[FloatReader]
+    ) -> FloatField[
+        list[
+            list[
+                list[list[list[list[list[list[float | None] | None] | None] | None] | None] | None]
+                | None
+            ]
+            | None
+        ]
+        | None
+    ]: ...
+    @overload
+    def read(
         self, reader: StrReader
     ) -> StrField[
         list[list[list[list[list[list[str | None] | None] | None] | None] | None] | None] | None
-    ]:
-        """``... of scalar``."""
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array1[StrReader]
+    ) -> StrField[
+        list[
+            list[list[list[list[list[list[str | None] | None] | None] | None] | None] | None] | None
+        ]
+        | None
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array2[StrReader]
+    ) -> StrField[
+        list[
+            list[
+                list[list[list[list[list[list[str | None] | None] | None] | None] | None] | None]
+                | None
+            ]
+            | None
+        ]
+        | None
+    ]: ...
+    @overload
+    def read(
+        self, reader: RecordReader
+    ) -> RecordField[
+        list[list[list[list[list[list[Record | None] | None] | None] | None] | None] | None] | None
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array1[RecordReader]
+    ) -> RecordField[
+        list[
+            list[list[list[list[list[list[Record | None] | None] | None] | None] | None] | None]
+            | None
+        ]
+        | None
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array2[RecordReader]
+    ) -> RecordField[
+        list[
+            list[
+                list[list[list[list[list[list[Record | None] | None] | None] | None] | None] | None]
+                | None
+            ]
+            | None
+        ]
+        | None
+    ]: ...
+    @overload
+    def read(
+        self, reader: MatrixReader[int]
+    ) -> MatrixField[
+        list[list[list[list[list[list[Matrix[int] | None] | None] | None] | None] | None] | None]
+        | None
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array1[MatrixReader[int]]
+    ) -> MatrixField[
+        list[
+            list[
+                list[list[list[list[list[Matrix[int] | None] | None] | None] | None] | None] | None
+            ]
+            | None
+        ]
+        | None
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array2[MatrixReader[int]]
+    ) -> MatrixField[
+        list[
+            list[
+                list[
+                    list[list[list[list[list[Matrix[int] | None] | None] | None] | None] | None]
+                    | None
+                ]
+                | None
+            ]
+            | None
+        ]
+        | None
+    ]: ...
+    @overload
+    def read(
+        self, reader: MatrixReader[float]
+    ) -> MatrixField[
+        list[list[list[list[list[list[Matrix[float] | None] | None] | None] | None] | None] | None]
+        | None
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array1[MatrixReader[float]]
+    ) -> MatrixField[
+        list[
+            list[
+                list[list[list[list[list[Matrix[float] | None] | None] | None] | None] | None]
+                | None
+            ]
+            | None
+        ]
+        | None
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array2[MatrixReader[float]]
+    ) -> MatrixField[
+        list[
+            list[
+                list[
+                    list[list[list[list[list[Matrix[float] | None] | None] | None] | None] | None]
+                    | None
+                ]
+                | None
+            ]
+            | None
+        ]
+        | None
+    ]: ...
+    @overload
+    def read(self, reader: DynReader) -> DynField:
+        """Finish with a reader written without a block: a scalar, a
+        matrix, ``raw``, ``chars`` or a named reader. The handle reads
+        the reader's value at this depth."""
 
     @overload
     def read_or(
@@ -6111,6 +6912,10 @@ class KeyedArm6(KeyedArm[_O]):
     def block(self) -> Scope6[None]:
         """``... of { ... }``, entered with ``with``."""
 
+    def inline(self) -> Read6[None]:
+        """``... of reader``, with a reader written with prefixes or a block,
+        such as ``[n] int``, returned to be finished."""
+
 class KeyedArm7(KeyedArm[_O]):
     """A keyed arm being written: a slot without a section is absent
     unless the arm has a default."""
@@ -6126,6 +6931,21 @@ class KeyedArm7(KeyedArm[_O]):
     ]: ...
     @overload
     def read(
+        self, reader: Array1[IntReader]
+    ) -> IntField[
+        list[
+            list[
+                list[list[list[list[list[list[int | None] | None] | None] | None] | None] | None]
+                | None
+            ]
+            | None
+        ]
+        | None
+    ]: ...
+    @overload
+    def read(self, reader: Array2[IntReader]) -> DynField: ...
+    @overload
+    def read(
         self, reader: BigIntReader
     ) -> BigIntField[
         list[
@@ -6133,6 +6953,21 @@ class KeyedArm7(KeyedArm[_O]):
         ]
         | None
     ]: ...
+    @overload
+    def read(
+        self, reader: Array1[BigIntReader]
+    ) -> BigIntField[
+        list[
+            list[
+                list[list[list[list[list[list[int | None] | None] | None] | None] | None] | None]
+                | None
+            ]
+            | None
+        ]
+        | None
+    ]: ...
+    @overload
+    def read(self, reader: Array2[BigIntReader]) -> DynField: ...
     @overload
     def read(
         self, reader: FloatReader
@@ -6145,14 +6980,134 @@ class KeyedArm7(KeyedArm[_O]):
     ]: ...
     @overload
     def read(
+        self, reader: Array1[FloatReader]
+    ) -> FloatField[
+        list[
+            list[
+                list[list[list[list[list[list[float | None] | None] | None] | None] | None] | None]
+                | None
+            ]
+            | None
+        ]
+        | None
+    ]: ...
+    @overload
+    def read(self, reader: Array2[FloatReader]) -> DynField: ...
+    @overload
+    def read(
         self, reader: StrReader
     ) -> StrField[
         list[
             list[list[list[list[list[list[str | None] | None] | None] | None] | None] | None] | None
         ]
         | None
-    ]:
-        """``... of scalar``."""
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array1[StrReader]
+    ) -> StrField[
+        list[
+            list[
+                list[list[list[list[list[list[str | None] | None] | None] | None] | None] | None]
+                | None
+            ]
+            | None
+        ]
+        | None
+    ]: ...
+    @overload
+    def read(self, reader: Array2[StrReader]) -> DynField: ...
+    @overload
+    def read(
+        self, reader: RecordReader
+    ) -> RecordField[
+        list[
+            list[list[list[list[list[list[Record | None] | None] | None] | None] | None] | None]
+            | None
+        ]
+        | None
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array1[RecordReader]
+    ) -> RecordField[
+        list[
+            list[
+                list[list[list[list[list[list[Record | None] | None] | None] | None] | None] | None]
+                | None
+            ]
+            | None
+        ]
+        | None
+    ]: ...
+    @overload
+    def read(self, reader: Array2[RecordReader]) -> DynField: ...
+    @overload
+    def read(
+        self, reader: MatrixReader[int]
+    ) -> MatrixField[
+        list[
+            list[
+                list[list[list[list[list[Matrix[int] | None] | None] | None] | None] | None] | None
+            ]
+            | None
+        ]
+        | None
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array1[MatrixReader[int]]
+    ) -> MatrixField[
+        list[
+            list[
+                list[
+                    list[list[list[list[list[Matrix[int] | None] | None] | None] | None] | None]
+                    | None
+                ]
+                | None
+            ]
+            | None
+        ]
+        | None
+    ]: ...
+    @overload
+    def read(self, reader: Array2[MatrixReader[int]]) -> DynField: ...
+    @overload
+    def read(
+        self, reader: MatrixReader[float]
+    ) -> MatrixField[
+        list[
+            list[
+                list[list[list[list[list[Matrix[float] | None] | None] | None] | None] | None]
+                | None
+            ]
+            | None
+        ]
+        | None
+    ]: ...
+    @overload
+    def read(
+        self, reader: Array1[MatrixReader[float]]
+    ) -> MatrixField[
+        list[
+            list[
+                list[
+                    list[list[list[list[list[Matrix[float] | None] | None] | None] | None] | None]
+                    | None
+                ]
+                | None
+            ]
+            | None
+        ]
+        | None
+    ]: ...
+    @overload
+    def read(self, reader: Array2[MatrixReader[float]]) -> DynField: ...
+    @overload
+    def read(self, reader: DynReader) -> DynField:
+        """Finish with a reader written without a block: a scalar, a
+        matrix, ``raw``, ``chars`` or a named reader. The handle reads
+        the reader's value at this depth."""
 
     @overload
     def read_or(
@@ -6183,6 +7138,10 @@ class KeyedArm7(KeyedArm[_O]):
     def block(self) -> Scope7[None]:
         """``... of { ... }``, entered with ``with``."""
 
+    def inline(self) -> Read7[None]:
+        """``... of reader``, with a reader written with prefixes or a block,
+        such as ``[n] int``, returned to be finished."""
+
 class KeyedArm8(KeyedArm[_O]):
     """A keyed arm being written: a slot without a section is absent
     unless the arm has a default."""
@@ -6201,6 +7160,10 @@ class KeyedArm8(KeyedArm[_O]):
         | None
     ]: ...
     @overload
+    def read(self, reader: Array1[IntReader]) -> DynField: ...
+    @overload
+    def read(self, reader: Array2[IntReader]) -> DynField: ...
+    @overload
     def read(
         self, reader: BigIntReader
     ) -> BigIntField[
@@ -6213,6 +7176,10 @@ class KeyedArm8(KeyedArm[_O]):
         ]
         | None
     ]: ...
+    @overload
+    def read(self, reader: Array1[BigIntReader]) -> DynField: ...
+    @overload
+    def read(self, reader: Array2[BigIntReader]) -> DynField: ...
     @overload
     def read(
         self, reader: FloatReader
@@ -6227,6 +7194,10 @@ class KeyedArm8(KeyedArm[_O]):
         | None
     ]: ...
     @overload
+    def read(self, reader: Array1[FloatReader]) -> DynField: ...
+    @overload
+    def read(self, reader: Array2[FloatReader]) -> DynField: ...
+    @overload
     def read(
         self, reader: StrReader
     ) -> StrField[
@@ -6238,8 +7209,73 @@ class KeyedArm8(KeyedArm[_O]):
             | None
         ]
         | None
-    ]:
-        """``... of scalar``."""
+    ]: ...
+    @overload
+    def read(self, reader: Array1[StrReader]) -> DynField: ...
+    @overload
+    def read(self, reader: Array2[StrReader]) -> DynField: ...
+    @overload
+    def read(
+        self, reader: RecordReader
+    ) -> RecordField[
+        list[
+            list[
+                list[list[list[list[list[list[Record | None] | None] | None] | None] | None] | None]
+                | None
+            ]
+            | None
+        ]
+        | None
+    ]: ...
+    @overload
+    def read(self, reader: Array1[RecordReader]) -> DynField: ...
+    @overload
+    def read(self, reader: Array2[RecordReader]) -> DynField: ...
+    @overload
+    def read(
+        self, reader: MatrixReader[int]
+    ) -> MatrixField[
+        list[
+            list[
+                list[
+                    list[list[list[list[list[Matrix[int] | None] | None] | None] | None] | None]
+                    | None
+                ]
+                | None
+            ]
+            | None
+        ]
+        | None
+    ]: ...
+    @overload
+    def read(self, reader: Array1[MatrixReader[int]]) -> DynField: ...
+    @overload
+    def read(self, reader: Array2[MatrixReader[int]]) -> DynField: ...
+    @overload
+    def read(
+        self, reader: MatrixReader[float]
+    ) -> MatrixField[
+        list[
+            list[
+                list[
+                    list[list[list[list[list[Matrix[float] | None] | None] | None] | None] | None]
+                    | None
+                ]
+                | None
+            ]
+            | None
+        ]
+        | None
+    ]: ...
+    @overload
+    def read(self, reader: Array1[MatrixReader[float]]) -> DynField: ...
+    @overload
+    def read(self, reader: Array2[MatrixReader[float]]) -> DynField: ...
+    @overload
+    def read(self, reader: DynReader) -> DynField:
+        """Finish with a reader written without a block: a scalar, a
+        matrix, ``raw``, ``chars`` or a named reader. The handle reads
+        the reader's value at this depth."""
 
     @overload
     def read_or(
@@ -6276,18 +7312,26 @@ class KeyedArm8(KeyedArm[_O]):
     def block(self) -> Scope8[None]:
         """``... of { ... }``, entered with ``with``."""
 
+    def inline(self) -> Read8[None]:
+        """``... of reader``, with a reader written with prefixes or a block,
+        such as ``[n] int``, returned to be finished."""
+
 class KeyedArmN(KeyedArm[_O]):
     """A keyed arm being written: a slot without a section is absent
     unless the arm has a default."""
 
     def read(self, reader: Reader) -> DynField:
-        """``... of scalar``."""
+        """Finish with a reader written without a block."""
 
     def read_or(self, reader: Reader, default: Any) -> DynField:
         """``... of scalar default value``."""
 
     def block(self) -> ScopeN[None]:
         """``... of { ... }``, entered with ``with``."""
+
+    def inline(self) -> ReadN[None]:
+        """``... of reader``, with a reader written with prefixes or a block,
+        such as ``[n] int``, returned to be finished."""
 
 class Choice0(Choice[_O]):
     """The branches of a ``choice``, entered with ``with``."""

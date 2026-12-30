@@ -320,6 +320,23 @@ def test_a_discarded_arm_reads_its_section_and_keeps_nothing() -> None:
     assert repr(b.build().schema).endswith('{"record":[["size","int"]]}>')
 
 
+def test_arms_that_read_the_rest_of_the_label_line_give_their_handles() -> None:
+    b = ib.SpecBuilder()
+    with b.sections(ib.eof()) as a:
+        size = a.arm("size", "SIZE").inline().each(2).read(ib.int_)
+        with a.arm("boxes", "BOX").many().inline().open().block() as s:
+            w = s.field("w").read(ib.int_)
+        a.discard("SKIP").inline().each(2).read(ib.int_)
+        a.discard("OLD").keyed(1, 2).read(ib.int_)
+        slot = a.arm("slot", "SLOT").keyed(1, 2).read(ib.chars)
+        row = a.arm("row", "ROW").keyed(1, 2).inline().each(2).read(ib.int_)
+    data = read(b, "SIZE 3 4\nBOX 1 2\nBOX\nSKIP 1 2\nOLD 1 5\nSLOT 2 ab\nROW 1 7 8\n")
+    assert data[size] == [3, 4]
+    assert data[w] == [[1, 2], []]
+    assert data[slot] == [None, [" ", "a", "b"]]
+    assert data[row] == [[7, 8], None]
+
+
 def test_subnormal_and_underflowing_float_literals_build_and_read() -> None:
     b = ib.SpecBuilder()
     tiny = b.compute("tiny", ib.lit(5e-324))

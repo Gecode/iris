@@ -74,6 +74,12 @@
   builder programs. A field named `then`, or two paths of one name, is an
   error in place of a numeric suffix. To migrate, rewrite builders with the
   1.0 statements, or generate them, and rename handles to their paths.
+- In the builder a section arm takes every reader that the language gives it:
+  `a.arm("xs", ["X"]).inline((r) => r.each(n).read(int()))` is
+  `xs: "X" [n] int`, and a scalar, a matrix, `raw()`, `chars()` or a named
+  reader goes through `.read(...)`. The payload of `.keyed(low, high)` does the
+  same, and a discarded arm has `.inline`, `.after` and `.keyed`, which it
+  lacked although `iris gen builder` printed the last two.
 - The format builders in `examples/` build the Iris 1.0 readers of
   `formats/`: each exports a function that takes a `SpecBuilder` and returns
   handles, such as `jobshop(b)`, in place of one that returned a built spec.

@@ -35,6 +35,8 @@ import {
   type Next,
   type Raise,
   type Scalar,
+  type Target,
+  type TargetOf,
 } from "./reader.js";
 import { caller } from "./site.js";
 import { CLOSE, expr, OPEN, State, text, type Token } from "./state.js";
@@ -457,6 +459,21 @@ export class Arms<D extends HandleDepth, P extends Presence> {
     this.state.tokens.push(...this.state.resolveTokens(this.id, tokens, site));
   }
 
+  /** @internal The reader of an arm, which `target` receives. */
+  reader<K extends Target, E extends HandleDepth, Q extends Presence>(
+    target: TargetOf & { readonly kind: K },
+    site: CallSite | null,
+    depth: E,
+    presence: Q,
+  ): Read<E, Q, K> {
+    const reader = this.state.beginReader(site, this.id);
+    return new Read(
+      { state: this.state, scope: this.id, home: this.id, reader, site, target },
+      depth,
+      presence,
+    );
+  }
+
   /** @internal Defines the field of an arm, visible after the sections, and the record it opens. */
   defineField(name: string, opens: boolean, site: CallSite | null): [Inline, number | null] {
     const [inline, own, definition] = defineField(this.state, this.id, name, opens, site);
@@ -632,26 +649,33 @@ export class Arm<E extends HandleDepth, Q extends Presence> {
     return [field, result];
   }
 
-  /** `name: after "LABEL" reader`: the section's reader starts after its label line. */
+  /**
+   * `name: "LABEL" reader`, with a reader that takes a callback or a
+   * prefix, such as `[n] int`, a `choice` or an `if`. It reads the rest of
+   * the label's line. `body` finishes the reader it is given.
+   */
+  inline<X>(body: (read: Read<E, Q, "inline">) => X): X {
+    return this.reader(this.head(false), this.#presence, body);
+  }
+
+  /**
+   * `name: after "LABEL" reader`: the section's reader starts after its
+   * label line. `body` finishes the reader it is given.
+   */
   after<X>(body: (read: Read<E, Q, "inline">) => X): X {
+    return this.reader(this.head(true), this.#presence, body);
+  }
+
+  /** @internal The reader of the arm's field after `tokens`, finished by `body`. */
+  reader<R extends Presence, X>(
+    tokens: readonly Token[],
+    presence: R,
+    body: (read: Read<E, R, "inline">) => X,
+  ): X {
     const arms = this.#arms;
-    arms.begin(this.#site, this.head(true));
+    arms.begin(this.#site, tokens);
     const [inline] = arms.defineField(this.#name, true, this.#site);
-    const reader = arms.state.beginReader(this.#site, arms.id);
-    return body(
-      new Read(
-        {
-          state: arms.state,
-          scope: arms.id,
-          home: arms.id,
-          reader,
-          site: this.#site,
-          target: { kind: "inline", inline },
-        },
-        this.#depth,
-        this.#presence,
-      ),
-    );
+    return body(arms.reader({ kind: "inline", inline }, this.#site, this.#depth, presence));
   }
 
   /**
@@ -659,23 +683,30 @@ export class Arm<E extends HandleDepth, Q extends Presence> {
    * label's line, one element per key.
    */
   keyed(low: Operand<"int">, high: Operand<"int">): KeyedArm<Next<E>, Q> {
-    return new KeyedArm(
-      new Arm(
-        this.#arms,
-        this.#name,
-        "",
-        [
-          ...this.head(false),
-          text("keyed "),
-          expr(operandOps(low, "int"), "sum"),
-          text(".."),
-          expr(operandOps(high, "int"), "sum"),
-          text(" of "),
-        ],
-        this.#site,
-        nextOf(this.#depth),
-        this.#presence,
-      ),
+    return new KeyedArm(this.keyedBy(low, high, this.#presence));
+  }
+
+  /** @internal The arm of one key's element: the text before it is all modifier. */
+  keyedBy<R extends Presence>(
+    low: Operand<"int">,
+    high: Operand<"int">,
+    presence: R,
+  ): Arm<Next<E>, R> {
+    return new Arm(
+      this.#arms,
+      this.#name,
+      "",
+      [
+        ...this.head(false),
+        text("keyed "),
+        expr(operandOps(low, "int"), "sum"),
+        text(".."),
+        expr(operandOps(high, "int"), "sum"),
+        text(" of "),
+      ],
+      this.#site,
+      nextOf(this.#depth),
+      presence,
     );
   }
 }
@@ -709,37 +740,118 @@ export class DiscardArm<E extends HandleDepth, Q extends Presence> {
 
   /** `_: "LABEL" reader`. */
   read(reader: Reader<HandleValue, HandleDepth>): void {
-    this.#arm.arms.begin(this.#arm.site, [...this.#arm.head(false), ...reader.tokens]);
+    discardRead(this.#arm, this.#arm.head(false), reader);
   }
 
   /** `_: "LABEL" scalar default value`. */
   readOr<V extends HandleValue>(scalar: Scalar<V>, fallback: Operand<ExprOf<V>>): void {
-    this.#arm.arms.begin(this.#arm.site, [
-      ...this.#arm.head(false),
-      ...scalar.tokens,
-      text(" default "),
-      expr(operandOps(fallback, exprOf(scalar.valueType)), "atom"),
-    ]);
+    discardReadOr(this.#arm, this.#arm.head(false), scalar, fallback);
   }
 
   /** `_: "LABEL" { ... }`. */
   block<R>(body: (scope: Scope<E, Q>) => R): R {
-    const arm = this.#arm;
-    const { arms } = arm;
-    arms.begin(arm.site, [...arm.head(false), OPEN]);
-    const record = arms.state.record(arms.state.recordOf(arms.id), "_");
-    const result = Scope.enter(
-      arms.state,
-      arms.id,
-      record,
-      { pattern: null, site: arm.site },
-      arm.depth,
-      arm.presence,
-      body,
-    );
-    arms.state.tokens.push(CLOSE);
-    return result;
+    return discardBlock(this.#arm, this.#arm.head(false), body);
   }
+
+  /** `_: "LABEL" reader`, with a reader that takes a callback or a prefix. */
+  inline<X>(body: (read: Read<E, Q, "discard">) => X): X {
+    return discardReader(this.#arm, this.#arm.head(false), body);
+  }
+
+  /** `_: after "LABEL" reader`. */
+  after<X>(body: (read: Read<E, Q, "discard">) => X): X {
+    return discardReader(this.#arm, this.#arm.head(true), body);
+  }
+
+  /** `_: "LABEL" keyed lo..hi of ...`. */
+  keyed(low: Operand<"int">, high: Operand<"int">): KeyedDiscardArm<Next<E>> {
+    return new KeyedDiscardArm(this.#arm.keyedBy(low, high, "maybe"));
+  }
+}
+
+/**
+ * A keyed arm whose value is not kept, `_: "LABEL" keyed lo..hi of ...`,
+ * being written. Its readers return no handle.
+ */
+export class KeyedDiscardArm<E extends HandleDepth> {
+  readonly #arm: Arm<E, "maybe">;
+
+  /** @internal */
+  constructor(arm: Arm<E, "maybe">) {
+    this.#arm = arm;
+  }
+
+  /** `... of reader`, with a reader written without a callback. */
+  read(reader: Reader<HandleValue, HandleDepth>): void {
+    discardRead(this.#arm, this.#arm.modifier, reader);
+  }
+
+  /** `... of scalar default value`. */
+  readOr<V extends HandleValue>(scalar: Scalar<V>, fallback: Operand<ExprOf<V>>): void {
+    discardReadOr(this.#arm, this.#arm.modifier, scalar, fallback);
+  }
+
+  /** `... of { ... }`. */
+  block<R>(body: (scope: Scope<E, "maybe">) => R): R {
+    return discardBlock(this.#arm, this.#arm.modifier, body);
+  }
+
+  /** `... of reader`, with a reader that takes a callback or a prefix. */
+  inline<X>(body: (read: Read<E, "maybe", "discard">) => X): X {
+    return discardReader(this.#arm, this.#arm.modifier, body);
+  }
+}
+
+function discardRead(
+  arm: Arm<HandleDepth, Presence>,
+  head: readonly Token[],
+  reader: Reader<HandleValue, HandleDepth>,
+): void {
+  arm.arms.begin(arm.site, [...head, ...reader.tokens]);
+}
+
+function discardReadOr<V extends HandleValue>(
+  arm: Arm<HandleDepth, Presence>,
+  head: readonly Token[],
+  scalar: Scalar<V>,
+  fallback: Operand<ExprOf<V>>,
+): void {
+  arm.arms.begin(arm.site, [
+    ...head,
+    ...scalar.tokens,
+    text(" default "),
+    expr(operandOps(fallback, exprOf(scalar.valueType)), "atom"),
+  ]);
+}
+
+function discardReader<E extends HandleDepth, Q extends Presence, X>(
+  arm: Arm<E, Q>,
+  head: readonly Token[],
+  body: (read: Read<E, Q, "discard">) => X,
+): X {
+  arm.arms.begin(arm.site, head);
+  return body(arm.arms.reader({ kind: "discard" }, arm.site, arm.depth, arm.presence));
+}
+
+function discardBlock<E extends HandleDepth, Q extends Presence, R>(
+  arm: Arm<E, Q>,
+  head: readonly Token[],
+  body: (scope: Scope<E, Q>) => R,
+): R {
+  const { arms } = arm;
+  arms.begin(arm.site, [...head, OPEN]);
+  const record = arms.state.record(arms.state.recordOf(arms.id), "_");
+  const result = Scope.enter(
+    arms.state,
+    arms.id,
+    record,
+    { pattern: null, site: arm.site },
+    arm.depth,
+    arm.presence,
+    body,
+  );
+  arms.state.tokens.push(CLOSE);
+  return result;
 }
 
 /**
@@ -754,13 +866,15 @@ export class KeyedArm<E extends HandleDepth, Q extends Presence> {
     this.#arm = arm;
   }
 
-  /** `... of scalar`. */
-  read<V extends HandleValue>(scalar: Scalar<V>): Field<V, E, "maybe"> {
+  /** `... of reader`, with a reader written without a callback. */
+  read<V extends HandleValue, A extends HandleDepth>(
+    reader: Reader<V, A>,
+  ): Field<V, Raise<E, A>, "maybe"> {
     const arm = this.#arm;
-    arm.arms.begin(arm.site, [...arm.modifier, ...scalar.tokens]);
+    arm.arms.begin(arm.site, [...arm.modifier, ...reader.tokens]);
     return arm.arms.field(arm.armName, false, arm.site, {
-      valueType: scalar.valueType,
-      depth: arm.depth,
+      valueType: reader.valueType,
+      depth: raiseOf(arm.depth, reader.arrays),
       presence: "maybe",
     })[0];
   }
@@ -802,6 +916,14 @@ export class KeyedArm<E extends HandleDepth, Q extends Presence> {
     );
     arms.state.tokens.push(CLOSE);
     return [field, result];
+  }
+
+  /**
+   * `... of reader`, with a reader that takes a callback or a prefix, such
+   * as `[n] int`. `body` finishes the reader it is given.
+   */
+  inline<X>(body: (read: Read<E, "maybe", "inline">) => X): X {
+    return this.#arm.reader(this.#arm.modifier, "maybe", body);
   }
 }
 

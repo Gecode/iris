@@ -251,6 +251,7 @@ fn extra_specs() -> Vec<(String, String)> {
     ));
     specs.push(("arm_types".into(), round_trip::ARM_TYPES.into()));
     specs.push(("settled_arms".into(), round_trip::SETTLED_ARMS.into()));
+    specs.push(("section_arms".into(), round_trip::SECTION_ARMS.into()));
     specs.push(("text".into(), text()));
     // oxlint's `oxc/approx-constant` refuses the first two.
     let floats = "x = 3.141592653589793\ny = -2.7183\nz = 3.14\n";

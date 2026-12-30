@@ -332,6 +332,55 @@ sections until "END" skip other {
     )
 
 
+def test_arms_that_read_the_rest_of_the_label_line() -> None:
+    def build(b: ib.SpecBuilder) -> None:
+        pair = b.define_type("Pair", lambda r: r.each(2).read(ib.int_))
+        with b.sections(ib.eof()) as a:
+            a.arm("size", "SIZE").inline().each(2).read(ib.int_)
+            with a.arm("boxes", "BOX").many().inline().open().block() as s:
+                s.field("w").read(ib.int_)
+            with a.arm("move", "MOVE").optional().inline().choice() as c, c.token("go") as t:
+                t.pattern("go")
+            a.arm("grid", "GRID").read(ib.matrix(1, 2, ib.int_))
+            a.arm("title", "TITLE").read(ib.raw)
+            a.arm("slot", "SLOT").keyed(1, 2).read(pair)
+            a.arm("row", "ROW").keyed(1, 2).inline().each(2).read(ib.int_)
+            a.discard("SKIP").inline().each(2).read(ib.int_)
+            a.discard("NOTE").many().after().line().read(ib.rest)
+            a.discard("OLD").keyed(1, 2).read(ib.int_)
+            a.discard("OLDER").keyed(1, 2).read_or(ib.int_, 0)
+            a.discard("OLDEST").keyed(1, 2).inline().each(2).read(ib.int_)
+            with a.discard("LAST").keyed(1, 2).block() as s:
+                s.field("x").read(ib.int_)
+
+    assert_prints(
+        build,
+        """type Pair = [2] int
+sections until eof {
+  size: "SIZE" [2] int
+  many boxes: "BOX" [] {
+    w: int
+  }
+  optional move: "MOVE" choice {
+    "go" => go {}
+  }
+  grid: "GRID" matrix[1, 2] int
+  title: "TITLE" raw
+  slot: "SLOT" keyed 1..2 of Pair
+  row: "ROW" keyed 1..2 of [2] int
+  _: "SKIP" [2] int
+  many _: after "NOTE" line rest
+  _: "OLD" keyed 1..2 of int
+  _: "OLDER" keyed 1..2 of int default 0
+  _: "OLDEST" keyed 1..2 of [2] int
+  _: "LAST" keyed 1..2 of {
+    x: int
+  }
+}
+""",
+    )
+
+
 def test_sections_until_the_end_of_the_input() -> None:
     def build(b: ib.SpecBuilder) -> None:
         with b.sections(ib.eof()) as a:

@@ -3,7 +3,7 @@ use crate::error::{BuildError, BuildErrorKind, Issue};
 use crate::expr::{Bool, Int, IntoExpr, Op, Operand, Record};
 use crate::field::{Field, Local, Origin, Param, Valued, intern};
 use crate::pattern::Pattern;
-use crate::reader::{Discard, Inline, Named, NamedReader, Raise, Read, Reads, Scalar};
+use crate::reader::{Discard, Inline, Named, NamedReader, Raise, Read, Reads, Scalar, Target};
 use crate::state::{Kind, Level, Returned, Shared, State, Token};
 use crate::text::{name_problem, quoted};
 use gecode_iris_core::handle::{D0, Depth, Leaf, Maybe, Presence, Required};
@@ -518,6 +518,20 @@ impl<D: Depth, O: Presence> Arms<D, O> {
         }
     }
 
+    /// The reader of an arm, which `target` receives.
+    fn read<E, P, T: Target>(&self, target: T, site: CallSite) -> Read<E, P, T> {
+        let reader = self.state.borrow_mut().begin_reader(site, self.id);
+        Read {
+            state: self.state.clone(),
+            scope: self.id,
+            home: self.id,
+            reader,
+            site,
+            target: Some(target),
+            marker: PhantomData,
+        }
+    }
+
     fn field<V: Leaf, E: Depth, P: Presence>(
         &self,
         name: &'static str,
@@ -656,26 +670,25 @@ impl<'a, D: Depth, O: Presence, E: Depth, P: Presence> Arm<'a, D, O, E, P> {
         (field, result)
     }
 
+    /// `name: "LABEL" reader`, with a reader that takes a closure or a
+    /// prefix, such as `[n] int`, a `choice` or an `if`. It reads the rest of
+    /// the label's line. `body` finishes the reader it is given.
+    pub fn inline<X>(self, body: impl FnOnce(Read<E, P, Inline>) -> X) -> X {
+        let tokens = self.head(false);
+        self.reader(tokens, body)
+    }
+
     /// `name: after "LABEL" reader`: the section's reader starts after its
-    /// label line.
+    /// label line. `body` finishes the reader it is given.
     pub fn after<X>(self, body: impl FnOnce(Read<E, P, Inline>) -> X) -> X {
         let tokens = self.head(true);
+        self.reader(tokens, body)
+    }
+
+    fn reader<X>(self, tokens: Vec<Token>, body: impl FnOnce(Read<E, P, Inline>) -> X) -> X {
         self.arms.begin(self.site, tokens);
         let (inline, _) = self.arms.define_field(self.name, true, self.site);
-        let reader = self
-            .arms
-            .state
-            .borrow_mut()
-            .begin_reader(self.site, self.arms.id);
-        body(Read {
-            state: self.arms.state.clone(),
-            scope: self.arms.id,
-            home: self.arms.id,
-            reader,
-            site: self.site,
-            target: Some(inline),
-            marker: PhantomData,
-        })
+        body(self.arms.read(inline, self.site))
     }
 
     /// `name: "LABEL" keyed lo..hi of ...`: sections keyed by a number in
@@ -685,21 +698,30 @@ impl<'a, D: Depth, O: Presence, E: Depth, P: Presence> Arm<'a, D, O, E, P> {
         low: impl Operand<Int>,
         high: impl Operand<Int>,
     ) -> KeyedArm<'a, D, O, E::Next> {
+        KeyedArm {
+            arm: self.keyed_by(low, high),
+        }
+    }
+
+    /// The arm of one key's element: the text before it is all modifier.
+    fn keyed_by<Q>(
+        self,
+        low: impl Operand<Int>,
+        high: impl Operand<Int>,
+    ) -> Arm<'a, D, O, E::Next, Q> {
         let mut tokens = self.head(false);
         tokens.push(Token::Text("keyed ".into()));
         tokens.push(Token::Expr(low.operand().ops, Level::Sum));
         tokens.push(Token::Text("..".into()));
         tokens.push(Token::Expr(high.operand().ops, Level::Sum));
         tokens.push(Token::Text(" of ".into()));
-        KeyedArm {
-            arm: Arm {
-                arms: self.arms,
-                name: self.name,
-                labels: String::new(),
-                modifier: tokens,
-                site: self.site,
-                marker: PhantomData,
-            },
+        Arm {
+            arms: self.arms,
+            name: self.name,
+            labels: String::new(),
+            modifier: tokens,
+            site: self.site,
+            marker: PhantomData,
         }
     }
 }
@@ -728,44 +750,122 @@ impl<'a, D: Depth, O: Presence, E: Depth, P: Presence> DiscardArm<'a, D, O, E, P
 
     /// `_: "LABEL" reader`.
     pub fn read<R: Reads>(self, reader: R) {
-        let arm = self.0;
-        let mut tokens = arm.head(false);
-        tokens.extend(reader.tokens().0);
-        arm.arms.begin(arm.site, tokens);
+        let tokens = self.0.head(false);
+        self.0.discard_read(tokens, reader);
     }
 
     /// `_: "LABEL" scalar default value`.
     pub fn read_or<V: Valued>(self, scalar: Scalar<V>, default: impl Operand<V::Expr>) {
-        let arm = self.0;
-        let mut tokens = arm.head(false);
-        tokens.extend(scalar.tokens);
-        tokens.push(Token::Text(" default ".into()));
-        tokens.push(Token::Expr(default.operand().ops, Level::Atom));
-        arm.arms.begin(arm.site, tokens);
+        let tokens = self.0.head(false);
+        self.0.discard_read_or(tokens, scalar, default);
     }
 
     /// `_: "LABEL" { ... }`.
     pub fn block<R>(self, body: impl FnOnce(&Scope<E, P>) -> R) -> R {
-        let arm = self.0;
-        let mut tokens = arm.head(false);
+        let tokens = self.0.head(false);
+        self.0.discard_block(tokens, body)
+    }
+
+    /// `_: "LABEL" reader`, with a reader that takes a closure or a prefix.
+    pub fn inline<X>(self, body: impl FnOnce(Read<E, P, Discard>) -> X) -> X {
+        let tokens = self.0.head(false);
+        self.0.discard_reader(tokens, body)
+    }
+
+    /// `_: after "LABEL" reader`.
+    pub fn after<X>(self, body: impl FnOnce(Read<E, P, Discard>) -> X) -> X {
+        let tokens = self.0.head(true);
+        self.0.discard_reader(tokens, body)
+    }
+
+    /// `_: "LABEL" keyed lo..hi of ...`.
+    pub fn keyed(
+        self,
+        low: impl Operand<Int>,
+        high: impl Operand<Int>,
+    ) -> KeyedDiscardArm<'a, D, O, E::Next> {
+        KeyedDiscardArm(self.0.keyed_by(low, high))
+    }
+}
+
+/// A keyed arm whose value is not kept, `_: "LABEL" keyed lo..hi of ...`,
+/// being written.
+#[must_use = "a keyed arm needs its reader"]
+pub struct KeyedDiscardArm<'a, D, O, E>(Arm<'a, D, O, E, Maybe>);
+
+impl<D: Depth, O: Presence, E: Depth> KeyedDiscardArm<'_, D, O, E> {
+    /// `... of reader`.
+    pub fn read<R: Reads>(self, reader: R) {
+        let tokens = self.0.modifier.clone();
+        self.0.discard_read(tokens, reader);
+    }
+
+    /// `... of scalar default value`.
+    pub fn read_or<V: Valued>(self, scalar: Scalar<V>, default: impl Operand<V::Expr>) {
+        let tokens = self.0.modifier.clone();
+        self.0.discard_read_or(tokens, scalar, default);
+    }
+
+    /// `... of { ... }`.
+    pub fn block<R>(self, body: impl FnOnce(&Scope<E, Maybe>) -> R) -> R {
+        let tokens = self.0.modifier.clone();
+        self.0.discard_block(tokens, body)
+    }
+
+    /// `... of reader`, with a reader that takes a closure or a prefix.
+    pub fn inline<X>(self, body: impl FnOnce(Read<E, Maybe, Discard>) -> X) -> X {
+        let tokens = self.0.modifier.clone();
+        self.0.discard_reader(tokens, body)
+    }
+}
+
+/// The readers of an arm whose value is not kept, after `tokens`.
+impl<D: Depth, O: Presence, E: Depth, P: Presence> Arm<'_, D, O, E, P> {
+    fn discard_read<R: Reads>(self, mut tokens: Vec<Token>, reader: R) {
+        tokens.extend(reader.tokens().0);
+        self.arms.begin(self.site, tokens);
+    }
+
+    fn discard_read_or<V: Valued>(
+        self,
+        mut tokens: Vec<Token>,
+        scalar: Scalar<V>,
+        default: impl Operand<V::Expr>,
+    ) {
+        tokens.extend(scalar.tokens);
+        tokens.push(Token::Text(" default ".into()));
+        tokens.push(Token::Expr(default.operand().ops, Level::Atom));
+        self.arms.begin(self.site, tokens);
+    }
+
+    fn discard_reader<X>(
+        self,
+        tokens: Vec<Token>,
+        body: impl FnOnce(Read<E, P, Discard>) -> X,
+    ) -> X {
+        self.arms.begin(self.site, tokens);
+        body(self.arms.read(Discard, self.site))
+    }
+
+    fn discard_block<R>(self, mut tokens: Vec<Token>, body: impl FnOnce(&Scope<E, P>) -> R) -> R {
         tokens.push(Token::Open);
-        arm.arms.begin(arm.site, tokens);
+        self.arms.begin(self.site, tokens);
         let record = {
-            let mut state = arm.arms.state.borrow_mut();
-            let parent = state.scopes[arm.arms.id].record;
+            let mut state = self.arms.state.borrow_mut();
+            let parent = state.scopes[self.arms.id].record;
             state.record(parent, "_")
         };
         let result = Scope::<E, P>::enter(
-            &arm.arms.state,
-            arm.arms.id,
+            &self.arms.state,
+            self.arms.id,
             record,
             Context {
                 pattern: None,
-                site: arm.site,
+                site: self.site,
             },
             body,
         );
-        arm.arms.state.borrow_mut().tokens.push(Token::Close);
+        self.arms.state.borrow_mut().tokens.push(Token::Close);
         result
     }
 }
@@ -778,10 +878,14 @@ pub struct KeyedArm<'a, D, O, E> {
 }
 
 impl<D: Depth, O: Presence, E: Depth> KeyedArm<'_, D, O, E> {
-    /// `... of scalar`.
-    pub fn read<V: Valued>(self, scalar: Scalar<V>) -> Field<V, E, Maybe> {
+    /// `... of reader`, with a scalar or another reader written without a
+    /// closure.
+    pub fn read<R: Reads>(
+        self,
+        reader: R,
+    ) -> Field<R::Value, <R::Arrays as Raise>::Apply<E>, Maybe> {
         let mut tokens = self.arm.modifier;
-        tokens.extend(scalar.tokens);
+        tokens.extend(reader.tokens().0);
         self.arm.arms.begin(self.arm.site, tokens);
         self.arm.arms.field(self.arm.name, false, self.arm.site).0
     }
@@ -799,6 +903,13 @@ impl<D: Depth, O: Presence, E: Depth> KeyedArm<'_, D, O, E> {
         tokens.push(Token::Expr(default.operand().ops, Level::Atom));
         self.arm.arms.begin(self.arm.site, tokens);
         self.arm.arms.field(self.arm.name, false, self.arm.site).0
+    }
+
+    /// `... of reader`, with a reader that takes a closure or a prefix, such
+    /// as `[n] int`. `body` finishes the reader it is given.
+    pub fn inline<X>(self, body: impl FnOnce(Read<E, Maybe, Inline>) -> X) -> X {
+        let tokens = self.arm.modifier.clone();
+        self.arm.reader(tokens, body)
     }
 
     /// `... of { ... }`.

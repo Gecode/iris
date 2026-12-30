@@ -45,12 +45,9 @@ fn step(event: &Event) -> Step {
         | Event::Instances(_)
         | Event::LineBlock
         | Event::Type(_) => Step::Open { transparent: false },
-        Event::Arm { payload, .. } => match payload {
-            Payload::After => Step::Open { transparent: true },
+        Event::Arm { payload, .. } => match payload.element() {
+            Payload::After | Payload::Inline => Step::Open { transparent: true },
             Payload::Block => Step::Open { transparent: false },
-            Payload::Keyed { payload, .. } if matches!(**payload, Payload::Block) => {
-                Step::Open { transparent: false }
-            }
             _ => Step::Stay,
         },
         Event::End => Step::Close,
@@ -1349,11 +1346,15 @@ impl Writer<'_> {
                         },
                     );
                 }
-                Payload::After => {
+                Payload::After | Payload::Inline => {
+                    let method = match payload {
+                        Payload::After => ".after",
+                        _ => ".inline_",
+                    };
                     self.open_read(
                         Closing {
                             calls,
-                            method: ".after".into(),
+                            method: method.into(),
                             arguments: Vec::new(),
                             bind: None,
                             pair: false,

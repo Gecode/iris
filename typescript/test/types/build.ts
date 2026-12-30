@@ -167,8 +167,22 @@ export function shapes(): void {
     const full = a.arm("full", ["FULL"]).keyed(1, 3).readOr(int(), 7);
     const tail = a.arm("tail", ["TAIL"]).after((read) => read.line().read(raw()));
     a.discard(["X"]).read(int());
-    return { size, notes, weight, slots, full, tail };
+    const armRow = a.arm("row", ["ROW"]).inline((read) => read.each(2).read(int()));
+    const armRows = a
+      .arm("rows", ["ROWS"])
+      .keyed(1, 3)
+      .inline((read) => read.each(2).read(int()));
+    const armGrid = a.arm("grid", ["GRID"]).keyed(1, 3).read(chars());
+    const nothing = a
+      .discard(["Y"])
+      .keyed(1, 3)
+      .inline((read) => read.each(2).read(int()));
+    same<typeof nothing, undefined>(true);
+    return { size, notes, weight, slots, full, tail, armRow, armRows, armGrid };
   });
+  same<typeof arms.armRow, Field<"int", 1, "required">>(true);
+  same<typeof arms.armRows, Field<"int", 2, "maybe">>(true);
+  same<typeof arms.armGrid, Field<"string", 2, "maybe">>(true);
   same<typeof arms.size, Field<"int", 0, "maybe">>(true);
   same<typeof arms.notes, Field<"string", 1, "required">>(true);
   same<typeof arms.weight, Field<"int", 0, "required">>(true);

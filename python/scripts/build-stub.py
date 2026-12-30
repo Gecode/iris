@@ -326,6 +326,11 @@ def arm_class(depth: int | None) -> list[str]:
         '        """``name: "LABEL" { ... }``, entered with ``with``; ``record`` is',
         '        the arm\'s handle."""',
         "",
+        f"    def inline(self) -> Read{k}[_P]:",
+        '        """``name: "LABEL" reader``, with a reader written with prefixes or a',
+        "        block, such as ``[n] int``, a ``choice`` or an ``if``, returned to be",
+        '        finished. It reads the rest of the label\'s line."""',
+        "",
         f"    def after(self) -> Read{k}[_P]:",
         '        """``name: after "LABEL" reader``: the section\'s reader, returned to',
         '        be finished, starts after its label line."""',
@@ -347,9 +352,7 @@ def keyed_class(depth: int | None) -> list[str]:
         '    unless the arm has a default."""',
         "",
     ]
-    lines += scalar_overloads(
-        "read", "reader: {reader}", depth, "None", "    ", "``... of scalar``."
-    )
+    lines += read_overloads(depth, "None", "    ")
     lines.append("")
     lines += scalar_overloads(
         "read_or",
@@ -363,6 +366,10 @@ def keyed_class(depth: int | None) -> list[str]:
         "",
         f"    def block(self) -> Scope{k}[None]:",
         '        """``... of { ... }``, entered with ``with``."""',
+        "",
+        f"    def inline(self) -> Read{k}[None]:",
+        '        """``... of reader``, with a reader written with prefixes or a block,',
+        '        such as ``[n] int``, returned to be finished."""',
         "",
         "",
     ]

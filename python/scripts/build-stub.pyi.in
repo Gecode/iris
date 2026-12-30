@@ -800,6 +800,34 @@ class DiscardArm:
     def block(self) -> ScopeN[None]:
         """``_: "LABEL" { ... }``, entered with ``with``."""
 
+    def inline(self) -> DiscardRead:
+        """``_: "LABEL" reader``, with a reader written with prefixes or a
+        block, returned to be finished."""
+
+    def after(self) -> DiscardRead:
+        """``_: after "LABEL" reader``: the section's reader, returned to be
+        finished, starts after its label line."""
+
+    def keyed(self, low: _Int, high: _Int) -> KeyedDiscardArm:
+        """``_: "LABEL" keyed lo..hi of ...``."""
+
+class KeyedDiscardArm:
+    """A keyed arm whose value is not kept, ``_: "LABEL" keyed lo..hi of
+    ...``. Its readers return no handle."""
+
+    def read(self, reader: Reader) -> None:
+        """``... of reader``, with a reader written without a block."""
+
+    def read_or(self, reader: Reader, default: _Value) -> None:
+        """``... of scalar default value``."""
+
+    def block(self) -> ScopeN[None]:
+        """``... of { ... }``, entered with ``with``."""
+
+    def inline(self) -> DiscardRead:
+        """``... of reader``, with a reader written with prefixes or a block,
+        returned to be finished."""
+
 class Choice(Generic[_O]):
     """The branches of a ``choice``, entered with ``with``."""
 

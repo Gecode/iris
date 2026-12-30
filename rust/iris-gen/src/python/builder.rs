@@ -1559,8 +1559,12 @@ impl Writer<'_> {
                     chain.call("block", Vec::new());
                     self.open_block(chain, Kind::Scope);
                 }
-                Payload::After => {
-                    chain.call("after", Vec::new());
+                Payload::After | Payload::Inline => {
+                    let method = match payload {
+                        Payload::After => "after",
+                        _ => "inline",
+                    };
+                    chain.call(method, Vec::new());
                     let indent = self.indent();
                     let function = self.current();
                     self.contexts.push(Context {

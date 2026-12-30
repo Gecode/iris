@@ -278,13 +278,26 @@ pub enum Payload {
     ReadOr(Scalar, Expr),
     /// `{ ... }`, until `End`.
     Block,
-    /// `after`: a reader chain follows.
+    /// `after`: a reader chain follows, until `End`.
     After,
+    /// A reader on the rest of the label's line that is neither a leaf nor a
+    /// block: a reader chain follows, until `End`.
+    Inline,
     Keyed {
         low: Expr,
         high: Expr,
         payload: Box<Payload>,
     },
+}
+
+impl Payload {
+    /// What one section reads: the payload itself, or that of a keyed arm.
+    pub fn element(&self) -> &Self {
+        match self {
+            Self::Keyed { payload, .. } => payload,
+            payload => payload,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

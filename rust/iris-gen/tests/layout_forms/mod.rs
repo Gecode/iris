@@ -60,6 +60,14 @@ pub const FORMS: &[(&str, &str)] = &[
         "sections until \"@t\" {\n@n: \"a\" {\nx: int\n}\n}\n",
     ),
     (
+        "sections-inline",
+        "sections until eof {\n@n: \"@t\" [2] [3] int\nb: \"b\" keyed 1..2 of [2] int\n}\n",
+    ),
+    (
+        "sections-inline-block",
+        "sections until eof {\n@n: \"@t\" [2] {\nx: int\n}\n_: \"b\" [2] {\nx: int\n}\n}\n",
+    ),
+    (
         "sections-modifiers",
         "sections until eof skip other {\noptional @n: \"@t\" int\nmany b: \"b\" word\n}\n",
     ),

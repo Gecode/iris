@@ -1,7 +1,7 @@
 //! Typed reads through the handles a builder returns.
 use gecode_iris_build::{
     BigInt, D0, D1, D2, Dyn, DynDepth, ExprExt, Field, Float, Int, Maybe, Required, SpecBuilder,
-    Str, bigint, float, int, lit, matrix, pattern, range, until, word,
+    Str, bigint, chars, float, int, lit, matrix, pattern, range, until, word,
 };
 use gecode_iris_core::{AccessError, Data, Params};
 
@@ -451,6 +451,51 @@ fn a_discarded_arm_reads_its_section_and_keeps_nothing() {
     assert_eq!(data.get(size), 4);
     let schema = format!("{:?}", b.build().unwrap().schema());
     assert!(!schema.contains("\"_\""), "{schema}");
+}
+
+#[test]
+fn arms_that_read_the_rest_of_the_label_line_give_their_handles() {
+    let b = SpecBuilder::new();
+    let (size, w, slot, row) = b.sections(gecode_iris_build::eof()).arms(|a| {
+        let size = a.arm("size", &["SIZE"]).inline(|r| r.each(2).read(int()));
+        let (_, w) = a
+            .arm("boxes", &["BOX"])
+            .many()
+            .inline(|r| r.open().block(|s| s.field("w").read(int())));
+        a.discard(&["SKIP"]).inline(|r| r.each(2).read(int()));
+        a.discard(&["OLD"]).keyed(1, 2).read(int());
+        let slot = a.arm("slot", &["SLOT"]).keyed(1, 2).read(chars());
+        let row = a
+            .arm("row", &["ROW"])
+            .keyed(1, 2)
+            .inline(|r| r.each(2).read(int()));
+        (size, w, slot, row)
+    });
+    let data = read(
+        &b,
+        "SIZE 3 4\nBOX 1 2\nBOX\nSKIP 1 2\nOLD 1 5\nSLOT 2 ab\nROW 1 7 8\n",
+    );
+    assert_eq!(data.get(size).iter().collect::<Vec<_>>(), [3, 4]);
+    let widths: Vec<Vec<i64>> = data
+        .get(w)
+        .iter()
+        .map(|widths| widths.iter().collect())
+        .collect();
+    assert_eq!(widths, [vec![1, 2], vec![]]);
+    let slots: Vec<Option<Vec<Option<&str>>>> = data
+        .get(slot)
+        .unwrap()
+        .iter()
+        .map(|slot| slot.map(|slot| slot.iter().collect()))
+        .collect();
+    assert_eq!(slots, [None, Some(vec![Some(" "), Some("a"), Some("b")])]);
+    let rows: Vec<Option<Vec<Option<i64>>>> = data
+        .get(row)
+        .unwrap()
+        .iter()
+        .map(|row| row.map(|row| row.iter().collect()))
+        .collect();
+    assert_eq!(rows, [Some(vec![Some(7), Some(8)]), None]);
 }
 
 #[test]

@@ -402,6 +402,70 @@ sections until "END" skip other {
   );
 });
 
+test("arms that read the rest of the label line", () => {
+  assertPrints(
+    (b) => {
+      const pair = b.defineType("Pair", (r) => r.each(2).read(int()));
+      b.sections(eof(), (a) => {
+        a.arm("size", ["SIZE"]).inline((r) => r.each(2).read(int()));
+        a.arm("boxes", ["BOX"])
+          .many()
+          .inline((r) => r.open().block((s) => s.field("w").read(int())));
+        a.arm("move", ["MOVE"])
+          .optional()
+          .inline((r) =>
+            r.choice((c) => {
+              c.token("go", (s) => {
+                s.pattern(p`go`);
+              });
+            }),
+          );
+        a.arm("grid", ["GRID"]).read(matrix(1, 2, int()));
+        a.arm("title", ["TITLE"]).read(raw());
+        a.arm("slot", ["SLOT"]).keyed(1, 2).read(ty(pair));
+        a.arm("row", ["ROW"])
+          .keyed(1, 2)
+          .inline((r) => r.each(2).read(int()));
+        a.discard(["SKIP"]).inline((r) => r.each(2).read(int()));
+        a.discard(["NOTE"])
+          .many()
+          .after((r) => r.line().read(rest()));
+        a.discard(["OLD"]).keyed(1, 2).read(int());
+        a.discard(["OLDER"]).keyed(1, 2).readOr(int(), 0);
+        a.discard(["OLDEST"])
+          .keyed(1, 2)
+          .inline((r) => r.each(2).read(int()));
+        a.discard(["LAST"])
+          .keyed(1, 2)
+          .block((s) => s.field("x").read(int()));
+      });
+    },
+    `type Pair = [2] int
+sections until eof {
+  size: "SIZE" [2] int
+  many boxes: "BOX" [] {
+    w: int
+  }
+  optional move: "MOVE" choice {
+    "go" => go {}
+  }
+  grid: "GRID" matrix[1, 2] int
+  title: "TITLE" raw
+  slot: "SLOT" keyed 1..2 of Pair
+  row: "ROW" keyed 1..2 of [2] int
+  _: "SKIP" [2] int
+  many _: after "NOTE" line rest
+  _: "OLD" keyed 1..2 of int
+  _: "OLDER" keyed 1..2 of int default 0
+  _: "OLDEST" keyed 1..2 of [2] int
+  _: "LAST" keyed 1..2 of {
+    x: int
+  }
+}
+`,
+  );
+});
+
 test("sections until the end of the input", () => {
   assertPrints(
     (b) => {
