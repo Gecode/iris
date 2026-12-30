@@ -14,6 +14,11 @@
  * as its text does. A mistake throws {@link dev.gecode.iris.build.BuildException}, whose call site
  * is the line of the caller's code that made the statement. An error of the built spec names that
  * line too, through {@link dev.gecode.iris.IrisException#callSite}.
+ *
+ * <p>The stability of the builder is not decided yet. The views that {@code iris gen --lang java}
+ * and the annotation processor generate take their handle classes and factories from this package.
+ * Their names and types are part of the contract of generated views, whatever is decided for the
+ * statements, readers and expressions.
  */
 @NullMarked
 package dev.gecode.iris.build;

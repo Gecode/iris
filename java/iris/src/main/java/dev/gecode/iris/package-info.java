@@ -11,6 +11,16 @@
  * <p>A {@link dev.gecode.iris.Library} gives a reader spec named constants, and {@link
  * dev.gecode.iris.ReadOptions} gives a read its parameters and a maximum of work, at which it
  * throws {@link dev.gecode.iris.ResourceStopException}.
+ *
+ * <p>Specs, libraries, options, record readers, handles and results are immutable, and threads can
+ * share them. A result stays valid after its spec and later reads are gone. A {@link
+ * dev.gecode.iris.Value} is a view that copies nothing and keeps the whole result in memory. Its
+ * {@code to...Array} methods and {@link dev.gecode.iris.Data#get} return new arrays, and a {@link
+ * dev.gecode.iris.RecordReader} copies into the program's own records.
+ *
+ * <p>This package is stable from the publication of Iris 1.0, except for the wording of messages
+ * and the units of work. {@link dev.gecode.iris.ErrorCode} can gain constants. The packages below
+ * {@code dev.gecode.iris.internal} are internal, also where the class path makes them reachable.
  */
 @NullMarked
 package dev.gecode.iris;

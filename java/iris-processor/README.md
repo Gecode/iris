@@ -61,6 +61,21 @@ Declaring the specs as inputs recompiles when one changes. The processor leaves
 `@IrisSpec` unclaimed, so that other processors still see it, and a build with
 `-Xlint:all -Werror` adds `-Xlint:-processing`.
 
+The generated classes are public where the annotated type is, and otherwise
+visible in its package alone. A named module that uses the annotation reads the
+automatic module `dev.gecode.iris.processor` when it compiles, for which
+`-Xlint:all -Werror` also needs `-Xlint:-requires-automatic`. One that exports a
+package with generated classes passes the library on to its readers:
+
+```java
+module com.example.shop {
+  requires transitive dev.gecode.iris;
+  requires static dev.gecode.iris.processor;
+
+  exports com.example.shop;
+}
+```
+
 The processor uses only the public API of the library, the schema of the parsed
 spec above all. It has no module descriptor, since it runs from the processor
 path. Its handles and names port `rust/iris-gen/src/view.rs` and

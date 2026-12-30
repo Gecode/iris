@@ -245,6 +245,52 @@ parameters, which `Params.of().with(k, 3L)` binds to typed values.
 `iris gen builder --lang java SPEC` prints a builder program for an existing
 spec. The builder has no stability tier yet.
 
+## Public API and stability
+
+Until publication the API can change freely; from publication,
+[ADR 0025](../docs/adr/0025-public-contracts.md) sets what holds.
+
+- Stable at publication: every public type of the package `dev.gecode.iris`
+  with its documented behavior; the annotation `@IrisSpec` and its option
+  `iris.root`; and, for an unchanged reader spec and library declarations, the
+  names, types, nesting and presence of the handles that
+  `iris gen --lang java` prints and of the handles, record components and
+  accessors that `@IrisSpec` generates.
+- Open to additions: `ErrorCode`, since a later language version can add
+  codes. A `switch` over it needs a `default` branch.
+- Not covered: the wording of messages, `toString()` where its Javadoc promises
+  no text, the units of `ReadOptions.withMaxWork`, and the layout and private
+  members of generated classes. Do not extend `Field` or `Param`; their
+  constructors are for `dev.gecode.iris.build`.
+- Internal: every package below `dev.gecode.iris.internal`. The module does not
+  export them. On the class path nothing stops a program from calling them,
+  which is unsupported.
+- The builder, `dev.gecode.iris.build`, has no stability tier yet. The
+  maintainer decides it after the trial recorded in
+  [the API inventory](../docs/api-surface.md#65-java). Generated views take
+  their handle classes, such as `IntField`, and the factories of `Iris` from
+  that package, so those are part of the generated contract above, whatever the
+  tier of the statements beside them.
+- Copies: a `Value` is a view of the columns of its result and copies nothing,
+  and neither does `project`. `toLongArray`, `toIntArray`, `toDoubleArray` and
+  `toBigIntegerArray` return a new array on each call, and `data.get(handle)`
+  makes its lists and arrays anew. Changing such an array never changes the
+  data. The lists are unmodifiable. A `RecordReader` copies everything into
+  the program's own records.
+- Lifetimes: a `Data`, `Instances`, `Catalog` or value stays valid after its
+  `Spec`, later reads and the input are gone. A value keeps all the columns of
+  its result in memory, so copy out a small part of a large result to release
+  the rest. A read with a `Selector` keeps one instance.
+- Threads: `Spec`, `Library`, `ReadOptions`, `Params`, `RecordReader`, handles
+  and every result are immutable and can be shared between threads. A
+  `Builder` body adds its statements on the thread that runs it.
+
+`release-check/` holds hand-written Java and Kotlin clients of these contracts,
+separate from the generators' tests. They compile against freshly generated
+views and classes of fixed reader specs, and run on the artifacts of a local
+Maven repository. Update them with each intentional change to the contract
+until publication; see [their README](release-check/README.md).
+
 ## Iris 0.1 modules
 
 The benchmarks, and the Kotlin builder, round trip, views and examples still
