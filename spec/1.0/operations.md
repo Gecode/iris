@@ -242,6 +242,9 @@ in the same way, so `xs[1e309]` is a type error at the subscript, whose bracket
 comes before the literal.
 For the same reason a subscript of a value that is no array is an error before
 any error inside the brackets.
+A span that selects a whole expression, such as the condition of a check that
+is no bool, includes the parentheses around its operands and leaves out those
+around itself: `check (x + (1.0))` with a float x selects `x + (1.0)`.
 The unexpected token of a syntax error is the first one that no valid source
 continues with after the tokens before it. In `a: 0..b: int` it is the second
 colon, because b can be the upper bound.

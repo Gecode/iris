@@ -1,0 +1,4 @@
+# Derivation: A check needs a bool, so its condition is a type error: the negation ends at the parenthesis of its operand.
+operation = "parse"
+section = "spec/1.0/operations.md#exact-diagnostic-spans"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"

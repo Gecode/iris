@@ -1,0 +1,4 @@
+# Derivation: A check needs a bool, so its condition is a type error: the parentheses around the sum are no part of it, and those around its operand are.
+operation = "parse"
+section = "spec/1.0/operations.md#exact-diagnostic-spans"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"

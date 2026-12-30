@@ -1206,8 +1206,10 @@ private:
   /// Parse operands joined by operators that bind at least as tightly as
   /// `loosest`. All of them associate to the left, except that comparisons
   /// and tag tests do not chain. One function parses every operator, so that
-  /// an expression in parentheses takes few frames of the stack.
+  /// an expression in parentheses takes few frames of the stack. The range of
+  /// an operation covers the parentheses around its operands.
   Node<Expr> operation(Binding loosest) {
+    const std::size_t start = peek().range.start;
     Node<Expr> left = unary();
     // What follows an operation binds no tighter than its operator
     Binding tightest = Binding::Product;
@@ -1228,6 +1230,7 @@ private:
                           : operation(static_cast<Binding>(
                                 std::to_underlying(op->binding) + 1)));
       }
+      left->range = {start, taken_end()};
       tightest = op->binding;
       if (op->binding == Binding::Compare) {
         if (comparison_ahead())
@@ -1246,7 +1249,6 @@ private:
       made.kind = (op.binding <= Binding::And)       ? ExprKind::Logical
                   : (op.binding == Binding::Compare) ? ExprKind::Compare
                                                      : ExprKind::Arithmetic;
-      made.range = {left->range.start, right->range.end};
       made.op = range;
       made.logical = (op.binding == Binding::Or) ? Logical::Or : Logical::And;
       made.comparison = op.comparison;
@@ -1283,7 +1285,6 @@ private:
     Name tag = name();
     auto e = make_filled<Expr>([&](Expr &made) {
       made.kind = ExprKind::TagTest;
-      made.range = {operand->range.start, tag.range.end};
       made.head = std::move(tag);
       made.op = is;
       made.height = operand->height + 1;
@@ -1304,7 +1305,10 @@ private:
         ((peek().kind == TokenKind::Int) || (peek().kind == TokenKind::Big) ||
          (peek().kind == TokenKind::Float)))
       return negative_literal(op);
-    return negation(negative ? ExprKind::Negate : ExprKind::Not, op, unary());
+    Node<Expr> e =
+        negation(negative ? ExprKind::Negate : ExprKind::Not, op, unary());
+    e->range = {op.start, taken_end()};
+    return e;
   }
 
   /// Return the operation `kind`, whose operator stands at `op`, on
@@ -1313,7 +1317,6 @@ private:
                                            Node<Expr> operand) {
     auto e = make_filled<Expr>([&](Expr &made) {
       made.kind = kind;
-      made.range = {op.start, operand->range.end};
       made.op = op;
       made.height = operand->height + 1;
     });

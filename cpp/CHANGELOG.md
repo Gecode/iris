@@ -32,6 +32,8 @@
   line, whatever kind the errors are.
 - The span of an `E-SOURCE-NUMBER` error for a float literal includes its sign,
   as for an integer: `x = -1e309` is reported at the `-`.
+- The span of an error in an operation includes the parentheses around its
+  first and last operand, as in `x + (2.0)`.
 - A long chain of `let` tests that each use the one before is prepared
   without recursion, where 20,000 of them overflowed a small stack.
 - The CMake package accepts, from version 1.0, a request for any earlier
