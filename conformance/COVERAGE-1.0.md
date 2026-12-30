@@ -162,6 +162,7 @@ keeps its own [coverage map](COVERAGE.md).
 | Equality after an inequality with its literal stays false, but bounds the value | [contradictory-literals](cases/1.0/rules/values/contradictory-literals) | New |
 | Of two tags the first one stays in the schema and decides | [contradictory-tags](cases/1.0/rules/values/contradictory-tags) | New |
 | The tag that a check in an inner record leaves stays in the schema after a check outside it | [contradictory-tags-nested](cases/1.0/rules/values/contradictory-tags-nested) | New |
+| A path below an arm that an inner check excludes has the type that the arm declares | [path-below-excluded-arm](cases/1.0/rules/values/path-below-excluded-arm) | New |
 | The tag that a check in an inner record tells of an outer value ends with the record | [nested-check-outer-tag](cases/1.0/rules/values/nested-check-outer-tag) | New |
 | A guard adds nothing that an earlier check of the instance contradicts | [contradictory-instance](cases/1.0/rules/values/contradictory-instance) | New |
 

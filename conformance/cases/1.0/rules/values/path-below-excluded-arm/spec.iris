@@ -1,0 +1,10 @@
+x: {
+  v: choice {
+    "a" => a { m: { f: int } }
+    "b" => b { m: { g: word, h: int } }
+  }
+  check v is a "one"
+}
+check x.v is b "two"
+y = x.v.m.h
+z = x.v.m

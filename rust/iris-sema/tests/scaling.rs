@@ -48,7 +48,7 @@ fn lines(count: usize, piece: impl Fn(usize) -> String) -> String {
 
 /// A reader spec of a form that grows with its argument.
 type Family = (&'static str, fn(usize) -> String);
-const FAMILIES: [Family; 19] = [
+const FAMILIES: [Family; 21] = [
     ("arms", |n| {
         let arms = lines(n, |i| format!("a{i}: \"L{i}\" int"));
         format!("sections until eof {{\n{arms}\n}}")
@@ -89,6 +89,14 @@ const FAMILIES: [Family; 19] = [
         let tests = lines(n, |i| format!("let b{i} = k == {i}"));
         let checks = lines(n, |i| format!("check !b{i} \"m\""));
         format!("k: int\n{tests}\n{checks}")
+    }),
+    ("names for one boolean", |n| {
+        let names = lines(n, |i| format!("b{} = b{i}", i + 1));
+        format!("k: int\nb0 = k > 0\n{names}")
+    }),
+    ("elements of one record", |n| {
+        let copies = lines(n, |i| format!("r{} = r{i}\nx{i} = r{i}.x", i + 1));
+        format!("r0: {{ x: int }}\n{copies}")
     }),
     ("types", |n| {
         let types = lines(n, |i| format!("type T{i} = 0..{i}"));

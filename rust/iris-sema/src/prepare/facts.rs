@@ -504,7 +504,9 @@ impl Resolver<'_> {
         let none = FactList::default();
         let known = self.known(Trust::Accepted, &none);
         for (public, value) in fields.settled() {
-            if let Some(place) = self.scopes.origin(value) {
+            if let Some(place) = self.scopes.origin(value)
+                && !is_scalar(public)
+            {
                 // A computed value has no decimal scale.
                 *public = self.repeated(place, public).unscaled();
             }
@@ -536,9 +538,10 @@ impl Resolver<'_> {
         let Root::Value(value) = place.root else {
             unreachable!("a field is no binder")
         };
+        let delivered = self.scopes.delivered(value);
         let delivered = match self.scopes.origin(value) {
-            Some(origin) => Cow::Owned(self.repeated(origin, self.scopes.delivered(value))),
-            None => Cow::Borrowed(self.scopes.delivered(value)),
+            Some(origin) if !is_scalar(delivered) => Cow::Owned(self.repeated(origin, delivered)),
+            _ => Cow::Borrowed(delivered),
         };
         let none = FactList::default();
         self.known(Trust::Accepted, &none).reach(
@@ -1165,11 +1168,12 @@ impl<'f> KnownFacts<'f> {
                         (fields, _) if fields.is_empty() => members(declared, None, name),
                         fields => fields,
                     };
+                    // A check that contradicts the reader names an arm that it
+                    // never delivers, or one that lacks the member.
+                    let never = tag.is_some_and(|tag| delivered.iter().all(|arm| arm.tag != tag));
                     let (delivered, lacking) = match members(delivered, tag, name) {
-                        // A check that contradicts the reader names an arm
-                        // that it never delivers.
-                        (delivered, _) if delivered.is_empty() => (declared.clone(), lacking),
-                        delivered => delivered,
+                        (fields, _) if never || fields.is_empty() => (declared.clone(), lacking),
+                        fields => fields,
                     };
                     // Where the arms deliver different guarantees, only the
                     // type that they all declare holds.
@@ -1298,6 +1302,18 @@ fn members<'s>(arms: &'s [VariantArm], tag: Option<&str>, name: &str) -> (Vec<&'
 /// Whether a value of `schema` is present by its type.
 fn is_required(schema: &Schema) -> bool {
     !matches!(schema, Schema::Optional(_))
+}
+/// Whether `schema` is that of a scalar that is always present, which no fact
+/// can narrow. A long chain of names for one boolean ends at the first.
+fn is_scalar(schema: &Schema) -> bool {
+    !matches!(
+        schema,
+        Schema::Optional(_)
+            | Schema::Array(_)
+            | Schema::Matrix(_)
+            | Schema::Record(_)
+            | Schema::Variant(_)
+    )
 }
 /// Make `schema` required.
 fn demand(schema: &mut Schema) {

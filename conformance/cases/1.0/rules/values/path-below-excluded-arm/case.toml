@@ -1,0 +1,5 @@
+# Derivation: The check in x leaves arm a alone, so no value passes the check outside it, and
+#   the paths of y and z take the types that arm b declares. The input selects a, passes the
+#   first check, and fails the second.
+section = "spec/1.0/values.md#contradictory-facts"
+source = "spec:spec/1.0/values.md#contradictory-facts"
