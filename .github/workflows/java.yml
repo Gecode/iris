@@ -49,8 +49,8 @@ concurrency:
 # ./gradlew build runs the style checks, every test, the examples and the
 # format builders, the development accounting of the draft cases through the
 # Rust runner, and the API reference, so each job needs Rust.
-# conformance/gaps/java-tests.json names the modules, sources and tests that
-# the live build leaves out until their 1.0 ports. The historical job runs the
+# conformance/gaps/java-tests.json names the modules and tests that the
+# live build leaves out until their 1.0 ports. The historical job runs the
 # saved Iris 0.1 build of every module.
 # Full debug information more than doubles the cached target directories, and
 # the repository's caches share 10 GB. Line tables are enough for backtraces.

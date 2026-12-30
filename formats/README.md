@@ -82,10 +82,9 @@ combine it with `conformance/cases/0.1`.
 
 Each language also has a hand-written builder of every format, whose tests run
 these cases through it: the headers in `cpp/examples`, and the programs in
-`java/iris-examples`, `python/examples`, `rust/gecode-iris/examples` and
-`typescript/examples`
-([docs/builders.md](../docs/builders.md#testing-builders)). The Kotlin ones in
-`java/iris-examples` are still Iris 0.1.
+`java/iris-examples` (Java and Kotlin), `python/examples`,
+`rust/gecode-iris/examples` and `typescript/examples`
+([docs/builders.md](../docs/builders.md#testing-builders)).
 
 ## The Iris 0.1 library
 

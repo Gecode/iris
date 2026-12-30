@@ -46,12 +46,12 @@ Java reader has finished every step too, so the file has no entries and all
 272 cases of the steps, the 270 in `docs/1.0-reader-cases.md` and the 2 in
 `read/`, must pass with the rest of the suite. `java-tests.json` lists the
 suspended Gradle modules, sources, test files and test methods, with the task
-that ports each and its live replacement: the benchmarks, the Kotlin examples
-and two tests of the Java guide. `TestInventoryTest` checks that every
-module in `java/` is built or listed, that a suspended module and the Kotlin
-sources of `java/iris-examples` are still in the tree, and that every other
-listed path is gone. The Java format builders are live: `FormatBuildersTest`
-in `java/iris-examples` requires all 52 format cases to pass through them.
+that ports each and its live replacement: the benchmarks and two tests of
+the Java guide. `TestInventoryTest` checks that every module in `java/` is
+built or listed, that a suspended module is still in the tree, and that every
+other listed path is gone. The Java and Kotlin format builders are live:
+`FormatBuildersTest` in `java/iris-examples` requires all 52 format cases to
+pass through the builders of each language.
 
 The historical workflow checks out
 `e32d9f308c9593116505843ef1f3cb432250cd56` into its own Git repository and
