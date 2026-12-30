@@ -233,13 +233,18 @@ the two combine: `read --json --error-format json` prints a data document on
 success and an error document on failure. Clap's help and usage errors are
 text.
 
-A failure outside the language has no code and prints as one line of text in
-both formats, naming the file: a file that cannot be read, a file longer than
-`--max-file-bytes`, an operation stopped at `--max-work`, a reader spec nested
-deeper than the 256 levels that this implementation follows, and a failed
-write. A stop at a limit names the option that raises it, as in `in.txt: stopped at
-the work limit of 10000000 units (raise it with --max-work)`, and never prints
-an error document.
+A stop has no code and says nothing about the reader spec or the input: a file
+that cannot be read, a file longer than `--max-file-bytes`, an operation
+stopped at `--max-work`, or a reader spec nested deeper than the 256 levels
+that this implementation follows. It prints as one line of text that names the
+file, and the option that raises a limit, as in `in.txt: stopped at the work
+limit of 10000000 units (raise it with --max-work)`. With `--error-format
+json` it prints the
+[stop document](../../spec/1.0/errors.md#resource-and-io-stops) on one line,
+`{"iris":"1.0","stop":{"kind":"resource","message":"..."}}`, with kind `"io"`
+for a file that cannot be read. An error document has the member `code` and a
+stop document the member `stop`. A result that cannot be written to standard
+output is reported as text in both formats.
 
 Scripts should use the exit status and the `code`, `class`, `path` and spans of
 the JSON document, never the text of a message.

@@ -43,7 +43,7 @@ complete -c iris -n "__fish_iris_using_subcommand read" -l stdin-filepath -d 'Na
 complete -c iris -n "__fish_iris_using_subcommand read" -l library -d 'Register the library declared in FILE before the spec\'s names resolve; repeat to register several in order. - reads standard input' -r -F
 complete -c iris -n "__fish_iris_using_subcommand read" -l max-file-bytes -d 'Refuse a reader spec, library or input longer than BYTES' -r
 complete -c iris -n "__fish_iris_using_subcommand read" -l max-work -d 'Stop the operation on an input after UNITS units of work, which covers parameters, every instance, and the catalog or dzn output' -r
-complete -c iris -n "__fish_iris_using_subcommand read" -l error-format -d 'Print an Iris error as text with its code, or as a canonical error document on one line. Either goes to standard error' -r -f -a "human\t''
+complete -c iris -n "__fish_iris_using_subcommand read" -l error-format -d 'Print an Iris error as text with its code, or as a canonical error document on one line. Either goes to standard error. With json, a stop at a limit and a file that cannot be read print a stop document' -r -f -a "human\t''
 json\t''"
 complete -c iris -n "__fish_iris_using_subcommand read" -l all -d 'Read every instance of each input'
 complete -c iris -n "__fish_iris_using_subcommand read" -l summary -d 'Print names, types, scalar values, and array shapes (the default)'
@@ -55,14 +55,14 @@ complete -c iris -n "__fish_iris_using_subcommand list" -l stdin-filepath -d 'Na
 complete -c iris -n "__fish_iris_using_subcommand list" -l library -d 'Register the library declared in FILE before the spec\'s names resolve; repeat to register several in order. - reads standard input' -r -F
 complete -c iris -n "__fish_iris_using_subcommand list" -l max-file-bytes -d 'Refuse a reader spec, library or input longer than BYTES' -r
 complete -c iris -n "__fish_iris_using_subcommand list" -l max-work -d 'Stop the operation on an input after UNITS units of work, which covers parameters, every instance, and the catalog or dzn output' -r
-complete -c iris -n "__fish_iris_using_subcommand list" -l error-format -d 'Print an Iris error as text with its code, or as a canonical error document on one line. Either goes to standard error' -r -f -a "human\t''
+complete -c iris -n "__fish_iris_using_subcommand list" -l error-format -d 'Print an Iris error as text with its code, or as a canonical error document on one line. Either goes to standard error. With json, a stop at a limit and a file that cannot be read print a stop document' -r -f -a "human\t''
 json\t''"
 complete -c iris -n "__fish_iris_using_subcommand list" -l json -d 'Print the canonical catalog document of each input, one per line, instead of the listing'
 complete -c iris -n "__fish_iris_using_subcommand list" -s h -l help -d 'Print help'
 complete -c iris -n "__fish_iris_using_subcommand check" -l stdin-filepath -d 'Name standard input PATH in diagnostics and output; requires the operand -' -r -F
 complete -c iris -n "__fish_iris_using_subcommand check" -l library -d 'Register the library declared in FILE before the spec\'s names resolve; repeat to register several in order. - reads standard input' -r -F
 complete -c iris -n "__fish_iris_using_subcommand check" -l max-file-bytes -d 'Refuse a reader spec, library or input longer than BYTES' -r
-complete -c iris -n "__fish_iris_using_subcommand check" -l error-format -d 'Print an Iris error as text with its code, or as a canonical error document on one line. Either goes to standard error' -r -f -a "human\t''
+complete -c iris -n "__fish_iris_using_subcommand check" -l error-format -d 'Print an Iris error as text with its code, or as a canonical error document on one line. Either goes to standard error. With json, a stop at a limit and a file that cannot be read print a stop document' -r -f -a "human\t''
 json\t''"
 complete -c iris -n "__fish_iris_using_subcommand check" -s h -l help -d 'Print help'
 complete -c iris -n "__fish_iris_using_subcommand fmt" -l stdin-filepath -d 'Use this path for standard input\'s .editorconfig lookup' -r -F

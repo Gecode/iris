@@ -651,6 +651,12 @@
 
 ### CLI
 
+- With `--error-format json`, `iris check`, `read` and `list` print a stop at a
+  limit and a file that cannot be read as the stop document of the
+  Specification, `{"iris":"1.0","stop":{"kind":"resource","message":"..."}}`
+  with kind `"io"` for the file, where they printed text. The exit status is
+  still 1, and usage errors stay text. To migrate, look for the member `stop`
+  or `code` of the document.
 - A result that cannot be written, as when standard output is closed or full,
   exits 1, and 2 for `iris conformance`, whose status 1 means a failed case.
   `iris check` and `iris conformance` used to panic with status 101. A

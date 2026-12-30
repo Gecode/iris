@@ -66,7 +66,9 @@ standard error:
 
 Exit status 1 means an Iris error, an unreadable file or a resource stop
 (`stopped at the work limit ...`, which says nothing about validity;
-raise `--max-work`). Exit status 2 is a usage error of the CLI.
+raise `--max-work`). With `--error-format json` the last two print
+`{"iris":"1.0","stop":{"kind":K,"message":M}}` with K `"io"` or
+`"resource"`, which has no `code`. Exit status 2 is a usage error of the CLI.
 
 ## Where the real cause is
 

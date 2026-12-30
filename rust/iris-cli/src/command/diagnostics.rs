@@ -3,7 +3,7 @@
 //! Standard output carries only results, so diagnostics in either format go to
 //! standard error, and `read --json` output stays a data document.
 use clap::{Args, ValueEnum};
-use gecode_iris_core::Library;
+use gecode_iris_core::{HostError, Library};
 use std::{
     fmt,
     io::{self, Write},
@@ -14,7 +14,8 @@ use std::{
 #[derive(Args, Default)]
 pub(super) struct ErrorOutput {
     /// Print an Iris error as text with its code, or as a canonical error
-    /// document on one line. Either goes to standard error.
+    /// document on one line. Either goes to standard error. With json, a
+    /// stop at a limit and a file that cannot be read print a stop document.
     #[arg(long = "error-format", value_enum, default_value_t = ErrorFormat::Human)]
     format: ErrorFormat,
 }
@@ -33,9 +34,21 @@ pub(super) enum Failure {
         error: gecode_iris_core::Error,
         text: String,
     },
-    /// A failure outside the language, such as a file that cannot be opened.
-    /// It has no code and prints as text in both formats.
+    /// A stop of the command, which says nothing about the reader spec or the
+    /// input. It has no code and prints as text or as a stop document.
+    Stop { kind: StopKind, message: String },
+    /// Any other failure, such as a view that cannot be generated. It prints
+    /// as text in both formats.
     Other(String),
+}
+
+/// The kind of a stop, as the member `kind` of its document.
+#[derive(Clone, Copy)]
+pub(super) enum StopKind {
+    /// A limit of the command or of this implementation.
+    Resource,
+    /// A file that cannot be read.
+    Io,
 }
 
 impl ErrorOutput {
@@ -52,7 +65,18 @@ impl ErrorOutput {
                     .expect("an error document holds only strings and integers");
                 String::from_utf8(document).expect("serde_json writes UTF-8")
             }
-            (Failure::Other(message), _) => message,
+            (Failure::Stop { kind, message }, ErrorFormat::Json) => {
+                let kind = match kind {
+                    StopKind::Resource => "resource",
+                    StopKind::Io => "io",
+                };
+                serde_json::json!({
+                    "iris": "1.0",
+                    "stop": {"kind": kind, "message": message},
+                })
+                .to_string()
+            }
+            (Failure::Stop { message, .. } | Failure::Other(message), _) => message,
         };
         print_diagnostic(report);
         1
@@ -119,7 +143,7 @@ fn with_code(text: &str, code: &str) -> String {
 
 impl From<io::Error> for Failure {
     fn from(error: io::Error) -> Self {
-        Self::other(error)
+        Self::io(error)
     }
 }
 impl From<serde_json::Error> for Failure {
@@ -144,7 +168,7 @@ impl Failure {
     /// the excerpt of the reader spec or library that `check` would show,
     /// and with the input excerpt of a read-time error. An error that names
     /// no file, such as a selection that matches no instance, is prefixed
-    /// with `subject`, as is a failure outside the language.
+    /// with `subject`, as is a stop.
     pub(super) fn of_operation(
         failure: gecode_iris_core::Failure,
         texts: SpecTexts<'_>,
@@ -163,7 +187,29 @@ impl Failure {
                 };
                 Self::Language { error, text }
             }
+            gecode_iris_core::Failure::Host(stop) => {
+                let kind = match &stop {
+                    HostError::Io(_) | HostError::File { .. } => StopKind::Io,
+                    _ => StopKind::Resource,
+                };
+                let message = format!("{subject}: {stop}");
+                Self::Stop { kind, message }
+            }
             other => Self::Other(format!("{subject}: {other}")),
+        }
+    }
+    /// A stop at a limit.
+    pub(super) fn resource(message: impl fmt::Display) -> Self {
+        Self::Stop {
+            kind: StopKind::Resource,
+            message: message.to_string(),
+        }
+    }
+    /// A file that cannot be read.
+    pub(super) fn io(message: impl fmt::Display) -> Self {
+        Self::Stop {
+            kind: StopKind::Io,
+            message: message.to_string(),
         }
     }
     pub(super) fn other(message: impl fmt::Display) -> Self {

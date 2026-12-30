@@ -87,13 +87,30 @@ fn assert_usage_error(output: &Output) {
     assert!(output.stdout.is_empty(), "{output:?}");
     assert!(!output.stderr.is_empty(), "{output:?}");
 }
-/// Checks that `output` failed outside the language: exit 1, text naming
-/// `subject` and `option`, and no error document.
-fn assert_host_stop(output: &Output, subject: &str, option: &str) {
+/// Checks that `output` stopped outside the language: exit 1, and one line of
+/// text, or with `--error-format json` one stop document of `kind`. Returns
+/// the message.
+fn stop_message(output: &Output, format: &str, kind: &str) -> String {
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert!(output.stdout.is_empty(), "{output:?}");
     let text = stderr(output);
-    assert!(serde_json::from_str::<serde_json::Value>(&text).is_err());
+    assert_eq!(text.lines().count(), 1, "{text}");
+    if format == "human" {
+        assert!(serde_json::from_str::<serde_json::Value>(&text).is_err());
+        return text.trim_end().into();
+    }
+    let document: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let message = document["stop"]["message"].as_str().unwrap();
+    assert_eq!(
+        document,
+        serde_json::json!({"iris": "1.0", "stop": {"kind": kind, "message": message}})
+    );
+    message.into()
+}
+/// Checks that `output` stopped at a limit, in text naming `subject` and the
+/// `option` that raises it.
+fn assert_host_stop(output: &Output, subject: &str, option: &str) {
+    let text = stop_message(output, "human", "resource");
     assert!(text.starts_with(&format!("{subject}: ")), "{text}");
     assert!(text.contains(option), "{text}");
 }
@@ -523,8 +540,24 @@ fn limits_are_finite_by_default_and_can_be_raised() {
     ]);
     for format in ["human", "json"] {
         let output = files.iris(&["read", "huge.iris", "empty.txt", "--error-format", format]);
-        assert_host_stop(&output, "empty.txt", "--max-work");
-        assert!(stderr(&output).contains(" 10000000 "), "{output:?}");
+        assert_eq!(
+            stop_message(&output, format, "resource"),
+            "empty.txt: stopped at the work limit of 10000000 units (raise it with --max-work)"
+        );
+        let output = files.iris(&[
+            "list",
+            "small.iris",
+            "small.txt",
+            "--max-file-bytes",
+            "4",
+            "--error-format",
+            format,
+        ]);
+        assert_eq!(
+            stop_message(&output, format, "resource"),
+            "small.iris: the file is longer than the limit of 4 bytes \
+             (raise it with --max-file-bytes)"
+        );
     }
     assert_host_stop(
         &files.iris(&["list", "huge.iris", "empty.txt"]),
@@ -579,11 +612,28 @@ fn nesting_beyond_the_maximum_stops_every_command_at_its_place() {
             &["list", "deep.iris", "one.txt"],
         ] {
             let output = files.iris(&[args, &["--error-format", format]].concat());
-            assert_eq!(output.status.code(), Some(1), "{args:?}: {output:?}");
-            assert!(output.stdout.is_empty(), "{args:?}: {output:?}");
-            let text = stderr(&output);
+            let text = stop_message(&output, format, "resource");
             assert!(text.starts_with(&place), "{args:?}: {text}");
-            assert_eq!(text.lines().count(), 1, "{args:?}: {text}");
+        }
+    }
+}
+
+/// A spec, a library or an input that cannot be read is a stop of its own
+/// kind, which names the file.
+#[test]
+fn an_unreadable_file_is_an_io_stop() {
+    let files = Files::new(&[("v.iris", "v: int"), ("v.txt", "1")]);
+    for format in ["human", "json"] {
+        for args in [
+            &["check", "missing"][..],
+            &["check", "v.iris", "--library", "missing"],
+            &["read", "missing", "v.txt"],
+            &["read", "v.iris", "v.txt", "missing"],
+            &["list", "v.iris", "missing"],
+        ] {
+            let output = files.iris(&[args, &["--error-format", format]].concat());
+            let message = stop_message(&output, format, "io");
+            assert!(message.starts_with("missing: "), "{args:?}: {message}");
         }
     }
 }

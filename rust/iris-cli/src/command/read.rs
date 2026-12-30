@@ -160,7 +160,9 @@ impl LoadedSpec {
         };
         let spec = Spec::parse_with_libraries(&source, &origin, &libraries).map_err(|failure| {
             match failure {
-                gecode_iris_core::Failure::Host(HostError::Nesting(stop)) => Failure::other(stop),
+                gecode_iris_core::Failure::Host(HostError::Nesting(stop)) => {
+                    Failure::resource(stop)
+                }
                 failure => Failure::of_operation(failure, texts, &origin),
             }
         })?;
@@ -188,13 +190,13 @@ impl LoadedSpec {
             .map_err(|failure| self.failure(failure, &name))
     }
     /// The failure of an operation on the input named `subject`. A stop at
-    /// the work limit is no language error: it prints as text and names the
-    /// option that raises the limit.
+    /// the work limit is no language error, and its message names the option
+    /// that raises the limit.
     fn failure(&self, failure: gecode_iris_core::Failure, subject: &str) -> Failure {
         if let gecode_iris_core::Failure::Host(HostError::ResourceLimit) = failure {
             let units = self.options.max_work.unwrap_or_default();
             let plural = if units == 1 { "" } else { "s" };
-            return Failure::other(format!(
+            return Failure::resource(format!(
                 "{subject}: stopped at the work limit of {units} unit{plural} \
                  (raise it with --max-work)"
             ));

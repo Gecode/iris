@@ -55,13 +55,15 @@ fn read_errors_match_the_library_document_and_keep_input_coordinates() {
     .unwrap();
 }
 #[test]
-fn host_failures_do_not_fabricate_language_documents() {
+fn a_missing_file_is_a_stop_document_and_no_language_error() {
     let output = iris(
         &["check", "no-such-reader.iris", "--error-format", "json"],
         b"",
     );
     assert_eq!(output.status.code(), Some(1));
-    assert!(serde_json::from_slice::<serde_json::Value>(&output.stderr).is_err());
+    let document: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert_eq!(document["stop"]["kind"], "io");
+    assert_eq!(document.get("code"), None);
 }
 #[test]
 fn library_and_caller_errors_are_canonical_documents() {

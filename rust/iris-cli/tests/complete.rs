@@ -98,6 +98,8 @@ fn default_limits_stop_a_huge_count_without_a_language_error() {
     ]);
     assert_eq!(output.status.code(), Some(1));
     assert!(output.stdout.is_empty());
-    assert!(serde_json::from_slice::<serde_json::Value>(&output.stderr).is_err());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("--max-work"));
+    let document: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert_eq!(document["stop"]["kind"], "resource");
+    let message = document["stop"]["message"].as_str().unwrap();
+    assert!(message.contains("--max-work"), "{message}");
 }

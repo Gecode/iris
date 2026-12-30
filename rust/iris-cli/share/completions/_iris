@@ -37,7 +37,7 @@ _arguments "${_arguments_options[@]}" : \
 '*--library=[Register the library declared in FILE before the spec'\''s names resolve; repeat to register several in order. - reads standard input]:FILE:_files' \
 '--max-file-bytes=[Refuse a reader spec, library or input longer than BYTES]:BYTES:_default' \
 '--max-work=[Stop the operation on an input after UNITS units of work, which covers parameters, every instance, and the catalog or dzn output]:UNITS:_default' \
-'--error-format=[Print an Iris error as text with its code, or as a canonical error document on one line. Either goes to standard error]:FORMAT:(human json)' \
+'--error-format=[Print an Iris error as text with its code, or as a canonical error document on one line. Either goes to standard error. With json, a stop at a limit and a file that cannot be read print a stop document]:FORMAT:(human json)' \
 '--all[Read every instance of each input]' \
 '--summary[Print names, types, scalar values, and array shapes (the default)]' \
 '--json[Print plain record JSON, one document per input; with --all, an array of records]' \
@@ -55,7 +55,7 @@ _arguments "${_arguments_options[@]}" : \
 '*--library=[Register the library declared in FILE before the spec'\''s names resolve; repeat to register several in order. - reads standard input]:FILE:_files' \
 '--max-file-bytes=[Refuse a reader spec, library or input longer than BYTES]:BYTES:_default' \
 '--max-work=[Stop the operation on an input after UNITS units of work, which covers parameters, every instance, and the catalog or dzn output]:UNITS:_default' \
-'--error-format=[Print an Iris error as text with its code, or as a canonical error document on one line. Either goes to standard error]:FORMAT:(human json)' \
+'--error-format=[Print an Iris error as text with its code, or as a canonical error document on one line. Either goes to standard error. With json, a stop at a limit and a file that cannot be read print a stop document]:FORMAT:(human json)' \
 '--json[Print the canonical catalog document of each input, one per line, instead of the listing]' \
 '-h[Print help]' \
 '--help[Print help]' \
@@ -68,7 +68,7 @@ _arguments "${_arguments_options[@]}" : \
 '--stdin-filepath=[Name standard input PATH in diagnostics and output; requires the operand -]:PATH:_files' \
 '*--library=[Register the library declared in FILE before the spec'\''s names resolve; repeat to register several in order. - reads standard input]:FILE:_files' \
 '--max-file-bytes=[Refuse a reader spec, library or input longer than BYTES]:BYTES:_default' \
-'--error-format=[Print an Iris error as text with its code, or as a canonical error document on one line. Either goes to standard error]:FORMAT:(human json)' \
+'--error-format=[Print an Iris error as text with its code, or as a canonical error document on one line. Either goes to standard error. With json, a stop at a limit and a file that cannot be read print a stop document]:FORMAT:(human json)' \
 '-h[Print help]' \
 '--help[Print help]' \
 ':spec -- The reader spec; - reads standard input:_files' \

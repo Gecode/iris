@@ -101,11 +101,11 @@ impl Sources {
         let name = self.name(path);
         match bytes {
             Ok(Some(bytes)) => Ok(bytes),
-            Ok(None) => Err(Failure::other(format!(
+            Ok(None) => Err(Failure::resource(format!(
                 "{name}: the file is longer than the limit of {limit} bytes \
                  (raise it with --max-file-bytes)"
             ))),
-            Err(error) => Err(Failure::other(format!("{name}: {error}"))),
+            Err(error) => Err(Failure::io(format!("{name}: {error}"))),
         }
     }
 

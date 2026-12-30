@@ -181,9 +181,11 @@ def test_a_read_stops_at_the_work_limit() -> None:
     data = f"{OPENING}/input.bin"
     result = iris("read", SPEC, data, "--max-work", "1", "--error-format", "json")
     assert (result.returncode, result.stdout) == (1, b"")
-    assert result.stderr.decode() == (
-        f"{data}: stopped at the work limit of 1 unit (raise it with --max-work)\n"
-    )
+    message = f"{data}: stopped at the work limit of 1 unit (raise it with --max-work)"
+    assert json.loads(result.stderr) == {
+        "iris": "1.0",
+        "stop": {"kind": "resource", "message": message},
+    }
 
 
 def test_completions_and_man_pages_name_the_new_options(tmp_path: Path) -> None:

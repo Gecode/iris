@@ -4,6 +4,8 @@
 
 ### Breaking changes
 
+- The `iris` console script prints a stop at a limit and a file that cannot be
+  read as a stop document with `--error-format json`, where it printed text.
 - Line breaks follow the rule of the Specification: a break stands inside
   brackets, after a binary operator, the `:` or `=` of a declaration, `{`, a
   comma or the `|` between labels, and before a check's message or the body of
