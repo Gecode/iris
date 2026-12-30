@@ -640,9 +640,9 @@ a matrix indexed by row and cell, copied records, float and decimal
 defaults, the narrowing of `required when` arms by a check, the work of
 comparing long strings and bigints, syntax errors before the other source
 errors, subnormal literals, captures before a padded colon, the blanks of a
-pattern's colon, the readers of section arms, the starts of values, a
-vocabulary of 2,000 words, and the resource stop of nesting far beyond the
-maximum.
+pattern's colon, the readers of section arms, the starts of values, the
+types that checks leave to computed fields, a vocabulary of 2,000 words, and
+the resource stop of nesting far beyond the maximum.
 `nesting` reads every form of [`conformance/nesting.toml`](../conformance/nesting.toml)
 at the deepest that the maximum admits and requires the resource stop one
 deeper, on a 512 KiB thread stack in debug and optimized builds. An
@@ -1077,11 +1077,12 @@ GitHub release (see [Install and use](#install-and-use)).
   `prepare_conditional.cpp`, `prepare_sections.cpp`, `prepare_choice.cpp`
   and `prepare_expressions.cpp` check the libraries, resolve names, check
   types and contexts, prepare the parameters and derive the schema and the
-  plan of `plan.hpp`; `facts.cpp` holds the facts that checks and tests
-  establish, presence, tags, equality with literals and integer bounds, and
-  decides the conditions of `required when` arms through them. `prefixes.hpp` holds the
-  sorted leading text of labels and patterns, through which reading finds
-  headers and branches. The
+  plan of `plan.hpp`; `prepare_settle.cpp` gives the fields of each record the
+  types that its checks leave; `facts.cpp` holds the facts that checks and
+  tests establish, presence, tags, equality with literals and integer bounds,
+  and decides the conditions of `required when` arms through them.
+  `prefixes.hpp` holds the sorted leading text of labels and patterns, through
+  which reading finds headers and branches. The
   executor of `executor.hpp` runs the plan over the input through the
   cursor of `cursor.cpp`: `execute.cpp` the parameters, statements,
   records, lines and scalars, `repeat.cpp` the repetitions, `matrix.cpp`

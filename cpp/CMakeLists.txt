@@ -78,6 +78,7 @@ target_sources(iris
     src/prepare_conditional.cpp
     src/prepare_expressions.cpp
     src/prepare_sections.cpp
+    src/prepare_settle.cpp
     src/repeat.cpp
     src/sections.cpp
     src/spec.cpp

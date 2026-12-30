@@ -4,6 +4,7 @@
 #include "memory.hpp"
 #include "plan.hpp"
 
+#include <algorithm>
 #include <compare>
 #include <cstddef>
 #include <cstdint>
@@ -20,14 +21,14 @@ namespace iris::detail {
  * check establishes): the paths that a boolean guarantees present when it
  * is true and when it is false, the variants it guarantees to have a tag,
  * the scalars it guarantees to equal or differ from a literal and the
- * integers and sizes it guarantees within bounds. A passed check makes the
- * fields of its record that it guarantees present required in the schema of the
- * data, and a variant with a known tag that arm alone. A `required when` field
- * is required where the facts decide its condition true, which is a presence
- * fact too. Presence facts change only that schema and decide later conditions:
- * expressions keep the declared schema, so every use of an optional value still
- * demands it while reading. A known tag also selects the arm whose fields an
- * expression sees.
+ * integers and sizes it guarantees within bounds. Where a record ends, the
+ * facts of its checks make its fields that they tell present required in the
+ * schema of the data, and a variant with a known tag that arm alone. A
+ * `required when` field is present where the facts decide its condition true,
+ * which is a fact too. Presence facts change only that schema and decide later
+ * conditions: expressions keep the declared schema, so every use of an optional
+ * value still demands it while reading. A known tag also selects the arm whose
+ * fields an expression sees.
  */
 
 /// The kind of a step of a fact path
@@ -35,6 +36,9 @@ enum class FactStepKind {
   Field,   ///< The field `field` of a record
   Index,   ///< The element that the literal index `index` selects
   Each,    ///< Every element of an array
+  Open,    ///< Every element of an array that a projection such as `rows.x`
+           ///< goes through. A later index selects from the first such
+           ///< array. No fact has one.
   Member,  ///< The field `name` of whichever arm of a variant has it
   Tag,     ///< The variant has the arm `field`; only the last step
   Equal,   ///< The scalar equals `literal`; only the last step
@@ -77,8 +81,9 @@ struct FactStep {
 /// A path from a binding through record fields, variant members, elements
 /// that a literal index selects and, for a fact that an unfiltered `all` lifts,
 /// every element of an array. A tag fact ends in the tag that a variant there
-/// has. The binding is the number of its value, which a field keeps after its
-/// line block.
+/// has. The path of a projection has open steps, which no fact has. The
+/// binding is the number of its value, which a field keeps after its line
+/// block.
 struct FactPath {
   std::size_t value = 0;
   Seq<FactStep> steps{};
@@ -101,9 +106,14 @@ struct FactPath {
            (!steps.empty() && ((steps.back().kind == FactStepKind::Equal) ||
                                (steps.back().kind == FactStepKind::Unequal)));
   }
-  /// Return the number of steps up to the first literal index, that one
-  /// included, or nothing for a path without one
-  [[nodiscard]] std::optional<std::size_t> first_element() const;
+  /// Return whether it has a step of `kind`
+  [[nodiscard]] bool has(FactStepKind kind) const {
+    return std::ranges::contains(steps, kind, &FactStep::kind);
+  }
+  /// Return this path with every element in place of each that an index
+  /// selects, under which a requirement also files a path, so that a fact
+  /// about every element finds it
+  [[nodiscard]] FactPath generic() const;
   /// Return whether `other` is a bound on the same side of the same value
   [[nodiscard]] bool bounds_like(const FactPath &other) const;
   /// Return whether this bound excludes more than `other`, a bound on the
@@ -166,8 +176,28 @@ public:
   [[nodiscard]] std::optional<Found> find(const FactPath &key) const;
   /// Return the tightest bound with `key`, or null
   [[nodiscard]] const FactPath *bound(const FactPath &key) const;
+  // A fact about every element of an array is also about the element that a
+  // literal index selects. The rest look for those too.
+  /// Return whether a fact tells the value at `path` present
+  [[nodiscard]] bool present(const FactPath &path) const;
+  /// Return the arm that the first tag fact about the variant at `path` gives
+  /// it, if there is one
+  [[nodiscard]] std::optional<std::size_t> tag(const FactPath &path) const;
+  /// Return the first fact that ends in the key `step` about the value at
+  /// `path`, if there is one
+  [[nodiscard]] std::optional<Found> about(const FactPath &path,
+                                           const FactStep &step) const;
+  /// Return the tightest bound on the side `side` of the integer or size at
+  /// `path`, or null
+  [[nodiscard]] const FactPath *bound(const FactPath &path,
+                                      FactStepKind side) const;
 
 private:
+  /// Return the paths of the facts that tell of the value at `path`: itself
+  /// and, where an index selects an element, also those about every element, as
+  /// far as facts have them
+  [[nodiscard]] Seq<FactPath> covering(const FactPath &path) const;
+
   Seq<std::pair<const FactList *, std::size_t>> lists_;
 };
 
@@ -229,6 +259,7 @@ struct Decision {
 class Decider {
 public:
   explicit Decider(const KnownFacts &known) : known_(known) {}
+  [[nodiscard]] const KnownFacts &known() const { return known_; }
   /// Return the value of `decision` when the facts decide it, or nothing for
   /// a null `decision`
   std::optional<bool> decide(const Decision *decision);

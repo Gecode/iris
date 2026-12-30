@@ -147,10 +147,8 @@ void Preparer::arm_of(const Arm &arm, PlanSections &plan, const Target &target,
                .once = (prepared.occurrence == Occurrence::Required) ||
                        (prepared.occurrence == Occurrence::Default)};
   if (decision != nullptr)
-    require({.condition = decision,
-             .value = entry.value,
-             .record = target.record,
-             .node = prepared.column});
+    require(
+        {.condition = decision, .value = entry.value, .record = target.record});
 }
 
 void Preparer::use_arm(const Entry &entry, Bytes range) {

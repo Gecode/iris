@@ -69,9 +69,10 @@ std::optional<FactLiteral> literal_of(const PlanExpr &expr) {
   }
 }
 
-/// Return the path that `typed` names directly, or that of the size of one
-const std::optional<FactPath> &measured(const Typed &typed) {
-  return typed.measured ? typed.measured : typed.direct;
+/// Return the path that `typed` names directly, or that of the size of one, or
+/// null
+const FactPath *measured(const Typed &typed) {
+  return typed.measured ? &*typed.measured : typed.direct();
 }
 
 /// Return the fact that the integer or size at `path` has the bound `value`
@@ -83,16 +84,19 @@ FactPath bounded(const FactPath &path, FactStepKind kind, String value) {
 }
 
 /// Return the facts of the comparison `left comparison right`, which
-/// demands its operands, and how facts decide it. A comparison of a direct
+/// demands its operands, also an array whose size it compares, and how facts
+/// decide it. A comparison of a direct
 /// path, or of the size of one, with a literal tells the value or its bounds
 /// on each outcome.
 std::pair<Facts, std::optional<Decision>>
 compared(Comparison comparison, const Typed &left, const Typed &right) {
   Facts facts;
   for (const Typed *operand : {&left, &right})
-    if (operand->direct)
-      std::ranges::move(presence(*operand->direct),
+    if (const FactPath *path = measured(*operand)) {
+      const std::size_t kept = path->steps.size() - (operand->measured ? 1 : 0);
+      std::ranges::move(presence(path->prefix(kept)),
                         std::back_inserter(facts.when_true));
+    }
   facts.when_false = facts.when_true;
   // The path and the literal it is compared with, in either order
   std::optional<FactLiteral> literal = literal_of(*right.expr);
@@ -100,7 +104,7 @@ compared(Comparison comparison, const Typed &left, const Typed &right) {
   if (literal.has_value() == other.has_value())
     return {std::move(facts), std::nullopt};
   const bool flipped = !literal;
-  const std::optional<FactPath> &path = measured(flipped ? right : left);
+  const FactPath *path = measured(flipped ? right : left);
   if (!path)
     return {std::move(facts), std::nullopt};
   if (flipped)
@@ -267,8 +271,6 @@ void Preparer::establish(const Facts &facts, const Target &target) {
   for (const FactPath &fact : facts.when_true)
     if (!contradicts(known, fact))
       guaranteed.add(fact);
-  for (const FactPath &fact : guaranteed.facts())
-    narrow(fact, target);
   require_guaranteed(guaranteed, visible, known, target);
   // Outside an instance both lists hold the same facts
   Scope &scope = scopes_.back();
@@ -291,92 +293,27 @@ KnownFacts Preparer::visible_facts(bool accepted) const {
 
 std::optional<std::size_t> Preparer::known_tag(const FactPath &path,
                                                bool accepted) const {
-  const FactPath key = path.with({.kind = FactStepKind::Tag});
-  for (const Scope &scope : scopes_) {
-    const FactList &facts = accepted ? scope.accepted : scope.always;
-    const std::size_t visible =
-        accepted ? scope.visible_accepted : scope.visible_always;
-    if (const auto at = facts.find(key, visible))
-      return facts.facts()[*at].steps.back().field;
-  }
-  return std::nullopt;
-}
-
-void Preparer::narrow(const FactPath &fact, const Target &target) {
-  // A fact about a value tells nothing of presence. The presence of a compared
-  // scalar is a fact of its own.
-  if (fact.tells_value())
-    return;
-  const auto [record, field] = owners_[fact.value];
-  if ((record == target.record) &&
-      narrowed_.emplace(record, field, fact.steps).second)
-    require_present(node(record).children[field], fact.steps);
-  const std::optional<std::size_t> element = fact.first_element();
-  if (!element)
-    return;
-  const std::span<const FactStep> steps = fact.steps;
-  for (std::size_t kept = *element; kept <= steps.size(); kept++) {
-    const auto it = copies_.find({target.record, fact.prefix(kept)});
-    if (it == copies_.end())
-      continue;
-    const Seq<std::size_t> &nodes = it->second;
-    std::size_t &copied = copied_[{target.record, fact, kept}];
-    for (; copied < nodes.size(); copied++)
-      require_present(nodes[copied], steps.subspan(kept));
-  }
-}
-
-void Preparer::require_present(std::size_t node,
-                               std::span<const FactStep> steps) {
-  SchemaNode &at = schema_.nodes[node];
-  at.optional = false;
-  if (steps.empty())
-    return;
-  const FactStep &step = steps.front();
-  const std::span<const FactStep> rest = steps.subspan(1);
-  switch (step.kind) {
-  case FactStepKind::Field:
-    if (at.kind == Kind::Record)
-      require_present(at.children[step.field], rest);
-    break;
-  case FactStepKind::Each:
-    if (at.kind == Kind::Array)
-      require_present(at.children.front(), rest);
-    break;
-  case FactStepKind::Member: {
-    if (at.kind != Kind::Variant)
-      break;
-    // The field of each arm that has it; the schema does not grow here
-    const Map<String, Member> &members = this->members(node);
-    if (const auto it = members.find(step.name); it != members.end())
-      for (const auto &[arm, field] : *it->second.arms)
-        require_present(this->node(at.children[arm]).children[field], rest);
-    break;
-  }
-  case FactStepKind::Tag:
-    // The first of two tags stays
-    if ((at.kind == Kind::Variant) && !at.known_arm)
-      at.known_arm = step.field;
-    break;
-  case FactStepKind::Index:
-    // The schema of the array is that of all its elements
-  case FactStepKind::Equal:
-  case FactStepKind::Unequal:
-  case FactStepKind::Size:
-  case FactStepKind::AtLeast:
-  case FactStepKind::AtMost:
-    // No other fact narrows a schema
-    break;
-  }
+  return visible_facts(accepted).tag(path);
 }
 
 void Preparer::require(Requirement requirement) {
   const Deciding found = deciding(requirement.condition);
-  for (const FactPath &key : found.keys)
-    decided_by_[{requirement.record, key}].push_back(requirements_.size());
-  for (const auto &[path, value] : found.compared)
-    compared_[{requirement.record, path}][value].push_back(
-        requirements_.size());
+  const auto file = [this](Seq<std::size_t> &indices) {
+    if (indices.empty() || (indices.back() != requirements_.size()))
+      indices.push_back(requirements_.size());
+  };
+  // A path through a literal index also under that of a fact about every
+  // element
+  for (const FactPath &key : found.keys) {
+    file(decided_by_[{requirement.record, key}]);
+    if (key.has(FactStepKind::Index))
+      file(decided_by_[{requirement.record, key.generic()}]);
+  }
+  for (const auto &[path, value] : found.compared) {
+    file(compared_[{requirement.record, path}][value]);
+    if (path.has(FactStepKind::Index))
+      file(compared_[{requirement.record, path.generic()}][value]);
+  }
   requirements_.push_back(requirement);
 }
 
@@ -423,7 +360,8 @@ Seq<std::size_t> Preparer::decided_by(const FactPath &fact,
         newly_compared(fact, visible.bound(key), record);
     return {found.begin(), found.end()};
   }
-  const auto it = decided_by_.find({record, key});
+  const auto it = decided_by_.find(
+      {record, key.has(FactStepKind::Each) ? key.generic() : key});
   // An earlier fact of the same path decides already
   if ((it == decided_by_.end()) || visible.find(key))
     return {};
@@ -438,6 +376,8 @@ Set<std::size_t> Preparer::newly_compared(const FactPath &fact,
     return found;
   FactPath path = fact;
   path.steps.pop_back();
+  if (path.has(FactStepKind::Each))
+    path = path.generic();
   const auto it = compared_.find({record, std::move(path)});
   if (it == compared_.end())
     return found;
@@ -458,14 +398,14 @@ Set<std::size_t> Preparer::newly_compared(const FactPath &fact,
 }
 
 std::optional<FactPath> Preparer::require_if_decided(std::size_t index,
-                                                     Decider &decider) {
+                                                     Decider &decider) const {
   const Requirement &requirement = requirements_[index];
-  if (!node(requirement.node).optional ||
+  FactPath present{.value = requirement.value};
+  if (decider.known().present(present) ||
       (decider.decide(requirement.condition) != true))
     return std::nullopt;
-  require_present(requirement.node, {});
   decider.reopen();
-  return FactPath{.value = requirement.value};
+  return present;
 }
 
 /*
@@ -710,10 +650,10 @@ Typed Preparer::present(const Expr &expr, Typed &arg) {
   });
   plan->left = std::move(arg.expr);
   Typed typed{.expr = std::move(plan), .type = {.boolean = true}};
-  if (arg.direct) {
+  if (const FactPath *path = arg.direct()) {
     typed.decision =
-        decided(Decision{.kind = DecisionKind::Present, .path = *arg.direct});
-    typed.facts.when_true = presence(*arg.direct);
+        decided(Decision{.kind = DecisionKind::Present, .path = *path});
+    typed.facts.when_true = presence(*path);
   }
   return typed;
 }
@@ -736,10 +676,9 @@ Typed Preparer::rounding(const Expr &expr, Typed &arg) const {
 /// string takes the elements of one array level.
 Typed Preparer::aggregate(const Expr &expr, Typed &arg) const {
   std::optional<FactPath> measured;
-  if ((expr.function == Function::Size) && arg.direct) {
-    measured = std::move(arg.direct);
-    measured->steps.push_back({.kind = FactStepKind::Size});
-  }
+  if (const FactPath *path = arg.direct();
+      (path != nullptr) && (expr.function == Function::Size))
+    measured = path->with({.kind = FactStepKind::Size});
   auto plan = make_filled<PlanExpr>([&](PlanExpr &made) {
     made.kind = PlanExprKind::Aggregate;
     made.range = expr.range;
@@ -887,9 +826,9 @@ Typed Preparer::quantified(const Expr &expr, Typed &source, Typed &body) const {
             .bigint = operand == Operand::BigInt};
   }
   Facts facts;
-  if ((expr.function == Function::All) && !expr.filter && source.direct)
-    facts =
-        lifted(*source.direct, body.facts, scopes_.back().entries.back().value);
+  if (const FactPath *path = source.direct();
+      (path != nullptr) && (expr.function == Function::All) && !expr.filter)
+    facts = lifted(*path, body.facts, scopes_.back().entries.back().value);
   plan->left = std::move(source.expr);
   plan->right = std::move(body.expr);
   return {.expr = std::move(plan),
@@ -915,13 +854,13 @@ Typed Preparer::tag_test(const Expr &expr, Typed &operand) {
   });
   plan->left = std::move(operand.expr);
   Typed typed{.expr = std::move(plan), .type = {.boolean = true}};
-  if (operand.direct) {
-    typed.decision = decided(Decision{
-        .kind = DecisionKind::Tag, .path = *operand.direct, .arm = arm});
-    typed.facts.when_false = presence(*operand.direct);
+  if (const FactPath *path = operand.direct()) {
+    typed.decision =
+        decided(Decision{.kind = DecisionKind::Tag, .path = *path, .arm = arm});
+    typed.facts.when_false = presence(*path);
     typed.facts.when_true = typed.facts.when_false;
     typed.facts.when_true.push_back(
-        operand.direct->with({.kind = FactStepKind::Tag, .field = arm}));
+        path->with({.kind = FactStepKind::Tag, .field = arm}));
   }
   return typed;
 }
@@ -937,7 +876,7 @@ Typed Preparer::path(const Expr &expr) {
     if (step.subscript) {
       select_element(typed, step);
       Node<PlanExpr> subscript = integer(*step.subscript, step.range);
-      index_direct(typed, *subscript);
+      index_place(typed.place, *subscript);
       add_subscript(*typed.expr, step, end, std::move(subscript));
     } else {
       select_field(typed, step);
@@ -960,12 +899,11 @@ Typed Preparer::start(const Expr &expr, const Entry &entry, std::size_t level) {
                 made.slot = entry.slot;
               }),
               .type = entry.type,
-              .direct = entry.alias.value_or(FactPath{.value = entry.value})};
+              .place = entry.alias.value_or(FactPath{.value = entry.value})};
   if (entry.test && expr.steps.empty()) {
     typed.facts = *entry.test;
     typed.decision = entry.decision;
   }
-  typed.certain = entry.certain || known_present(typed);
   // The values a path selects can locate a failure
   if (typed.type.node != no_node)
     keep(typed.type.node);
@@ -982,25 +920,22 @@ void Preparer::select_element(Typed &typed, const PathStep &step) const {
   typed.type = std::move(*element);
 }
 
-void Preparer::index_direct(Typed &typed, const PlanExpr &subscript) const {
+void Preparer::index_place(std::optional<FactPath> &place,
+                           const PlanExpr &subscript) {
+  if (!place)
+    return;
   const std::optional<FactLiteral> literal = literal_of(subscript);
-  if (!literal)
-    typed.direct.reset();
-  else if (typed.direct)
-    typed.direct->steps.push_back(
-        {.kind = FactStepKind::Index, .index = literal->integer});
-  typed.certain = known_present(typed);
-}
-
-bool Preparer::known_present(const Typed &typed) const {
-  if (!typed.type.may_be_absent())
-    return true;
-  if (!typed.direct)
-    return false;
-  return std::ranges::any_of(scopes_, [&](const Scope &scope) {
-    return scope.accepted.find(*typed.direct, scope.visible_accepted)
-        .has_value();
-  });
+  if (!literal) {
+    place.reset();
+    return;
+  }
+  const FactStep index{.kind = FactStepKind::Index, .index = literal->integer};
+  const auto open =
+      std::ranges::find(place->steps, FactStepKind::Open, &FactStep::kind);
+  if (open != place->steps.end())
+    *open = index;
+  else
+    place->steps.push_back(index);
 }
 
 /// Add the subscript `step`, prepared as `subscript`, to `path`, which
@@ -1015,48 +950,23 @@ void Preparer::add_subscript(PlanExpr &path, const PathStep &step,
 
 /// Add the field `step` to the path `typed`
 void Preparer::select_field(Typed &typed, const PathStep &step) {
+  const FactPath *path = typed.direct();
   const std::optional<std::size_t> known =
-      typed.direct ? known_tag(*typed.direct, checking_) : std::nullopt;
-  typed.certain =
-      typed.certain && certain_field(typed.type, step, typed.direct);
+      (path != nullptr) ? known_tag(*path, checking_) : std::nullopt;
   PlanPathStep field = field_step(typed.type, step, known);
-  // A projection through an array names no fixed field path
-  if (std::ranges::find(typed.type.layers, Layer::Array) !=
-      typed.type.layers.end())
-    typed.direct.reset();
-  else if (typed.direct && (field.kind == PathStepKind::Member))
-    typed.direct->steps.push_back(
-        {.kind = FactStepKind::Member, .name = field.name});
-  else if (typed.direct)
-    typed.direct->steps.push_back(
-        {.kind = FactStepKind::Field, .field = field.field});
-  typed.certain = typed.certain || known_present(typed);
+  if (typed.place) {
+    // The projections before this one go through the outer arrays
+    Seq<FactStep> &steps = typed.place->steps;
+    for (auto open =
+             std::ranges::count(steps, FactStepKind::Open, &FactStep::kind);
+         open < std::ranges::count(typed.type.layers, Layer::Array); open++)
+      steps.push_back({.kind = FactStepKind::Open});
+    if (field.kind == PathStepKind::Member)
+      steps.push_back({.kind = FactStepKind::Member, .name = field.name});
+    else
+      steps.push_back({.kind = FactStepKind::Field, .field = field.field});
+  }
   typed.expr->steps.push_back(std::move(field));
-}
-
-/// Return whether the field `step` of a present value of `type`, which
-/// `direct` names, is present in every instance that the checks before it
-/// accept
-bool Preparer::certain_field(const Type &type, const PathStep &step,
-                             const std::optional<FactPath> &direct) {
-  if (type.node == no_node)
-    return false;
-  const SchemaNode &at = node(type.node);
-  const auto required = [&](std::size_t record) {
-    const std::optional<std::size_t> field = find_name(record, step.field.text);
-    return field && !node(node(record).children[*field]).may_be_absent;
-  };
-  // A projection is present where its array is
-  if ((at.kind == Kind::Array) ||
-      (std::ranges::find(type.layers, Layer::Array) != type.layers.end()))
-    return true;
-  if (at.kind == Kind::Record)
-    return required(type.node);
-  if (at.kind != Kind::Variant)
-    return false;
-  if (const auto arm = direct ? known_tag(*direct, true) : std::nullopt)
-    return required(at.children[*arm]);
-  return std::ranges::all_of(at.children, required);
 }
 
 /// Replace `type` by the type of its field `step`: through optional values

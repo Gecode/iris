@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <compare>
 #include <cstddef>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <utility>
@@ -99,12 +100,11 @@ Facts lifted(const FactPath &source, const Facts &body, std::size_t binder) {
   return facts;
 }
 
-std::optional<std::size_t> FactPath::first_element() const {
-  const auto it =
-      std::ranges::find(steps, FactStepKind::Index, &FactStep::kind);
-  if (it == steps.end())
-    return std::nullopt;
-  return static_cast<std::size_t>(it - steps.begin()) + 1;
+FactPath FactPath::generic() const {
+  FactPath path = *this;
+  std::ranges::replace(path.steps, FactStepKind::Index,
+                       FactStep{.kind = FactStepKind::Each}, &FactStep::kind);
+  return path;
 }
 
 FactPath FactPath::prefix(std::size_t kept) const {
@@ -198,6 +198,66 @@ std::optional<KnownFacts::Found> KnownFacts::find(const FactPath &key) const {
   return std::nullopt;
 }
 
+Seq<FactPath> KnownFacts::covering(const FactPath &path) const {
+  if (!path.has(FactStepKind::Index))
+    return {path};
+  // The path itself comes first
+  Seq<FactPath> covering{{.value = path.value}};
+  for (const FactStep &step : path.steps) {
+    Seq<FactPath> every;
+    if (step.kind == FactStepKind::Index)
+      for (const FactPath &known : covering)
+        every.push_back(known.with({.kind = FactStepKind::Each}));
+    for (FactPath &known : covering)
+      known.steps.push_back(step);
+    std::ranges::move(every, std::back_inserter(covering));
+    // What is known of a value comes with the presence of each value on the
+    // way to it, but a size has no presence
+    if (step.kind != FactStepKind::Size)
+      covering.erase(
+          std::remove_if(covering.begin() + 1, covering.end(),
+                         [this](const FactPath &at) { return !find(at); }),
+          covering.end());
+  }
+  return covering;
+}
+
+bool KnownFacts::present(const FactPath &path) const {
+  return find(path) ||
+         (path.has(FactStepKind::Index) &&
+          std::ranges::any_of(covering(path), [this](const FactPath &at) {
+            return find(at).has_value();
+          }));
+}
+
+std::optional<KnownFacts::Found> KnownFacts::about(const FactPath &path,
+                                                   const FactStep &step) const {
+  std::optional<Found> first;
+  for (const FactPath &at : covering(path))
+    if (const std::optional<Found> found = find(at.with(step));
+        found && (!first || (found->place < first->place)))
+      first = found;
+  return first;
+}
+
+std::optional<std::size_t> KnownFacts::tag(const FactPath &path) const {
+  const std::optional<Found> found = about(path, {.kind = FactStepKind::Tag});
+  if (!found)
+    return std::nullopt;
+  return found->fact->steps.back().field;
+}
+
+const FactPath *KnownFacts::bound(const FactPath &path,
+                                  FactStepKind side) const {
+  const FactPath *tightest = nullptr;
+  for (const FactPath &at : covering(path))
+    if (const FactPath *bound = this->bound(at.with({.kind = side}));
+        (bound != nullptr) &&
+        ((tightest == nullptr) || bound->tighter(*tightest)))
+      tightest = bound;
+  return tightest;
+}
+
 std::optional<bool> Decider::decide(const Decision *decision) {
   if (decision == nullptr)
     return std::nullopt;
@@ -250,13 +310,12 @@ std::optional<bool> Decider::value(const Decision &decision) const {
     return std::nullopt;
   }
   case DecisionKind::Present:
-    if (known_.find(decision.path))
+    if (known_.present(decision.path))
       return true;
     return std::nullopt;
   case DecisionKind::Tag:
-    if (const auto found =
-            known_.find(decision.path.with({.kind = FactStepKind::Tag})))
-      return found->fact->steps.back().field == decision.arm;
+    if (const std::optional<std::size_t> arm = known_.tag(decision.path))
+      return *arm == decision.arm;
     return std::nullopt;
   case DecisionKind::Equal:
   case DecisionKind::AtLeast: {
@@ -270,10 +329,10 @@ std::optional<bool> Decider::value(const Decision &decision) const {
 }
 
 std::optional<bool> Decider::equal(const Decision &decision) const {
-  const auto equal =
-      known_.find(decision.path.with({.kind = FactStepKind::Equal}));
-  const auto unequal = known_.find(decision.path.with(
-      {.kind = FactStepKind::Unequal, .literal = decision.literal}));
+  const auto equal = known_.about(decision.path, {.kind = FactStepKind::Equal});
+  const auto unequal =
+      known_.about(decision.path, {.kind = FactStepKind::Unequal,
+                                   .literal = decision.literal});
   if (equal || unequal) {
     // The earlier of the two decides
     if (!equal || (unequal && (unequal->place < equal->place)))
@@ -283,10 +342,8 @@ std::optional<bool> Decider::equal(const Decision &decision) const {
   const std::optional<String> value = integer_of(decision.literal);
   if (!value)
     return std::nullopt;
-  const FactPath *least =
-      known_.bound(decision.path.with({.kind = FactStepKind::AtLeast}));
-  const FactPath *greatest =
-      known_.bound(decision.path.with({.kind = FactStepKind::AtMost}));
+  const FactPath *least = known_.bound(decision.path, FactStepKind::AtLeast);
+  const FactPath *greatest = known_.bound(decision.path, FactStepKind::AtMost);
   if (((least != nullptr) && (compare_bigint(*value, bound_of(*least)) < 0)) ||
       ((greatest != nullptr) &&
        (compare_bigint(*value, bound_of(*greatest)) > 0)))
@@ -300,12 +357,10 @@ std::optional<bool> Decider::equal(const Decision &decision) const {
 
 std::optional<bool> Decider::at_least(const Decision &decision) const {
   const String &value = decision.literal.text;
-  const FactPath *least =
-      known_.bound(decision.path.with({.kind = FactStepKind::AtLeast}));
+  const FactPath *least = known_.bound(decision.path, FactStepKind::AtLeast);
   if ((least != nullptr) && (compare_bigint(bound_of(*least), value) >= 0))
     return true;
-  const FactPath *greatest =
-      known_.bound(decision.path.with({.kind = FactStepKind::AtMost}));
+  const FactPath *greatest = known_.bound(decision.path, FactStepKind::AtMost);
   if ((greatest != nullptr) && (compare_bigint(bound_of(*greatest), value) < 0))
     return false;
   return std::nullopt;

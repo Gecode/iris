@@ -48,6 +48,11 @@
   `check x is a at x.w` is a type error where the arms differ on `w`.
 - A name that denotes no scalar reader is the span of the type error where a
   matrix element or a parameter needs one.
+- A checked type follows a value further. A computed field whose expression is
+  a path has the type that the checks of its record leave, whether they stand
+  before or after it: after `x = v.limit` and `check present(x)`, x is required
+  too. A comparison of `size(xs)` establishes that xs is present. A fact about
+  every element holds for `rows[0]`, and `rows.x[0]` is the path `rows[0].x`.
 - The context of a failed check lists each input value that a computed
   subscript of the witness uses, so `check xs[n - 1] > 5` names `n`, also for
   a witness that `size` selects. A local value adds the input value it selects,
@@ -129,7 +134,7 @@
   so a vocabulary of n words reads a word in O(log n) instead of O(n), and
   a repeated word is found in O(n log n).
 - Preparation takes time near linear in the arms, branches, labels, names,
-  named tests and comment prefixes of a reader spec: 4,000 arms with a
+  named tests, computed fields and comment prefixes of a reader spec: 4,000 arms with a
   `required when` condition took over six seconds and take 40 ms. A chain of
   tests that each use the one before twice no longer doubles the time per
   test. A section header is found by one walk of its line, and a branch of a

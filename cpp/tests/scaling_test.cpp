@@ -155,6 +155,23 @@ constexpr std::array prepared{
                     "} }\n" +
                     repeat(n, "c# = rows[0].x\ncheck present(rows[0].x) \"m\"");
            }},
+    Family{"computed fields through a checked projection",
+           [](std::size_t n) {
+             return "rows: [2] { sections until \".\" { optional x: \"x\" int "
+                    "} }\nr0 = rows\n" +
+                    repeat(n, "c# = r0.x") +
+                    "check all(r in rows: present(r.x)) \"m\"\n";
+           }},
+    Family{"a member of many arms",
+           [](std::size_t n) {
+             return "v: choice {\n" + repeat(n, "\"a#\" => t# { id: int }") +
+                    "}\n" + repeat(n, "f# = v.id") + "check v is t0 \"m\"\n";
+           }},
+    Family{"nested records that check a variant",
+           [](std::size_t n) {
+             return "v: choice {\n" + repeat(n, "\"a#\" => t# { id: int }") +
+                    "}\n" + repeat(n, "r#: { check v is t0 \"m\", f = v.id }");
+           }},
     Family{"facts of inline lines",
            [](std::size_t n) {
              return repeat(n, "line { a#: int, check a# > 0 \"m\" }") +

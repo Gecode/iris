@@ -1781,6 +1781,107 @@ m: matrix[2, 2] int layout f
         "a captured layout");
 }
 
+/// Whether the values of the field `name` of the schema may be absent, which
+/// the data of a read of `input` must show too
+bool may_be_absent(std::string_view text, std::string_view name,
+                   std::string_view input) {
+  const iris::Spec spec = iris::Spec::parse(text);
+  const bool optional = spec.schema().field(name).optional();
+  const auto data = spec.try_read_text(input);
+  check(data && (data->schema().field(name).optional() == optional), text);
+  return optional;
+}
+
+void narrows_what_a_path_computes() {
+  // A computed path has the type that the checks of its record leave, in
+  // whichever order they stand
+  constexpr std::string_view block =
+      R"(sections until "." { optional x: "x" int })";
+  const std::string arm = "v: { " + std::string(block) + " }\n";
+  constexpr std::string_view input = "x 1\n.\n";
+  check(may_be_absent(arm + "y = v.x\n", "y", input), "no check");
+  check(!may_be_absent(arm + "y = v.x\ncheck present(v.x) \"m\"\n", "y", input),
+        "a check of the path after it");
+  check(!may_be_absent(arm + "check present(v.x) \"m\"\ny = v.x\n", "y", input),
+        "a check before it");
+  check(!may_be_absent(arm + "y = v.x\ncheck present(y) \"m\"\n", "y", input),
+        "a check of the computed field");
+  check(!may_be_absent(arm + "y = v.x\nz = y\ncheck present(v.x) \"m\"\n", "z",
+                       input),
+        "an alias of an alias");
+  check(!may_be_absent("sections until eof { optional xs: \"x\" [] int }\n"
+                       "ys = xs\ncheck size(xs) >= 0 \"m\"\n",
+                       "ys", "x 1 2\n"),
+        "a comparison of a size");
+
+  // What every element has, one element has
+  const std::string rows = "rows: [2] { " + std::string(block) + " }\n";
+  constexpr std::string_view two = "x 1\n.\nx 2\n.\n";
+  const std::string every = rows + "check all(r in rows: present(r.x)) \"m\"\n";
+  check(!may_be_absent(every + "y = rows[0].x\n", "y", two),
+        "an element under a check of all");
+  check(!may_be_absent(every + "y = rows.x[1]\n", "y", two),
+        "an element of a projection");
+  const std::string first = rows + "check present(rows.x[0]) \"m\"\n";
+  check(!may_be_absent(first + "y = rows[0].x\n", "y", two),
+        "one element by its other path");
+  check(may_be_absent(first + "y = rows[1].x\n", "y", two), "another element");
+  const iris::Spec projection = iris::Spec::parse(every + "ys = rows.x\n");
+  check(!projection.schema().field("ys").element().optional(),
+        "a projection under a check of all");
+
+  // An index needs the array, so what it selects has a value
+  constexpr std::string_view arms =
+      R"(v: choice { "a" => a {}, "b" => b { m: [1] int, g: matrix[1, 1] int } }
+)";
+  for (const std::string_view path : {"v.m[0]", "v.g[0]", "v.g[0][0]"})
+    check(!may_be_absent(std::string(arms) + "y = " + std::string(path) + '\n',
+                         "y", "b 1 2"),
+          path);
+
+  // A nested record keeps the checks of its own end alone
+  const iris::Spec nested = iris::Spec::parse(
+      "r: { " + std::string(block) + ", check present(x) \"m\", y = x }\n");
+  check(!nested.schema().field("r").field("y").optional(),
+        "a computed field of a nested record");
+
+  // A tag decides which arms a computed field shows
+  constexpr std::string_view variant = R"(v: choice {
+  "a" => a { x: int }
+  "b" => b { x: int, sections until "." { optional l: "l" int } }
+}
+w = v
+check v is a "m"
+)";
+  const iris::Spec copies = iris::Spec::parse(variant);
+  const iris::Schema copied = copies.schema().field("w");
+  check(copied.arms() == 1 && copied.tag(0) == "a", "the arm of a copy");
+}
+
+void keeps_fields_that_the_known_arm_lacks() {
+  // The established arm lacks the field that a computed path names
+  constexpr std::string_view arms =
+      "v: choice { \"a\" => a { x: int }, \"b\" => b { w: int } }\n"
+      "y = v.w\ncheck v is a \"m\"\n";
+  const iris::Data data = iris::Spec::parse(arms).read_text("a 1");
+  check(data.schema().field("y").optional() && !data["y"].present(),
+        "a field of the other arm");
+  constexpr std::string_view members = R"(x: {
+  v: choice {
+    "a" => a { m: { f: int } }
+    "b" => b { m: { g: word, h: int } }
+  }
+  check v is a "one"
+}
+check x.v is b "two"
+y = x.v.m.h
+z = x.v.m
+)";
+  const auto read = iris::Spec::parse(members).try_read_text("a 1");
+  check(!read && read.error().code() == iris::ErrorCode::CheckFailed,
+        "checks that contradict each other");
+}
+
 void orders_library_errors() {
   // An invalid library comes after the syntax errors of the reader spec and
   // before its other errors
@@ -1953,6 +2054,8 @@ int main() {
     names_the_reader_that_is_no_scalar();
     starts_values_at_their_first_token();
     selects_the_layout_of_a_capture();
+    narrows_what_a_path_computes();
+    keeps_fields_that_the_known_arm_lacks();
     orders_library_errors();
     finds_labels_among_many();
     stops_deep_nesting();

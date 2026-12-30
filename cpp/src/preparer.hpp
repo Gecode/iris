@@ -27,7 +27,8 @@ namespace iris::detail {
  * context checks of spec/1.0/reading.md, before any input is read. The
  * statements and readers are in prepare.cpp, conditional readers in
  * prepare_conditional.cpp, choices in prepare_choice.cpp, `sections` in
- * prepare_sections.cpp, the expressions in prepare_expressions.cpp.
+ * prepare_sections.cpp, the expressions in prepare_expressions.cpp and the
+ * schema of the data in prepare_settle.cpp.
  */
 
 /// Whether a reader is inside a bounded line. A named reader is checked
@@ -65,13 +66,16 @@ struct Typed {
   Type type{};
   Facts facts{};
   const Decision *decision = nullptr;
-  /// The path it names directly through record fields, if it is one
-  std::optional<FactPath> direct{};
+  /// The path it names, with an open step for each array that a projection
+  /// goes through, if it is one whose subscripts are literals
+  std::optional<FactPath> place{};
   /// The path of the size it is, if it is `size` of a direct path
   std::optional<FactPath> measured{};
-  /// Whether the value of a path is present in every instance that the
-  /// checks before it accept, by its type and the facts they give
-  bool certain = false;
+
+  /// Return the path that it names directly, without a projection, or null
+  [[nodiscard]] const FactPath *direct() const {
+    return (place && !place->has(FactStepKind::Open)) ? &*place : nullptr;
+  }
 };
 
 /// The section arm that binds a value
@@ -94,17 +98,11 @@ struct Entry {
   std::size_t slot = 0;
   /// The number of the value, which facts name it by
   std::size_t value = 0;
-  /// The record and field index of a value that is a field, or no_node
-  std::size_t record = no_node;
-  std::size_t field = 0;
   /// The path a binding names directly, and the facts of a boolean one and
   /// how facts decide it, which later facts follow
   std::optional<FactPath> alias{};
   std::optional<Facts> test{};
   const Decision *decision = nullptr;
-  /// Whether an optional value is present in every instance that the checks
-  /// before it accept
-  bool certain = false;
   /// The section arm that binds a value, if one does
   std::optional<BoundArm> arm{};
 };
@@ -154,13 +152,35 @@ struct Scope {
   }
 };
 
+/// A bound value, by its number
+struct Value {
+  /// The type of a binding, or the column of a field without layers, whose
+  /// schema is that of the data
+  Type type{};
+  bool field = false;
+  /// The path that computes it, if one does
+  std::optional<FactPath> origin{};
+};
+
+/// The schema that the data show of the values at a path
+struct View {
+  /// Whether each array around the values may be absent, outermost first
+  Seq<bool> levels{};
+  /// The schema node of the values, and whether one may be absent
+  std::size_t node = no_node;
+  bool optional = false;
+  /// Whether the schema below the node is the declared one
+  bool declared = false;
+  /// The paths that name these values on the way, about which facts tell
+  Seq<FactPath> paths{};
+};
+
 /// A `required when` field: how facts decide its condition, the number of its
-/// value, the record that has it and its node
+/// value and the record that has it
 struct Requirement {
   const Decision *condition = nullptr;
   std::size_t value = 0;
   std::size_t record = 0;
-  std::size_t node = 0;
 };
 
 /// The indices of requirements by a bigint, in the order of the bigints
@@ -175,6 +195,18 @@ struct Member {
   std::size_t node = no_node;
   /// Whether every arm has it, and none may lack a value
   bool required = true;
+  /// How the data show it, once a computed field has asked
+  struct Shown {
+    /// The paths of its variant whose facts narrow it, and the number of the
+    /// record whose end has those facts
+    Seq<FactPath> paths{};
+    std::size_t settled = 0;
+    /// Whether every arm that has it shows one schema
+    bool agree = true;
+    /// Whether an arm lacks it or shows it as optional
+    bool lacking = false;
+  };
+  std::optional<Shown> shown{};
 };
 
 /// The names of a schema node with many fields or tags, each with the index
@@ -404,12 +436,11 @@ private:
   Typed path(const Expr &expr);
   Typed start(const Expr &expr, const Entry &entry, std::size_t level);
   void select_element(Typed &typed, const PathStep &step) const;
-  /// Add the element that `subscript` selects to the path that `typed` names
-  /// directly, which only a literal index names
-  void index_direct(Typed &typed, const PlanExpr &subscript) const;
-  /// Return whether the visible facts, with those of the checks of an
-  /// instance, tell the value that `typed` names directly present
-  [[nodiscard]] bool known_present(const Typed &typed) const;
+  /// Let `place` name the element that `subscript` selects, which only a
+  /// literal index names. After a projection that is an element of the first
+  /// array that it goes through.
+  static void index_place(std::optional<FactPath> &place,
+                          const PlanExpr &subscript);
   static void add_subscript(PlanExpr &path, const PathStep &step,
                             std::size_t end, Node<PlanExpr> subscript);
   void select_field(Typed &typed, const PathStep &step);
@@ -433,8 +464,6 @@ private:
   Typed quantified(const Expr &expr, Typed &source, Typed &body) const;
   /// Replace `type` by the type of its field `step`, a member of the arm
   /// `known` alone of a variant if a tag fact gives it, and return the step
-  bool certain_field(const Type &type, const PathStep &step,
-                     const std::optional<FactPath> &direct);
   PlanPathStep field_step(Type &type, const PathStep &step,
                           std::optional<std::size_t> known);
   PlanPathStep member_step(Seq<Layer> layers, std::size_t variant, Type &type,
@@ -452,28 +481,20 @@ private:
   Typed condition(const Expr &expr);
   /// Keep `decision` for as long as this prepares
   const Decision *decided(Decision decision);
-  /// Apply the `facts` of a passed check to the schema of the data and to the
-  /// rest of the scope. One that contradicts the facts before it adds nothing
+  /// Add the `facts` of a passed check to those of the rest of the scope. One
+  /// that contradicts the facts before it adds nothing
   void establish(const Facts &facts, const Target &target);
-  /// Narrow the schema of the data by `fact`, which a passed check
-  /// guarantees, if it is about a field of `target`
-  void narrow(const FactPath &fact, const Target &target);
-  /// Make the value at `steps` below `node` required in the schema of the
-  /// data, with every optional layer on the way up to an element that a
-  /// literal index selects, and a variant with a known tag show that arm alone
-  void require_present(std::size_t node, std::span<const FactStep> steps);
   /// Add the requirement `requirement`
   void require(Requirement requirement);
-  /// Make each `required when` field of the record of `target` required
-  /// whose condition the visible facts decide true, of the requirements
-  /// after the first `first`. Its presence is a fact for those after it. A
+  /// Add the fact that each `required when` field of the record of `target`
+  /// is present whose condition the visible facts decide true, of the
+  /// requirements after the first `first`. It is one for those after it. A
   /// later check visits those that its own facts can decide, so each fact
   /// counts from where it is established.
   void require_decided(std::size_t first, const Target &target);
-  /// Make each `required when` field of the record of `target` required
-  /// whose condition `known`, the visible facts `visible` followed by
-  /// `guaranteed`, decide true, and add its presence to `guaranteed`, where it
-  /// can decide others
+  /// Add to `guaranteed` the presence of each `required when` field of the
+  /// record of `target` whose condition `known`, the visible facts `visible`
+  /// followed by `guaranteed`, decide true, where it can decide others
   void require_guaranteed(FactList &guaranteed, const KnownFacts &visible,
                           const KnownFacts &known, const Target &target);
   /// Return the requirements of `record` that `fact` can help to decide, in
@@ -490,11 +511,63 @@ private:
   [[nodiscard]] Set<std::size_t> newly_compared(const FactPath &fact,
                                                 const FactPath *known,
                                                 std::size_t record) const;
-  /// Require the field of the requirement `index` if `decider` decides its
-  /// condition true, and return the fact that the field is present, unless it
-  /// is required already
+  /// Return the fact that the field of the requirement `index` is present if
+  /// `decider` decides its condition true, unless it is one already
   std::optional<FactPath> require_if_decided(std::size_t index,
-                                             Decider &decider);
+                                             Decider &decider) const;
+
+  // The schema of the data (prepare_settle.cpp)
+  /// Give each field of `record`, which ends here, its schema in the data: a
+  /// field that a path computes has the one of the values there, and the
+  /// visible facts narrow it
+  void settle(std::size_t record);
+  /// Give the field that stands at `column` and computes the values at the
+  /// path `origin` the schema that the data show there
+  void deliver(std::size_t column, const FactPath &origin,
+               const KnownFacts &known);
+  /// Return what the data show of the values at `place`, or nothing where
+  /// checks that contradict each other leave no arm that has them
+  std::optional<View> view(const FactPath &place, const KnownFacts &known);
+  /// Move `view` to what `step` selects from its values, one of which is at
+  /// `at`, and return whether one may be absent, or nothing as `view` does
+  std::optional<bool> select(View &view, const FactStep &step,
+                             const FactPath &at, const KnownFacts &known);
+  /// Do so for a member of a variant that has the arm `tag` if one is known
+  std::optional<bool> select_member(View &view, const FactStep &step,
+                                    std::optional<std::size_t> tag,
+                                    const KnownFacts &known);
+  /// Move `view` to the child `child` of its node, which `step` selects
+  bool enter(View &view, std::size_t child, const FactStep &step,
+             const KnownFacts &known) const;
+  /// Return how the data show `member`, which `step` selects from the variant
+  /// `variant` that `paths` name
+  const Member::Shown &shown(Member &member, std::size_t variant,
+                             const Seq<FactPath> &paths, const FactStep &step,
+                             const KnownFacts &known) const;
+  /// Return whether the data show one schema for the values of `a` and `b`,
+  /// which `paths` name
+  [[nodiscard]] bool same_shown(std::size_t a, std::size_t b,
+                                const Seq<FactPath> &paths,
+                                const KnownFacts &known) const;
+  /// Return whether the fields `a` and `b`, which `step` selects from values
+  /// that `paths` name, show one schema and both or neither as optional
+  [[nodiscard]] bool same_field(std::size_t a, std::size_t b,
+                                const Seq<FactPath> &paths,
+                                const FactStep &step,
+                                const KnownFacts &known) const;
+  /// Return whether the subtree of `node` has the kinds and names of that of
+  /// `column`
+  [[nodiscard]] bool same_shape(std::size_t node, std::size_t column) const;
+  /// Let the data show the subtree of `column` as that of `node`, or as
+  /// declared there if `declared`
+  void show(std::size_t column, std::size_t node, bool declared);
+  /// Narrow the subtree of `node`, whose values are at `path`, to what the
+  /// facts tell: required values, and of a variant with a known tag that arm
+  /// alone. A fact about a single element does not narrow the schema that all
+  /// elements share. `path` is the same afterwards.
+  void narrow(std::size_t node, FactPath &path, const KnownFacts &known);
+  /// Forget how the data show the members of the variant `variant`
+  void forget_shown(std::size_t variant);
 
   // Types (prepare_expressions.cpp)
   [[nodiscard]] Type node_type(std::size_t node) const;
@@ -533,15 +606,6 @@ private:
   /// The indices of the requirements by their record, the path of an integer
   /// or a size, and the bigints that their conditions compare it with
   Map<std::pair<std::size_t, FactPath>, Compared> compared_;
-  /// The presence facts, by their record and their path from it, that have
-  /// narrowed the schema of the data
-  Set<std::tuple<std::size_t, std::size_t, Seq<FactStep>>> narrowed_;
-  /// The nodes of the computed fields of each record that repeat the value at
-  /// a path through a literal index. The array has one schema for all
-  /// elements, so what a fact tells of one shows in these fields alone.
-  Map<std::pair<std::size_t, FactPath>, Seq<std::size_t>> copies_;
-  /// The number of copies of its first steps that a fact has narrowed
-  Map<std::tuple<std::size_t, FactPath, std::size_t>, std::size_t> copied_;
   /// The names of the nodes with many
   Map<std::size_t, NameIndex> names_;
   /// The members, by name, of each variant that a path has selected one of
@@ -549,8 +613,13 @@ private:
   /// The columns that layouts readers read, each with its table in the order
   /// of the words, so that equal tables compare equal
   Map<std::size_t, Seq<LayoutEntry>> layout_columns_;
-  /// The record and field index of each value by its number, or no_node
-  Seq<std::pair<std::size_t, std::size_t>> owners_;
+  /// The bound values by their number
+  Seq<Value> values_;
+  /// The numbers of the values that are fields of each record that has not
+  /// ended
+  Map<std::size_t, Seq<std::size_t>> fields_;
+  /// The number of records settled so far
+  std::size_t settled_ = 0;
   std::size_t size_ = 0;
   /// The levels around the reader or expression being prepared, with named
   /// readers expanded

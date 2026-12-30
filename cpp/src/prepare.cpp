@@ -154,6 +154,7 @@ Plan Preparer::plan(const SpecSyntax &syntax) {
   Plan plan;
   if (syntax.instances)
     plan.instances = instances(*syntax.instances, root->column);
+  settle(root->column);
   pop_scope();
   plan.format = syntax.format;
   plan.input = std::move(input_);
@@ -258,9 +259,6 @@ void Preparer::drop_nodes(std::size_t kept) {
     requirements_.pop_back();
   decided_by_.erase(decided_by_.lower_bound({kept, {}}), decided_by_.end());
   compared_.erase(compared_.lower_bound({kept, {}}), compared_.end());
-  narrowed_.erase(narrowed_.lower_bound({kept, 0, {}}), narrowed_.end());
-  copies_.erase(copies_.lower_bound({kept, {}}), copies_.end());
-  copied_.erase(copied_.lower_bound({kept, {}, 0}), copied_.end());
 }
 
 void Preparer::make_optional(std::size_t node) {
@@ -369,10 +367,10 @@ const Entry *Preparer::lookup(std::string_view name, std::size_t &level) const {
 }
 
 std::size_t Preparer::bind_value(std::string_view name, Type type) {
-  owners_.emplace_back(no_node, 0);
+  values_.push_back({.type = type});
   return scopes_.back()
       .add_value(
-          {.name = name, .type = std::move(type), .value = owners_.size() - 1})
+          {.name = name, .type = std::move(type), .value = values_.size() - 1})
       .slot;
 }
 
@@ -381,9 +379,8 @@ Entry &Preparer::declare_field(std::string_view name, std::size_t record,
   add_field(record, name, node);
   bind_value(name, node_type(node));
   Entry &entry = scopes_.back().entries.back();
-  entry.record = record;
-  entry.field = this->node(record).children.size() - 1;
-  owners_[entry.value] = {entry.record, entry.field};
+  values_[entry.value] = {.type = {.node = node}, .field = true};
+  fields_[record].push_back(entry.value);
   return entry;
 }
 
@@ -461,7 +458,7 @@ PlanInstances Preparer::instances(const InstanceBlock &block,
     plan.key_kind = is_integer(key.type) ? Kind::Int : Kind::String;
     plan.key = std::move(key.expr);
   }
-  pop_scope();
+  pop_into_enclosing();
   if (!plan.count) {
     const std::optional<Start> start = start_of(plan.body);
     if (!start)
@@ -621,7 +618,6 @@ Node<PlanStmt> Preparer::computed(const Stmt &stmt, const Target &target) {
   });
   Typed typed = expression(*stmt.expr);
   const Type &type = typed.type;
-  const bool boolean = is_boolean(type);
   plan->expr = std::move(typed.expr);
   Entry *entry = nullptr;
   if (field) {
@@ -631,32 +627,29 @@ Node<PlanStmt> Preparer::computed(const Stmt &stmt, const Target &target) {
     if (type.node != no_node)
       keep_tree(type.node);
     plan->column = type_node(type, 0);
-    // The node stays optional where a rejected instance leaves it absent
-    if (typed.certain)
-      schema_.nodes[plan->column].optional = false;
     entry = &declare_field(stmt.name.text, target.record, plan->column);
-    // An element that a literal index selects shares its schema with the
-    // others, so what a later check tells of it narrows this field
-    if (typed.direct && typed.direct->first_element())
-      copies_[{target.record, *typed.direct}].push_back(plan->column);
   } else {
     bind_value(stmt.name.text, type);
     entry = &scopes_.back().entries.back();
   }
-  entry->certain = typed.certain;
-  if (boolean) {
+  if (is_boolean(type) && !type.may_be_absent()) {
     entry->test = std::move(typed.facts);
     entry->decision = typed.decision;
-  } else
-    entry->alias = std::move(typed.direct);
+    return plan;
+  }
+  // Facts about a direct path tell of this value too, and so do those about
+  // the values that a projection selects, but no fact names these
+  if (typed.direct() != nullptr)
+    entry->alias = typed.place;
+  if (type.node != no_node)
+    values_[entry->value].origin = std::move(typed.place);
   return plan;
 }
 
 /// Prepare `check condition "message"`, with the `at` path that locates
-/// its failure if it names one. What the condition guarantees present when
-/// it holds is required in the schema of the fields of `target`, and the
-/// facts it guarantees hold in the rest of the scope, since reading ends
-/// where it fails.
+/// its failure if it names one. The facts that the condition guarantees when
+/// it holds are those of the rest of the scope, since reading ends where it
+/// fails.
 Node<PlanStmt> Preparer::check(const Stmt &stmt, const Target &target) {
   auto plan = make_filled<PlanStmt>([&](PlanStmt &made) {
     made.kind = PlanStmtKind::Check;
@@ -797,6 +790,7 @@ Node<PlanReader> Preparer::reader(const Reader &reader, LineContext context) {
     plan->column = add_node(Kind::Record);
     push_scope();
     plan->body = statements(reader.body, {.record = plan->column}, context);
+    settle(plan->column);
     pop_scope();
     return plan;
   }
@@ -1204,7 +1198,7 @@ void Preparer::layout(const Reader &reader, PlanReader &plan) {
                            ? entry_at(typed.expr->level, typed.expr->slot)
                            : nullptr;
   // A copy has columns of its own, which no layouts reader reads
-  if ((entry != nullptr) && (entry->record != no_node)) {
+  if ((entry != nullptr) && values_[entry->value].field) {
     bool one = true;
     for (const std::size_t column :
          columns_at(entry->type.node, typed.expr->steps)) {
@@ -1310,6 +1304,7 @@ Node<PlanReader> Preparer::pattern_reader(const Reader &reader,
   plan->column = add_node(Kind::Record);
   push_scope();
   plan->parts = pattern(reader.parts, reader.literal, {.record = plan->column});
+  settle(plan->column);
   pop_scope();
   return plan;
 }

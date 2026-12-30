@@ -236,6 +236,7 @@ void Preparer::branch(const Branch &branch, PlanReader &choice,
   if (!plan.fallback)
     plan.parts = pattern(branch.parts, branch.literal, target);
   plan.body = statements(branch.body, target, context);
+  settle(plan.column);
   pop_scope();
 }
 

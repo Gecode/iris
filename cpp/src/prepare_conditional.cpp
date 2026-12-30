@@ -46,7 +46,6 @@ void Preparer::share_columns(const Reader &reader, PlanReader &plan,
   // Map each node of the else reader's tree to the node of the then
   // reader's tree in its place
   Seq<std::size_t> nodes(schema_.nodes.size() - mark, no_node);
-  bool shown_differs = false;
   Seq<std::pair<std::size_t, std::size_t>> pending{{otherwise, then}};
   while (!pending.empty()) {
     const auto [from, to] = pending.back();
@@ -59,9 +58,6 @@ void Preparer::share_columns(const Reader &reader, PlanReader &plan,
     if ((table != layout_columns_.end()) &&
         ((other == layout_columns_.end()) || (table->second != other->second)))
       layout_columns_.erase(table);
-    shown_differs = shown_differs ||
-                    (node(from).optional != node(to).optional) ||
-                    (node(from).known_arm != node(to).known_arm);
     for (std::size_t i = 0; i < node(from).children.size(); i++)
       pending.emplace_back(node(from).children[i], node(to).children[i]);
   }
@@ -74,13 +70,14 @@ void Preparer::share_columns(const Reader &reader, PlanReader &plan,
       schema_.nodes[at].parent = nodes[parent - mark];
   }
   // The data show a value as present only when both readers do
-  if (shown_differs) {
+  if (!same_shown(then, otherwise, {}, {})) {
     Seq<std::size_t> reset{then};
     while (!reset.empty()) {
       const std::size_t at = reset.back();
       reset.pop_back();
       schema_.nodes[at].optional = node(at).may_be_absent;
       schema_.nodes[at].known_arm.reset();
+      forget_shown(at);
       reset.insert(reset.end(), node(at).children.begin(),
                    node(at).children.end());
     }
