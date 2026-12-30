@@ -87,7 +87,7 @@ jobs:
           key: fuzz-corpus-rust-${{ matrix.target }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Upload failing inputs
         if: failure()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: fuzz-rust-${{ matrix.target }}
           path: rust/fuzz/artifacts/${{ matrix.target }}/
@@ -110,7 +110,7 @@ jobs:
       # libFuzzer ships in libclang-rt; Clang uses GCC 14's libstdc++.
       - name: Install compiler
         run: sudo apt-get update && sudo apt-get install -y --no-upgrade --no-install-recommends clang-20 libclang-rt-20-dev g++-14
-      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Install CMake and Ninja
         run: |
           uv tool install cmake==4.4.4
@@ -165,7 +165,7 @@ jobs:
           key: fuzz-corpus-cpp-${{ matrix.target }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Upload failing inputs
         if: failure()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: fuzz-cpp-${{ matrix.target }}
           path: cpp/build/fuzz/artifacts/${{ matrix.target }}/
@@ -237,7 +237,7 @@ jobs:
             tee "$RUNNER_TEMP/scalar-differential/output.txt"
       - name: Upload reproducer
         if: failure()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: gecode-differential
           path: ${{ runner.temp }}/scalar-differential/
@@ -260,7 +260,7 @@ jobs:
       - name: Install compiler
         run: sudo apt-get update && sudo apt-get install -y --no-upgrade --no-install-recommends clang-20 libclang-rt-20-dev g++-14
       - uses: ./.github/actions/rust-toolchain
-      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Install CMake and Ninja
         run: |
           uv tool install cmake==4.4.4
@@ -308,7 +308,7 @@ jobs:
             ../conformance/cases/1.0 ../formats
       - name: Upload reproducers
         if: failure()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cpp-differential-1-0
           path: ${{ runner.temp }}/differential/
@@ -327,7 +327,7 @@ jobs:
         working-directory: rust
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '27'
@@ -363,7 +363,7 @@ jobs:
             ../conformance/cases/1.0 ../formats
       - name: Upload reproducers
         if: failure()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: java-differential-1-0
           path: ${{ runner.temp }}/differential/
@@ -386,7 +386,7 @@ jobs:
       - name: Install compiler
         run: sudo apt-get update && sudo apt-get install -y --no-upgrade --no-install-recommends clang-20 libclang-rt-20-dev g++-14
       - uses: ./.github/actions/rust-toolchain
-      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Install CMake and Ninja
         run: |
           uv tool install cmake==4.4.4
@@ -434,7 +434,7 @@ jobs:
             ../conformance/cases/0.1 ../formats
       - name: Upload reproducers
         if: failure()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cpp-differential
           path: ${{ runner.temp }}/differential/
@@ -457,7 +457,7 @@ jobs:
         with:
           paths: rust formats
       - uses: ./.github/actions/java-0.1
-      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '27'
@@ -500,7 +500,7 @@ jobs:
             ../conformance/cases/0.1 ../formats
       - name: Upload reproducers
         if: failure()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: java-differential
           path: ${{ runner.temp }}/differential/
@@ -527,7 +527,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Download artifacts
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: ${{ runner.temp }}/artifacts
       - name: Write the report
