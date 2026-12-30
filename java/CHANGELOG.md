@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `IrisError` has the component `callSite`, the statement of a spec builder
+  that the error belongs to, so a rejection in a `Catalog` has it as well as
+  an `IrisException`. The canonical document leaves it out, and the
+  constructor without it stays.
 - A null handle or expression, passed to a statement of the spec builder, to
   `Data.get` or to `Params.with`, throws a `NullPointerException` that says to
   declare handles above the reader spec that uses them. A static handle is

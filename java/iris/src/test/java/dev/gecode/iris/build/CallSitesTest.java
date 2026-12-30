@@ -6,10 +6,13 @@ import static java.util.Objects.requireNonNull;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.gecode.iris.Catalog;
 import dev.gecode.iris.ErrorCode;
+import dev.gecode.iris.IrisError;
 import dev.gecode.iris.IrisException;
 import dev.gecode.iris.Spec;
 import dev.gecode.iris.build.BuildException.Kind;
@@ -115,6 +118,10 @@ class CallSitesTest {
             }));
     IrisException all = assertThrows(IrisException.class, () -> spec.readAll("0 1", "input.txt"));
     assertHere(all, at[0]);
+    Catalog catalog = spec.catalog("1 0", "input.txt");
+    assertNull(catalog.get(0).rejection());
+    IrisError rejection = requireNonNull(catalog.get(1).rejection());
+    assertHere(requireNonNull(rejection.callSite()), at[0]);
     int read = next();
     Spec one = spec(() -> read(n, intType()));
     assertHere(assertThrows(IrisException.class, () -> one.readAll("word", "input.txt")), read);
@@ -153,7 +160,11 @@ class CallSitesTest {
     IrisException built = readFails(builder.build(), "0");
     IrisException parsed = readFails(Spec.parse(builder.source(), "builder"), "0");
     assertTrue(parsed.callSite().isEmpty());
-    assertEquals(parsed.error(), built.error());
+    assertNull(parsed.error().callSite());
+    assertEquals(built.callSite().orElseThrow(), built.error().callSite());
+    // The canonical document has no call site.
+    assertEquals(parsed.error().toJson(), built.error().toJson());
+    assertEquals(builder.source(), builder.build().source());
     assertEquals(
         parsed.getMessage() + "\ncall site: " + built.callSite().orElseThrow(), built.getMessage());
   }

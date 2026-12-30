@@ -19,22 +19,14 @@ public final class IrisException extends RuntimeException {
   /** The details, a record of serializable parts, which serialization carries. */
   private final IrisError error;
 
-  /** The call that made the statement, for a reader spec from a spec builder. */
-  private final @Nullable StackTraceElement callSite;
-
   /**
    * Creates an exception reporting {@code error}.
    *
    * @param error the structured error
    */
   public IrisException(IrisError error) {
-    this(error, null);
-  }
-
-  private IrisException(IrisError error, @Nullable StackTraceElement callSite) {
-    super(diagnostic(error, callSite));
+    super(diagnostic(error));
     this.error = error;
-    this.callSite = callSite;
   }
 
   /**
@@ -42,12 +34,11 @@ public final class IrisException extends RuntimeException {
    * if {@code sites} has it. The stack trace stays as it is.
    */
   IrisException located(CallSites sites) {
-    Span span = error.specSpan();
-    StackTraceElement site = span == null ? null : sites.at(Math.toIntExact(span.line()));
-    if (site == null) {
+    IrisError placed = error.located(sites);
+    if (placed.callSite() == null) {
       return this;
     }
-    var located = new IrisException(error, site);
+    var located = new IrisException(placed);
     located.setStackTrace(getStackTrace());
     return located;
   }
@@ -87,13 +78,14 @@ public final class IrisException extends RuntimeException {
 
   /**
    * {@return the line of the program that made the statement which the error belongs to, if the
-   * reader spec comes from a spec builder and the error has a place in it}
+   * reader spec comes from a spec builder and the error has a place in it: the {@link
+   * IrisError#callSite} of the error}
    */
   public Optional<StackTraceElement> callSite() {
-    return Optional.ofNullable(callSite);
+    return Optional.ofNullable(error.callSite());
   }
 
-  private static String diagnostic(IrisError error, @Nullable StackTraceElement callSite) {
+  private static String diagnostic(IrisError error) {
     StringBuilder out = new StringBuilder(error.code().text()).append(": ").append(error.message());
     Span span = error.inputSpan() != null ? error.inputSpan() : error.specSpan();
     if (span != null) {
@@ -106,6 +98,7 @@ public final class IrisException extends RuntimeException {
     if (error.path() != null && !error.path().isEmpty()) {
       out.append(" (").append(PathElement.text(error.path())).append(')');
     }
+    StackTraceElement callSite = error.callSite();
     if (callSite != null) {
       out.append("\ncall site: ").append(CallSites.escapeControls(callSite.toString()));
     }

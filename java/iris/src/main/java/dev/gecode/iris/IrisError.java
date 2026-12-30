@@ -1,5 +1,6 @@
 package dev.gecode.iris;
 
+import dev.gecode.iris.internal.access.CallSites;
 import java.io.Serializable;
 import java.util.List;
 import java.util.Objects;
@@ -9,7 +10,8 @@ import org.jspecify.annotations.Nullable;
  * A language error, with the members of the Specification's structured error document.
  *
  * <p>The code, its class, the spans, the path, the instance and the context are machine contracts;
- * the message is for people and may change. {@link #toJson} writes the canonical error document.
+ * the message is for people and may change. {@link #toJson} writes the canonical error document,
+ * which has every component but the call site.
  *
  * @param code the registered code
  * @param message the diagnostic text, without a location
@@ -19,6 +21,8 @@ import org.jspecify.annotations.Nullable;
  *     the root
  * @param instance the zero-based instance the error belongs to, or null outside an instance
  * @param context the witnesses around the selected one, outermost first
+ * @param callSite the line of the program that made the statement which the error belongs to, if
+ *     the reader spec comes from a spec builder and the error has a place in it, or null
  */
 public record IrisError(
     ErrorCode code,
@@ -27,7 +31,8 @@ public record IrisError(
     @Nullable Span inputSpan,
     @Nullable List<PathElement> path,
     @Nullable Long instance,
-    List<Witness> context)
+    List<Witness> context,
+    @Nullable StackTraceElement callSite)
     implements Serializable {
   /** Copies the lists, so that the error is immutable. */
   public IrisError {
@@ -35,6 +40,39 @@ public record IrisError(
     Objects.requireNonNull(message);
     path = path == null ? null : List.copyOf(path);
     context = List.copyOf(context);
+  }
+
+  /**
+   * Creates an error without a call site.
+   *
+   * @param code the registered code
+   * @param message the diagnostic text, without a location
+   * @param specSpan the span in the reader spec, or null if none applies
+   * @param inputSpan the span in the input, or null if none applies
+   * @param path the result path the error concerns, or null if none applies
+   * @param instance the zero-based instance the error belongs to, or null outside an instance
+   * @param context the witnesses around the selected one, outermost first
+   */
+  public IrisError(
+      ErrorCode code,
+      String message,
+      @Nullable Span specSpan,
+      @Nullable Span inputSpan,
+      @Nullable List<PathElement> path,
+      @Nullable Long instance,
+      List<Witness> context) {
+    this(code, message, specSpan, inputSpan, path, instance, context, null);
+  }
+
+  /**
+   * Returns this error with the call that made the statement at its place in the reader spec, or
+   * this error itself if {@code sites} has none.
+   */
+  IrisError located(CallSites sites) {
+    StackTraceElement site = specSpan == null ? null : sites.at(Math.toIntExact(specSpan.line()));
+    return site == null
+        ? this
+        : new IrisError(code, message, specSpan, inputSpan, path, instance, context, site);
   }
 
   /**

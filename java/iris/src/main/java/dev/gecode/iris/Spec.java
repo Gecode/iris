@@ -49,7 +49,8 @@ import org.jspecify.annotations.Nullable;
  * do. Parameters and the selector are checked before the input is looked at.
  *
  * <p>The errors of a reader spec from a spec builder of {@code dev.gecode.iris.build} also name the
- * call that made their statement, {@link IrisException#callSite}.
+ * call that made their statement, {@link IrisError#callSite}, and so do the rejections of a
+ * catalog.
  *
  * <p>Parsing and reading run on a shared pool of threads with large stacks, at most one per
  * available processor; further calls wait for a thread. A caller that is interrupted before or
@@ -678,7 +679,9 @@ public final class Spec {
         origin,
         null,
         options,
-        (index, key, rejection, record) -> entries.add(new CatalogEntry(index, key, rejection)));
+        (index, key, rejection, record) ->
+            entries.add(
+                new CatalogEntry(index, key, rejection == null ? null : rejection.located(sites))));
     return new Catalog(entries);
   }
 
