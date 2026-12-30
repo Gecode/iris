@@ -8,8 +8,14 @@ dependencies {
   annotationProcessor(project(":iris-processor"))
 }
 
-// The processor leaves @IrisSpec unclaimed, so javac would warn that no processor claimed it.
-tasks.compileJava { options.compilerArgs.add("-Xlint:-processing") }
+tasks.compileJava {
+  // The processor leaves @IrisSpec unclaimed, so javac would warn that no processor claimed it.
+  options.compilerArgs.add("-Xlint:-processing")
+  // The limit specs nest 255 blocks, each a lambda inside the one before, and javac recurses over
+  // them on a thread of Gradle, whose default stack overflowed on Linux.
+  options.isFork = true
+  options.forkOptions.jvmArgs = listOf("-Xss64m")
+}
 
 // The builder programs that rust/gecode-iris/tests/builder_round_trip_java.rs generates, copied
 // into the build directory, since Spotless checks only files inside the project. They join the
