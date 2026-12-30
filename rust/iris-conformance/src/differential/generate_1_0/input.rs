@@ -103,7 +103,7 @@ impl Writer<'_> {
         if self.rng.chance(90) {
             " "
         } else {
-            self.rng.pick(&["  ", "\t", " \t "])
+            self.rng.pick::<&str>(&["  ", "\t", " \t "])
         }
     }
 
