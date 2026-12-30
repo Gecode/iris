@@ -44,6 +44,15 @@
   `intParam("k")`, bind through `Params.with`, and `Builder.build(libraries)`
   takes library declarations. The 0.1 statements, `forward`, `undefined`,
   record names and `num` handles are removed.
+- `dev.gecode.iris.kotlin.build` writes Iris 1.0 on the Java builder. A block is
+  the last lambda of its statement, as in
+  `read(jobs, array(n).line()) { ... }`, with the statements of its receiver;
+  ranges and arithmetic are operators, and comparisons and `and` and `or` infix
+  functions. The 0.1 layer with its delegated fields and scopes by depth is
+  removed. `Data.getInt(field)` narrows an int field.
+- `OpenBlock` in `dev.gecode.iris.build` lets a layer over the builder fail for a
+  statement of a block that is not the innermost open one, as the Kotlin one
+  does.
 - `Spec.reader` makes a `RecordReader` that reads into records, with nested
   records for record fields. `@FieldPath` names the field of a component and
   replaces `@Entry`.

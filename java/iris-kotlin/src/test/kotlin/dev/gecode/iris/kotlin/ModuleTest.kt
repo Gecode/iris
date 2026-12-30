@@ -34,9 +34,9 @@ class ModuleTest {
     }
 
     @Test
-    fun exportsTheExtensions() {
+    fun exportsTheExtensionsAndTheBuilder() {
         val descriptor = ModuleFinder.of(*modulePath()).find(moduleName).get().descriptor()
-        val packages = setOf(moduleName)
+        val packages = setOf(moduleName, "$moduleName.build")
         assertEquals(packages, descriptor.exports().map { it.source() }.toSet())
         assertTrue(descriptor.exports().none { it.isQualified })
         assertEquals(packages, descriptor.packages())

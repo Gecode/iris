@@ -156,27 +156,76 @@ runtime class path.
 
 ## Spec builder
 
-The Kotlin builder `dev.gecode.iris.kotlin.build` was a layer over the Java
-builder of Iris 0.1. The Java builder now writes Iris 1.0 with another API, so
-that layer is gone until task v1-049 writes the Kotlin builder on the new one.
-Its tests are listed in `conformance/gaps/java-tests.json`, and the saved
-revision named there holds its sources.
-
-Until then Kotlin code can use the Java builder and its typed handles directly,
-as `JavaBuilderTest` does:
+`dev.gecode.iris.kotlin.build` writes reader specs from Kotlin, on the
+[Java builder](../README.md) and with its handle classes:
 
 ```kotlin
-val n = int0("n")
-val values = int1("values")
-val spec = spec {
-    read(n, atLeast(0))
-    read(values, array(n, intType()))
+import dev.gecode.iris.kotlin.build.*
+
+private val nJobs = int0("n_jobs")
+private val nMachines = int0("n_machines")
+private val steps = record2("jobs.steps")
+private val machine = int2("jobs.steps.machine")
+private val duration = int2("jobs.steps.duration")
+
+val spec = irisSpec {
+    comment("#")
+    read(nJobs, atLeast(1))
+    read(nMachines, atLeast(1))
+    read(record1("jobs"), array(nJobs).line()) {
+        read(steps, array(nMachines)) {
+            read(machine, 0..<nMachines)
+            read(duration, atLeast(0))
+        }
+        check(distinct(machine), "a job uses a machine twice")
+    }
 }
-val numbers: LongArray = spec.read("2 5 6")[values]
+val machines: List<LongArray> = spec.read(text)[machine]
 ```
 
-An optional handle such as `optionalString0("name")` is a
-`StringField<String?>`, so `data[name]` is a `String?`.
+A handle names a field by its result path, as `iris gen --lang kotlin` prints
+it, and has the Kotlin type of the read: `optionalInt0("best")` is an
+`IntField<Long?>`. `irisBuilder` gives the `Builder`, whose `source()` is the
+text of the reader spec and whose `build(libraries)` takes library
+declarations.
+
+- **Blocks are last lambdas.** What stands between the field and the block is an
+  opening: `read(jobs, array(n).line()) { ... }` is `jobs: [n] line { ... }`, and
+  `choice()`, `keyed(n, by = id, from = 1)` and, for an arm, `after(...)` make
+  others. Readers without a block are values, as in Java:
+  `read(xs, array(n, int()))`.
+- **Each block has the statements of its receiver.** `irisSpec` has a
+  `SpecScope`, a record's block a `StatementScope`, `sections` a
+  `SectionsScope` with `arm` and `discardArm`, and `choice` a `ChoiceScope` with
+  `whenToken`, `whenLine` and `otherwise`. The compiler refuses a statement of an
+  outer block. With a labelled receiver it compiles, and fails as a
+  `BuildException` at its own line.
+- **A helper is an extension** of `StatementScope`. `path(name)` puts a name
+  below the open record, so that a helper reads the same fields in different
+  records.
+- **Operators** are Kotlin's where Kotlin lets them build an expression:
+  `+ - * / %`, prefix `-` and `!`, and `..` and `..<` for ranges of ints, bigints
+  and floats. `lt le gt ge eq ne and or isTag` are infix functions. All of them
+  have one precedence, below arithmetic, so `(x ge 1) and (x le 9)` needs its
+  parentheses. A number on the left of `+ - * / %` or of a comparison goes
+  through `lit`, as in `lit(2.0) * scale`.
+- **Values.** `xs.at(i)` is an element and `job[machine]` the field of a record.
+  `over(xs).filter { it gt 0 }.sum { it * it }` is `sum(x in xs where x > 0: x * x)`.
+
+`data[handle]` is the typed read of `Data` itself, and `data["name"]` the extension
+above. `data.getInt(nJobs)` narrows an `IntField<Long>` to an `Int`.
+
+A `BuildException`, and the `callSite()` of an `IrisException` from a read, name
+the Kotlin line of the statement. A wrapper of your own that should not count as
+the caller gets `@TrackCaller`, on its class or, for top-level functions, as
+`@file:TrackCaller`.
+
+ktfmt 0.64 removes an explicit import of `rangeUntil`, the function behind
+`..<`, as unused. With ktfmt, import `dev.gecode.iris.kotlin.build.*` or write
+`atLeast(0).below(n)`.
+
+[docs/builders.md](../../docs/builders.md#kotlin) describes the design. The builder has
+no stability tier yet.
 
 ## Building and testing
 

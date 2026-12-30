@@ -1052,7 +1052,7 @@ public final class Iris {
     ScopedValue.where(OPEN, block).run(body);
   }
 
-  private static Block open() {
+  static Block open() {
     if (!OPEN.isBound()) {
       throw new IllegalStateException(
           "a statement of a reader spec outside spec(...) or builder(...)");

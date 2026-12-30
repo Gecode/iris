@@ -1,6 +1,8 @@
 package dev.gecode.iris.kotlin
 
+import dev.gecode.iris.Data
 import dev.gecode.iris.Value
+import dev.gecode.iris.build.IntField
 import java.math.BigInteger
 
 /**
@@ -37,6 +39,20 @@ public fun Value.toBigIntegerArray(): Array<BigInteger> =
  */
 public fun Value.toDoubleArray(): DoubleArray =
     bulk(Value.ArrayValue::toDoubleArray, Value.MatrixValue::toDoubleArray)
+
+/**
+ * Returns the int that a handle names as an [Int], where `data[field]` gives it as a [Long]. The
+ * ints of an array narrow with [toIntArray], as in `data["xs"].toIntArray()`.
+ *
+ * @throws dev.gecode.iris.NarrowingException if the int does not fit an [Int]
+ * @throws IllegalArgumentException if the handle does not fit the data
+ */
+public fun Data.getInt(field: IntField<Long>): Int {
+    get(field) // Checks the handle.
+    val names = field.path().split('.')
+    val record = names.dropLast(1).fold<String, Value>(root()) { value, name -> value[name] }
+    return record.fieldRecord().getInt(names.last())
+}
 
 /**
  * Returns the elements of this array, or the rows of this matrix, which are made as the sequence

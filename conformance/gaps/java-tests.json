@@ -26,21 +26,6 @@
       "reason": "The saved module tests the 0.1 API. Its build is left out of java/settings.gradle.kts and the historical job runs it at the saved revision. The owning task ports it to 1.0.",
       "replacement": "java/iris-consumer"
     },
-    "java/iris-kotlin/src/test/kotlin/dev/gecode/iris/kotlin/build/BuilderTest.kt": {
-      "task": "v1-049",
-      "reason": "The saved source tests the Kotlin builder over the 0.1 Java builder, whose 1.0 API is another. The historical job runs it at the saved revision. The owning task writes the Kotlin builder and its tests for 1.0.",
-      "replacement": "java/iris-kotlin/src/test/kotlin/dev/gecode/iris/kotlin/JavaBuilderTest.kt"
-    },
-    "java/iris-kotlin/src/test/kotlin/dev/gecode/iris/kotlin/build/CompileTest.kt": {
-      "task": "v1-049",
-      "reason": "The saved source tests the Kotlin builder over the 0.1 Java builder, whose 1.0 API is another. The historical job runs it at the saved revision. The owning task writes the Kotlin builder and its tests for 1.0.",
-      "replacement": "java/iris-kotlin/src/test/kotlin/dev/gecode/iris/kotlin/JavaBuilderTest.kt"
-    },
-    "java/iris-kotlin/src/test/kotlin/dev/gecode/iris/kotlin/build/JobshopTest.kt": {
-      "task": "v1-049",
-      "reason": "The saved source tests the Kotlin builder over the 0.1 Java builder, whose 1.0 API is another. The historical job runs it at the saved revision. The owning task writes the Kotlin builder and its tests for 1.0.",
-      "replacement": "java/iris-kotlin/src/test/kotlin/dev/gecode/iris/kotlin/JavaBuilderTest.kt"
-    },
     "java/iris-views/src/main/kotlin": {
       "task": "v1-049",
       "reason": "The saved sources compile and read the generated Kotlin views, which iris gen does not print for 1.0 yet. The historical job runs them at the saved revision. The owning task ports the Kotlin views and their half of iris-views.",

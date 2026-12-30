@@ -4,4 +4,5 @@ module dev.gecode.iris.kotlin {
   requires transitive kotlin.stdlib;
 
   exports dev.gecode.iris.kotlin;
+  exports dev.gecode.iris.kotlin.build;
 }
