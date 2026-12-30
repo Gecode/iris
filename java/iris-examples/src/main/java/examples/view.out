@@ -10,9 +10,9 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 public final class Jobshop {
-  public static final StringField<java.lang.@Nullable String> name = optionalString0("name");
-  public static final IntField<java.lang.Long> nJobs = int0("n_jobs");
-  public static final IntField<java.lang.Long> nMachines = int0("n_machines");
+  public static final StringField<java.lang.@Nullable String> name = optional(stringField("name"));
+  public static final IntField<java.lang.Long> nJobs = intField("n_jobs");
+  public static final IntField<java.lang.Long> nMachines = intField("n_machines");
   public static final RecordField<List<Value.RecordValue>> jobs = record1("jobs");
   public static final RecordField<List<List<Value.RecordValue>>> jobsSteps = record2("jobs.steps");
   public static final IntField<List<long[]>> jobsStepsMachine = int2("jobs.steps.machine");

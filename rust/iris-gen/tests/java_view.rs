@@ -31,7 +31,9 @@ fn each_handle_type_gives_its_java_type() {
                   xs: [1] { p: word }\n\
                   c: choice {\n  \"a\" => a { x: int, y: int }\n  \"b\" => b { x: int, y: word }\n}\n\
                   sections until eof {\n  optional s: \"S\" word\n  \
-                  optional o: \"O\" { v: [1] [1] int }\n}\nt = true\n";
+                  optional o: \"O\" { v: [1] [1] int }\n  \
+                  optional w: after \"W\" [1] float\n}\nt = true\n\
+                  d: [1] choice {\n  \"a\" => a { u: [1] int }\n  \"b\" => b { z: word }\n}\n";
     let expected = format!(
         "{HEADER}
 import static dev.gecode.iris.build.Iris.*;
@@ -50,21 +52,26 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 public final class Test {{
-  public static final IntField<java.lang.Long> n = int0(\"n\");
+  public static final IntField<java.lang.Long> n = intField(\"n\");
   public static final FloatField<double[]> a = float1(\"a\");
   public static final IntField<List<long[]>> k = int2(\"k\");
-  public static final IntMatrixField<Value.MatrixValue> m = intMatrix0(\"m\");
+  public static final IntMatrixField<Value.MatrixValue> m = intMatrixField(\"m\");
   public static final BigIntField<List<BigInteger>> b = bigint1(\"b\");
   public static final RecordField<List<Value.RecordValue>> xs = record1(\"xs\");
-  public static final RecordField<Value.VariantValue> c = variant0(\"c\");
-  public static final StringField<java.lang.@Nullable String> s = optionalString0(\"s\");
-  public static final RecordField<Value.@Nullable RecordValue> o = optionalRecord0(\"o\");
-  public static final BoolField<java.lang.Boolean> t = bool0(\"t\");
+  public static final RecordField<Value.VariantValue> c = variantField(\"c\");
+  public static final StringField<java.lang.@Nullable String> s = optional(stringField(\"s\"));
+  public static final RecordField<Value.@Nullable RecordValue> o = optional(recordField(\"o\"));
+  public static final FloatField<double @Nullable []> w = optional(float1(\"w\"));
+  public static final BoolField<java.lang.Boolean> t = boolField(\"t\");
+  public static final RecordField<List<Value.VariantValue>> d = variant1(\"d\");
   public static final StringField<List<java.lang.String>> xsP = string1(\"xs.p\");
-  public static final IntField<java.lang.Long> cX = int0(\"c.x\");
+  public static final IntField<java.lang.Long> cX = intField(\"c.x\");
   public static final DynField cY = dynamic(\"c.y\");
-  public static final IntField<@Nullable List<@Nullable List<java.lang.@Nullable Long>>> oV =
-      optionalInt2(\"o.v\");
+  public static final IntField<@Nullable List<long[]>> oV = optional(int2(\"o.v\"));
+  public static final IntField<@Nullable List<@Nullable List<java.lang.@Nullable Long>>> dU =
+      optionalInt2(\"d.u\");
+  public static final StringField<@Nullable List<java.lang.@Nullable String>> dZ =
+      optionalString1(\"d.z\");
 
   private Test() {{}}
 }}
@@ -107,7 +114,7 @@ fn a_field_that_is_a_record_or_a_choice_is_dynamic() {
         text.contains(" DynField cV = dynamic(\"c.v\");\n"),
         "{text}"
     );
-    let nested = " IntField<java.lang.Long> cVX = int0(\"c.v.x\");\n";
+    let nested = " IntField<java.lang.Long> cVX = intField(\"c.v.x\");\n";
     assert!(text.contains(nested), "{text}");
 }
 
@@ -136,7 +143,7 @@ fn the_class_is_named_after_the_spec_file() {
 fn names_are_camel_case_and_leave_reserved_names() {
     let text = code(
         "do: int\nvar: int\nargs: int\nspec: int\nreader: int\njava: int\nto_string: int\n\
-         int0: int\naB: int\n_c: int\nField: int\nHTTPPort: int\n",
+         int_field: int\nint2: int\naB: int\n_c: int\nField: int\nHTTPPort: int\n",
     );
     for (identifier, field) in [
         ("doField", "do"),
@@ -146,14 +153,15 @@ fn names_are_camel_case_and_leave_reserved_names() {
         ("readerField", "reader"),
         ("javaField", "java"),
         ("toString", "to_string"),
-        ("int0", "int0"),
+        ("intField", "int_field"),
+        ("int2", "int2"),
         ("aB", "aB"),
         ("c", "_c"),
         ("field", "Field"),
         ("httpPort", "HTTPPort"),
     ] {
         let line = format!(
-            "  public static final IntField<java.lang.Long> {identifier} = int0(\"{field}\");\n"
+            "  public static final IntField<java.lang.Long> {identifier} = intField(\"{field}\");\n"
         );
         assert!(text.contains(&line), "{line}in\n{text}");
     }
@@ -185,7 +193,7 @@ fn a_declaration_breaks_as_google_java_format_breaks_it() {
     // A break after `=`.
     let name = "y".repeat(40);
     assert!(code(&format!("{name}: int\n")).contains(&format!(
-        "  public static final IntField<java.lang.Long> {name} =\n      int0(\"{name}\");\n"
+        "  public static final IntField<java.lang.Long> {name} =\n      intField(\"{name}\");\n"
     )));
 
     // The arguments go one level in, one on each line when they do not fit
@@ -193,7 +201,7 @@ fn a_declaration_breaks_as_google_java_format_breaks_it() {
     let name = format!("z{}", "_".repeat(90));
     assert!(
         code(&format!("{name}: int\n"))
-            .contains(&format!(" z =\n      int0(\n          \"{name}\");\n"))
+            .contains(&format!(" z =\n      intField(\n          \"{name}\");\n"))
     );
     let source = format!("{name}: {}int\n", "[1] ".repeat(4));
     assert!(code(&source).contains(&format!(

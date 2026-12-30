@@ -24,18 +24,18 @@ import java.util.Objects;
  * Jobs are numbered from 1. The first is the supersource, and the last the supersink.
  */
 public final class BuildPsplib {
-  public static final StringField<String> basedata = string0("basedata");
-  public static final IntField<Long> seed = int0("seed");
-  public static final IntField<Long> jobs = int0("jobs");
-  public static final IntField<Long> horizon = int0("horizon");
-  public static final IntField<Long> renewable = int0("renewable");
-  public static final IntField<Long> nonrenewable = int0("nonrenewable");
-  public static final IntField<Long> doubly = int0("doubly");
-  public static final IntField<Long> actual = int0("actual");
-  public static final IntField<Long> release = int0("release");
-  public static final IntField<Long> due = int0("due");
-  public static final IntField<Long> cost = int0("cost");
-  public static final IntField<Long> mpm = int0("mpm");
+  public static final StringField<String> basedata = stringField("basedata");
+  public static final IntField<Long> seed = intField("seed");
+  public static final IntField<Long> jobs = intField("jobs");
+  public static final IntField<Long> horizon = intField("horizon");
+  public static final IntField<Long> renewable = intField("renewable");
+  public static final IntField<Long> nonrenewable = intField("nonrenewable");
+  public static final IntField<Long> doubly = intField("doubly");
+  public static final IntField<Long> actual = intField("actual");
+  public static final IntField<Long> release = intField("release");
+  public static final IntField<Long> due = intField("due");
+  public static final IntField<Long> cost = intField("cost");
+  public static final IntField<Long> mpm = intField("mpm");
   public static final RecordField<List<Value.RecordValue>> precedence = record1("precedence");
   public static final IntField<long[]> precedenceId = int1("precedence.id");
   public static final IntField<List<long[]>> successors = int2("precedence.successors");
@@ -46,7 +46,7 @@ public final class BuildPsplib {
   public static final IntField<long[]> capacity = int1("capacity");
 
   /** The number of a resource in a label, which the data does not have. */
-  private static final IntField<Long> label = int0("k");
+  private static final IntField<Long> label = intField("k");
 
   public static final Spec spec = spec(BuildPsplib::psplib);
 

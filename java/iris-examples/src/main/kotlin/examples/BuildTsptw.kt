@@ -6,8 +6,8 @@ import dev.gecode.iris.Spec
 import dev.gecode.iris.kotlin.build.*
 import kotlin.io.path.Path
 
-private val n = int0("n")
-private val dist = intMatrix0("dist")
+private val n = intField("n")
+private val dist = intMatrixField("dist")
 private val nodes = record1("nodes")
 private val ready = int1("nodes.ready")
 private val due = int1("nodes.due")

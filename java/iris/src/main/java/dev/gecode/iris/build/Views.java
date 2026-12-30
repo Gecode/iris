@@ -78,7 +78,7 @@ final class Views {
       return plain(position.value);
     }
     List<String> path = handle.path();
-    if (!handle.optional() && depth == 1) {
+    if (handle.presence() != Handle.Presence.ANYWHERE && depth == 1) {
       boolean last = position.next == path.size();
       if (handle.type() == HandleType.INT) {
         return last ? array.toLongArray() : ints(array, position.next, path);

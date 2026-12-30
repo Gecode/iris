@@ -26,20 +26,21 @@ import org.jspecify.annotations.Nullable;
  * EOF}. Nodes are numbered from 1 in the file, and the first of an array is node 1.
  */
 public final class BuildCvrplib {
-  public static final StringField<@Nullable String> name = optionalString0("name");
+  public static final StringField<@Nullable String> name = optional(stringField("name"));
   public static final StringField<List<String>> comments = string1("comments");
-  public static final IntField<Long> n = int0("n");
-  public static final IntField<Long> capacity = int0("capacity");
-  public static final StringField<String> metric = string0("metric");
-  public static final StringField<String> packing = string0("packing");
-  public static final StringField<@Nullable String> displayType = optionalString0("display_type");
-  public static final RecordField<@Nullable List<Value.@Nullable RecordValue>> nodes =
-      optionalRecord1("nodes");
-  public static final IntField<@Nullable List<@Nullable Long>> nodeId = optionalInt1("nodes.id");
-  public static final FloatField<@Nullable List<@Nullable Double>> x = optionalFloat1("nodes.x");
-  public static final FloatField<@Nullable List<@Nullable Double>> y = optionalFloat1("nodes.y");
+  public static final IntField<Long> n = intField("n");
+  public static final IntField<Long> capacity = intField("capacity");
+  public static final StringField<String> metric = stringField("metric");
+  public static final StringField<String> packing = stringField("packing");
+  public static final StringField<@Nullable String> displayType =
+      optional(stringField("display_type"));
+  public static final RecordField<@Nullable List<Value.RecordValue>> nodes =
+      optional(record1("nodes"));
+  public static final IntField<long @Nullable []> nodeId = optional(int1("nodes.id"));
+  public static final FloatField<double @Nullable []> x = optional(float1("nodes.x"));
+  public static final FloatField<double @Nullable []> y = optional(float1("nodes.y"));
   public static final IntMatrixField<Value.@Nullable MatrixValue> weights =
-      optionalIntMatrix0("weights");
+      optional(intMatrixField("weights"));
   public static final RecordField<List<Value.RecordValue>> demands = record1("demands");
   public static final IntField<long[]> demandId = int1("demands.id");
   public static final IntField<long[]> amount = int1("demands.amount");

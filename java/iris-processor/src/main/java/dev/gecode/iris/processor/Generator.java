@@ -113,14 +113,15 @@ record Generator(
       members.addAll(
           Layout.javadoc(
               MEMBER_COLUMN, "The field {@code " + Literals.javadoc(handle.path()) + "}."));
+      Expression made =
+          new Call(
+              handle.factory(), handle.arguments().stream().<Expression>map(Text::new).toList());
       members.addAll(
           Layout.field(
               "public static final ",
               handle.type(),
               handle.identifier(),
-              new Call(
-                  handle.factory(),
-                  handle.arguments().stream().<Expression>map(Text::new).toList())));
+              handle.whole() ? new Call("optional", List.of(made)) : made));
     }
     if (!records.isEmpty()) {
       String recordClass = records.getFirst().name();

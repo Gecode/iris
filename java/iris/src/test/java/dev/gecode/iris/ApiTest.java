@@ -262,7 +262,7 @@ class ApiTest {
   @Test
   void typedHandlesReadData() {
     Data data = Spec.parse("x: int\n").read("1");
-    long x = data.get(Iris.int0("x"));
+    long x = data.get(Iris.intField("x"));
     assertEquals(1, x);
   }
 }

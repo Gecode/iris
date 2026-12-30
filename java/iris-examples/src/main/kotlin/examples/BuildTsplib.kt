@@ -25,22 +25,22 @@ private val layoutNames =
 
 /** The handles of an optional section at [path] with the coordinates of each node. */
 private class Points(path: String) {
-    val all = optionalRecord1(path)
-    val id = optionalInt1("$path.id")
-    val x = optionalFloat1("$path.x")
-    val y = optionalFloat1("$path.y")
+    val all = optional(record1(path))
+    val id = optional(int1("$path.id"))
+    val x = optional(float1("$path.x"))
+    val y = optional(float1("$path.y"))
 }
 
-private val name = optionalString0("name")
+private val name = optional(stringField("name"))
 private val comments = string1("comments")
-private val kind = optionalString0("kind")
-private val n = int0("n")
-private val metric = string0("metric")
-private val packing = string0("packing")
-private val coordType = optionalString0("coord_type")
-private val displayType = optionalString0("display_type")
+private val kind = optional(stringField("kind"))
+private val n = intField("n")
+private val metric = stringField("metric")
+private val packing = stringField("packing")
+private val coordType = optional(stringField("coord_type"))
+private val displayType = optional(stringField("display_type"))
 private val nodes = Points("nodes")
-private val weights = optionalIntMatrix0("weights")
+private val weights = optional(intMatrixField("weights"))
 private val display = Points("display")
 
 /**
@@ -105,7 +105,7 @@ fun main() {
         val matrix = data[weights]
         if (matrix == null) println("  weights absent")
         matrix?.forEach { println("  ${it.toLongArray().contentToString()}") }
-        val points = data[nodes.x]?.zip(data[nodes.y].orEmpty())
+        val points = data[nodes.x]?.zip(data[nodes.y] ?: doubleArrayOf())
         println("  points ${points ?: "absent"}")
     }
 

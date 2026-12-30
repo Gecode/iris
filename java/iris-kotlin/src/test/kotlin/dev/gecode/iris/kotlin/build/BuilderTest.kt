@@ -12,8 +12,8 @@ import org.junit.jupiter.api.assertThrows
 class BuilderTest {
     @Test
     fun recordsTagsAndLibraryConstants() {
-        val shape = variant0("shape")
-        val r = int0("shape.r")
+        val shape = variantField("shape")
+        val r = intField("shape.r")
         val builder = irisBuilder {
             read(shape, choice()) { whenToken("circle", "circle") { read(r, int()) } }
             check(shape isTag "circle", "a circle")
@@ -46,7 +46,7 @@ class BuilderTest {
     /** `jobs[0][machine]` projects a record, and a binder over records starts its paths there. */
     @Test
     fun recordsOfArrays() {
-        val n = int0("n")
+        val n = intField("n")
         val jobs = record1("jobs")
         val steps = record2("jobs.steps")
         val machine = int2("jobs.steps.machine")
@@ -100,7 +100,7 @@ class BuilderTest {
             v = !(true == false)
             """
         ) {
-            read(variant0("t"), choice()) {
+            read(variantField("t"), choice()) {
                 whenToken("a", "a") {
                     read(y, int())
                     check((y gt 0) and (y ne 7), "positive")
@@ -121,8 +121,8 @@ class BuilderTest {
     }
 
     private fun StatementScope.point() {
-        read(int0(path("x")), int())
-        read(int0(path("y")), int())
+        read(intField(path("x")), int())
+        read(intField(path("y")), int())
     }
 
     @Test
@@ -137,7 +137,7 @@ class BuilderTest {
             y: int
             """
         ) {
-            read(record0("depot")) { point() }
+            read(recordField("depot")) { point() }
             point()
         }
     }
@@ -150,7 +150,7 @@ class BuilderTest {
         val failure =
             assertThrows<BuildException> {
                 irisBuilder outer@{
-                    read(record0("r")) { this@outer.read(int0("r.x"), int()) }
+                    read(recordField("r")) { this@outer.read(intField("r.x"), int()) }
                 }
             }
         assertEquals(Kind.SCOPE, failure.kind())
@@ -178,7 +178,7 @@ class BuilderTest {
         val failure =
             assertThrows<BuildException> {
                 irisBuilder {
-                    read(record0("r")) { kept = this }
+                    read(recordField("r")) { kept = this }
                     kept?.expect("x")
                 }
             }
@@ -190,7 +190,7 @@ class BuilderTest {
     @Test
     fun aFailureThatTheBodyCatchesIsThrownAgain() {
         val builder = irisBuilder outer@{
-            read(record0("r")) { runCatching { this@outer.expect("x") } }
+            read(recordField("r")) { runCatching { this@outer.expect("x") } }
         }
         assertEquals(Kind.SCOPE, assertThrows<BuildException> { builder.build() }.kind())
     }
@@ -200,12 +200,12 @@ class BuilderTest {
         fun kind(body: SpecScope.() -> Unit) =
             assertThrows<BuildException> { irisSpec(body) }.kind()
         assertEquals(Kind.HANDLE, kind { read(int1("n"), int()) })
-        assertEquals(Kind.HANDLE, kind { read(record0("n"), array(2)) {} })
-        assertEquals(Kind.REFERENCE, kind { read(int0("a.b"), int()) })
-        assertEquals(Kind.PRINTABLE, kind { compute(float0("n"), lit(Double.NaN)) })
+        assertEquals(Kind.HANDLE, kind { read(recordField("n"), array(2)) {} })
+        assertEquals(Kind.REFERENCE, kind { read(intField("a.b"), int()) })
+        assertEquals(Kind.PRINTABLE, kind { compute(floatField("n"), lit(Double.NaN)) })
         assertEquals(
             Kind.PRESENCE,
-            kind { sections(untilEof()) { arm(int0("n"), "N", int(), optional()) } },
+            kind { sections(untilEof()) { arm(intField("n"), "N", int(), optional()) } },
         )
     }
 }

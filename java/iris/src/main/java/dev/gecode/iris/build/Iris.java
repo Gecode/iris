@@ -6,6 +6,7 @@ import dev.gecode.iris.Value;
 import dev.gecode.iris.build.Block.Place;
 import dev.gecode.iris.build.Block.Takes;
 import dev.gecode.iris.build.BuildException.Kind;
+import dev.gecode.iris.build.Handle.Presence;
 import dev.gecode.iris.build.State.Definition;
 import dev.gecode.iris.build.State.Meaning;
 import dev.gecode.iris.build.Token.Level;
@@ -29,8 +30,8 @@ import org.jspecify.annotations.Nullable;
  * field itself included: {@link #int2 int2("jobs.steps.machine")} gives a {@code List<long[]>}.
  *
  * {@snippet lang=java :
- * static final IntField<Long> JOBS = int0("job_count");
- * static final IntField<Long> MACHINES = int0("machine_count");
+ * static final IntField<Long> JOBS = intField("job_count");
+ * static final IntField<Long> MACHINES = intField("machine_count");
  * static final RecordField<List<List<Value.RecordValue>>> STEPS = record2("jobs");
  * static final IntField<List<long[]>> MACHINE = int2("jobs.machine");
  * static final IntField<List<long[]>> DURATION = int2("jobs.duration");
@@ -71,15 +72,15 @@ public final class Iris {
     return Handles.require(field).handle;
   }
 
-  private static Handle handle(String path, HandleType type, int depth, boolean optional) {
-    return new Handle(Names.path(path), type, depth, optional, false);
+  private static Handle handle(String path, HandleType type, int depth, Presence presence) {
+    return new Handle(Names.path(path), type, depth, presence, false);
   }
 
   private static Handle open(String path, HandleType type, int depth) {
     if (depth < 0) {
       throw new IllegalArgumentException("a depth of " + depth);
     }
-    return new Handle(Names.path(path), type, depth, true, true);
+    return new Handle(Names.path(path), type, depth, Presence.ANYWHERE, true);
   }
 
   /**
@@ -87,8 +88,8 @@ public final class Iris {
    *
    * @param path the path of the field in the result
    */
-  public static IntField<Long> int0(String path) {
-    return new IntField<>(handle(path, HandleType.INT, 0, false));
+  public static IntField<Long> intField(String path) {
+    return new IntField<>(handle(path, HandleType.INT, 0, Presence.ALWAYS));
   }
 
   /**
@@ -97,7 +98,7 @@ public final class Iris {
    * @param path the path of the field in the result
    */
   public static IntField<long[]> int1(String path) {
-    return new IntField<>(handle(path, HandleType.INT, 1, false));
+    return new IntField<>(handle(path, HandleType.INT, 1, Presence.ALWAYS));
   }
 
   /**
@@ -106,7 +107,7 @@ public final class Iris {
    * @param path the path of the field in the result
    */
   public static IntField<List<long[]>> int2(String path) {
-    return new IntField<>(handle(path, HandleType.INT, 2, false));
+    return new IntField<>(handle(path, HandleType.INT, 2, Presence.ALWAYS));
   }
 
   /**
@@ -115,16 +116,7 @@ public final class Iris {
    * @param path the path of the field in the result
    */
   public static IntField<List<List<long[]>>> int3(String path) {
-    return new IntField<>(handle(path, HandleType.INT, 3, false));
-  }
-
-  /**
-   * {@return the handle of an integer that can be absent}
-   *
-   * @param path the path of the field in the result
-   */
-  public static IntField<@Nullable Long> optionalInt0(String path) {
-    return new IntField<>(handle(path, HandleType.INT, 0, true));
+    return new IntField<>(handle(path, HandleType.INT, 3, Presence.ALWAYS));
   }
 
   /**
@@ -133,7 +125,7 @@ public final class Iris {
    * @param path the path of the field in the result
    */
   public static IntField<@Nullable List<@Nullable Long>> optionalInt1(String path) {
-    return new IntField<>(handle(path, HandleType.INT, 1, true));
+    return new IntField<>(handle(path, HandleType.INT, 1, Presence.ANYWHERE));
   }
 
   /**
@@ -142,7 +134,7 @@ public final class Iris {
    * @param path the path of the field in the result
    */
   public static IntField<@Nullable List<@Nullable List<@Nullable Long>>> optionalInt2(String path) {
-    return new IntField<>(handle(path, HandleType.INT, 2, true));
+    return new IntField<>(handle(path, HandleType.INT, 2, Presence.ANYWHERE));
   }
 
   /**
@@ -152,7 +144,7 @@ public final class Iris {
    */
   public static IntField<@Nullable List<@Nullable List<@Nullable List<@Nullable Long>>>>
       optionalInt3(String path) {
-    return new IntField<>(handle(path, HandleType.INT, 3, true));
+    return new IntField<>(handle(path, HandleType.INT, 3, Presence.ANYWHERE));
   }
 
   /**
@@ -170,8 +162,8 @@ public final class Iris {
    *
    * @param path the path of the field in the result
    */
-  public static BigIntField<BigInteger> bigint0(String path) {
-    return new BigIntField<>(handle(path, HandleType.BIGINT, 0, false));
+  public static BigIntField<BigInteger> bigintField(String path) {
+    return new BigIntField<>(handle(path, HandleType.BIGINT, 0, Presence.ALWAYS));
   }
 
   /**
@@ -180,7 +172,7 @@ public final class Iris {
    * @param path the path of the field in the result
    */
   public static BigIntField<List<BigInteger>> bigint1(String path) {
-    return new BigIntField<>(handle(path, HandleType.BIGINT, 1, false));
+    return new BigIntField<>(handle(path, HandleType.BIGINT, 1, Presence.ALWAYS));
   }
 
   /**
@@ -189,7 +181,7 @@ public final class Iris {
    * @param path the path of the field in the result
    */
   public static BigIntField<List<List<BigInteger>>> bigint2(String path) {
-    return new BigIntField<>(handle(path, HandleType.BIGINT, 2, false));
+    return new BigIntField<>(handle(path, HandleType.BIGINT, 2, Presence.ALWAYS));
   }
 
   /**
@@ -198,16 +190,7 @@ public final class Iris {
    * @param path the path of the field in the result
    */
   public static BigIntField<List<List<List<BigInteger>>>> bigint3(String path) {
-    return new BigIntField<>(handle(path, HandleType.BIGINT, 3, false));
-  }
-
-  /**
-   * {@return the handle of an integer of any size that can be absent}
-   *
-   * @param path the path of the field in the result
-   */
-  public static BigIntField<@Nullable BigInteger> optionalBigint0(String path) {
-    return new BigIntField<>(handle(path, HandleType.BIGINT, 0, true));
+    return new BigIntField<>(handle(path, HandleType.BIGINT, 3, Presence.ALWAYS));
   }
 
   /**
@@ -216,7 +199,7 @@ public final class Iris {
    * @param path the path of the field in the result
    */
   public static BigIntField<@Nullable List<@Nullable BigInteger>> optionalBigint1(String path) {
-    return new BigIntField<>(handle(path, HandleType.BIGINT, 1, true));
+    return new BigIntField<>(handle(path, HandleType.BIGINT, 1, Presence.ANYWHERE));
   }
 
   /**
@@ -226,7 +209,7 @@ public final class Iris {
    */
   public static BigIntField<@Nullable List<@Nullable List<@Nullable BigInteger>>> optionalBigint2(
       String path) {
-    return new BigIntField<>(handle(path, HandleType.BIGINT, 2, true));
+    return new BigIntField<>(handle(path, HandleType.BIGINT, 2, Presence.ANYWHERE));
   }
 
   /**
@@ -236,7 +219,7 @@ public final class Iris {
    */
   public static BigIntField<@Nullable List<@Nullable List<@Nullable List<@Nullable BigInteger>>>>
       optionalBigint3(String path) {
-    return new BigIntField<>(handle(path, HandleType.BIGINT, 3, true));
+    return new BigIntField<>(handle(path, HandleType.BIGINT, 3, Presence.ANYWHERE));
   }
 
   /**
@@ -255,8 +238,8 @@ public final class Iris {
    *
    * @param path the path of the field in the result
    */
-  public static FloatField<Double> float0(String path) {
-    return new FloatField<>(handle(path, HandleType.FLOAT, 0, false));
+  public static FloatField<Double> floatField(String path) {
+    return new FloatField<>(handle(path, HandleType.FLOAT, 0, Presence.ALWAYS));
   }
 
   /**
@@ -265,7 +248,7 @@ public final class Iris {
    * @param path the path of the field in the result
    */
   public static FloatField<double[]> float1(String path) {
-    return new FloatField<>(handle(path, HandleType.FLOAT, 1, false));
+    return new FloatField<>(handle(path, HandleType.FLOAT, 1, Presence.ALWAYS));
   }
 
   /**
@@ -274,7 +257,7 @@ public final class Iris {
    * @param path the path of the field in the result
    */
   public static FloatField<List<double[]>> float2(String path) {
-    return new FloatField<>(handle(path, HandleType.FLOAT, 2, false));
+    return new FloatField<>(handle(path, HandleType.FLOAT, 2, Presence.ALWAYS));
   }
 
   /**
@@ -283,16 +266,7 @@ public final class Iris {
    * @param path the path of the field in the result
    */
   public static FloatField<List<List<double[]>>> float3(String path) {
-    return new FloatField<>(handle(path, HandleType.FLOAT, 3, false));
-  }
-
-  /**
-   * {@return the handle of a float that can be absent}
-   *
-   * @param path the path of the field in the result
-   */
-  public static FloatField<@Nullable Double> optionalFloat0(String path) {
-    return new FloatField<>(handle(path, HandleType.FLOAT, 0, true));
+    return new FloatField<>(handle(path, HandleType.FLOAT, 3, Presence.ALWAYS));
   }
 
   /**
@@ -301,7 +275,7 @@ public final class Iris {
    * @param path the path of the field in the result
    */
   public static FloatField<@Nullable List<@Nullable Double>> optionalFloat1(String path) {
-    return new FloatField<>(handle(path, HandleType.FLOAT, 1, true));
+    return new FloatField<>(handle(path, HandleType.FLOAT, 1, Presence.ANYWHERE));
   }
 
   /**
@@ -311,7 +285,7 @@ public final class Iris {
    */
   public static FloatField<@Nullable List<@Nullable List<@Nullable Double>>> optionalFloat2(
       String path) {
-    return new FloatField<>(handle(path, HandleType.FLOAT, 2, true));
+    return new FloatField<>(handle(path, HandleType.FLOAT, 2, Presence.ANYWHERE));
   }
 
   /**
@@ -321,7 +295,7 @@ public final class Iris {
    */
   public static FloatField<@Nullable List<@Nullable List<@Nullable List<@Nullable Double>>>>
       optionalFloat3(String path) {
-    return new FloatField<>(handle(path, HandleType.FLOAT, 3, true));
+    return new FloatField<>(handle(path, HandleType.FLOAT, 3, Presence.ANYWHERE));
   }
 
   /**
@@ -339,8 +313,8 @@ public final class Iris {
    *
    * @param path the path of the field in the result
    */
-  public static BoolField<Boolean> bool0(String path) {
-    return new BoolField<>(handle(path, HandleType.BOOL, 0, false));
+  public static BoolField<Boolean> boolField(String path) {
+    return new BoolField<>(handle(path, HandleType.BOOL, 0, Presence.ALWAYS));
   }
 
   /**
@@ -349,7 +323,7 @@ public final class Iris {
    * @param path the path of the field in the result
    */
   public static BoolField<List<Boolean>> bool1(String path) {
-    return new BoolField<>(handle(path, HandleType.BOOL, 1, false));
+    return new BoolField<>(handle(path, HandleType.BOOL, 1, Presence.ALWAYS));
   }
 
   /**
@@ -358,7 +332,7 @@ public final class Iris {
    * @param path the path of the field in the result
    */
   public static BoolField<List<List<Boolean>>> bool2(String path) {
-    return new BoolField<>(handle(path, HandleType.BOOL, 2, false));
+    return new BoolField<>(handle(path, HandleType.BOOL, 2, Presence.ALWAYS));
   }
 
   /**
@@ -367,16 +341,7 @@ public final class Iris {
    * @param path the path of the field in the result
    */
   public static BoolField<List<List<List<Boolean>>>> bool3(String path) {
-    return new BoolField<>(handle(path, HandleType.BOOL, 3, false));
-  }
-
-  /**
-   * {@return the handle of a boolean that can be absent}
-   *
-   * @param path the path of the field in the result
-   */
-  public static BoolField<@Nullable Boolean> optionalBool0(String path) {
-    return new BoolField<>(handle(path, HandleType.BOOL, 0, true));
+    return new BoolField<>(handle(path, HandleType.BOOL, 3, Presence.ALWAYS));
   }
 
   /**
@@ -385,7 +350,7 @@ public final class Iris {
    * @param path the path of the field in the result
    */
   public static BoolField<@Nullable List<@Nullable Boolean>> optionalBool1(String path) {
-    return new BoolField<>(handle(path, HandleType.BOOL, 1, true));
+    return new BoolField<>(handle(path, HandleType.BOOL, 1, Presence.ANYWHERE));
   }
 
   /**
@@ -395,7 +360,7 @@ public final class Iris {
    */
   public static BoolField<@Nullable List<@Nullable List<@Nullable Boolean>>> optionalBool2(
       String path) {
-    return new BoolField<>(handle(path, HandleType.BOOL, 2, true));
+    return new BoolField<>(handle(path, HandleType.BOOL, 2, Presence.ANYWHERE));
   }
 
   /**
@@ -405,7 +370,7 @@ public final class Iris {
    */
   public static BoolField<@Nullable List<@Nullable List<@Nullable List<@Nullable Boolean>>>>
       optionalBool3(String path) {
-    return new BoolField<>(handle(path, HandleType.BOOL, 3, true));
+    return new BoolField<>(handle(path, HandleType.BOOL, 3, Presence.ANYWHERE));
   }
 
   /**
@@ -423,8 +388,8 @@ public final class Iris {
    *
    * @param path the path of the field in the result
    */
-  public static StringField<String> string0(String path) {
-    return new StringField<>(handle(path, HandleType.STRING, 0, false));
+  public static StringField<String> stringField(String path) {
+    return new StringField<>(handle(path, HandleType.STRING, 0, Presence.ALWAYS));
   }
 
   /**
@@ -433,7 +398,7 @@ public final class Iris {
    * @param path the path of the field in the result
    */
   public static StringField<List<String>> string1(String path) {
-    return new StringField<>(handle(path, HandleType.STRING, 1, false));
+    return new StringField<>(handle(path, HandleType.STRING, 1, Presence.ALWAYS));
   }
 
   /**
@@ -442,7 +407,7 @@ public final class Iris {
    * @param path the path of the field in the result
    */
   public static StringField<List<List<String>>> string2(String path) {
-    return new StringField<>(handle(path, HandleType.STRING, 2, false));
+    return new StringField<>(handle(path, HandleType.STRING, 2, Presence.ALWAYS));
   }
 
   /**
@@ -451,16 +416,7 @@ public final class Iris {
    * @param path the path of the field in the result
    */
   public static StringField<List<List<List<String>>>> string3(String path) {
-    return new StringField<>(handle(path, HandleType.STRING, 3, false));
-  }
-
-  /**
-   * {@return the handle of a string that can be absent}
-   *
-   * @param path the path of the field in the result
-   */
-  public static StringField<@Nullable String> optionalString0(String path) {
-    return new StringField<>(handle(path, HandleType.STRING, 0, true));
+    return new StringField<>(handle(path, HandleType.STRING, 3, Presence.ALWAYS));
   }
 
   /**
@@ -469,7 +425,7 @@ public final class Iris {
    * @param path the path of the field in the result
    */
   public static StringField<@Nullable List<@Nullable String>> optionalString1(String path) {
-    return new StringField<>(handle(path, HandleType.STRING, 1, true));
+    return new StringField<>(handle(path, HandleType.STRING, 1, Presence.ANYWHERE));
   }
 
   /**
@@ -479,7 +435,7 @@ public final class Iris {
    */
   public static StringField<@Nullable List<@Nullable List<@Nullable String>>> optionalString2(
       String path) {
-    return new StringField<>(handle(path, HandleType.STRING, 2, true));
+    return new StringField<>(handle(path, HandleType.STRING, 2, Presence.ANYWHERE));
   }
 
   /**
@@ -489,7 +445,7 @@ public final class Iris {
    */
   public static StringField<@Nullable List<@Nullable List<@Nullable List<@Nullable String>>>>
       optionalString3(String path) {
-    return new StringField<>(handle(path, HandleType.STRING, 3, true));
+    return new StringField<>(handle(path, HandleType.STRING, 3, Presence.ANYWHERE));
   }
 
   /**
@@ -507,8 +463,8 @@ public final class Iris {
    *
    * @param path the path of the field in the result
    */
-  public static RecordField<Value.RecordValue> record0(String path) {
-    return new RecordField<>(handle(path, HandleType.RECORD, 0, false));
+  public static RecordField<Value.RecordValue> recordField(String path) {
+    return new RecordField<>(handle(path, HandleType.RECORD, 0, Presence.ALWAYS));
   }
 
   /**
@@ -517,7 +473,7 @@ public final class Iris {
    * @param path the path of the field in the result
    */
   public static RecordField<List<Value.RecordValue>> record1(String path) {
-    return new RecordField<>(handle(path, HandleType.RECORD, 1, false));
+    return new RecordField<>(handle(path, HandleType.RECORD, 1, Presence.ALWAYS));
   }
 
   /**
@@ -526,7 +482,7 @@ public final class Iris {
    * @param path the path of the field in the result
    */
   public static RecordField<List<List<Value.RecordValue>>> record2(String path) {
-    return new RecordField<>(handle(path, HandleType.RECORD, 2, false));
+    return new RecordField<>(handle(path, HandleType.RECORD, 2, Presence.ALWAYS));
   }
 
   /**
@@ -535,16 +491,7 @@ public final class Iris {
    * @param path the path of the field in the result
    */
   public static RecordField<List<List<List<Value.RecordValue>>>> record3(String path) {
-    return new RecordField<>(handle(path, HandleType.RECORD, 3, false));
-  }
-
-  /**
-   * {@return the handle of a record that can be absent}
-   *
-   * @param path the path of the field in the result
-   */
-  public static RecordField<Value.@Nullable RecordValue> optionalRecord0(String path) {
-    return new RecordField<>(handle(path, HandleType.RECORD, 0, true));
+    return new RecordField<>(handle(path, HandleType.RECORD, 3, Presence.ALWAYS));
   }
 
   /**
@@ -554,7 +501,7 @@ public final class Iris {
    */
   public static RecordField<@Nullable List<Value.@Nullable RecordValue>> optionalRecord1(
       String path) {
-    return new RecordField<>(handle(path, HandleType.RECORD, 1, true));
+    return new RecordField<>(handle(path, HandleType.RECORD, 1, Presence.ANYWHERE));
   }
 
   /**
@@ -564,7 +511,7 @@ public final class Iris {
    */
   public static RecordField<@Nullable List<@Nullable List<Value.@Nullable RecordValue>>>
       optionalRecord2(String path) {
-    return new RecordField<>(handle(path, HandleType.RECORD, 2, true));
+    return new RecordField<>(handle(path, HandleType.RECORD, 2, Presence.ANYWHERE));
   }
 
   /**
@@ -575,7 +522,7 @@ public final class Iris {
   public static RecordField<
           @Nullable List<@Nullable List<@Nullable List<Value.@Nullable RecordValue>>>>
       optionalRecord3(String path) {
-    return new RecordField<>(handle(path, HandleType.RECORD, 3, true));
+    return new RecordField<>(handle(path, HandleType.RECORD, 3, Presence.ANYWHERE));
   }
 
   /**
@@ -593,8 +540,8 @@ public final class Iris {
    *
    * @param path the path of the field in the result
    */
-  public static RecordField<Value.VariantValue> variant0(String path) {
-    return new RecordField<>(handle(path, HandleType.VARIANT, 0, false));
+  public static RecordField<Value.VariantValue> variantField(String path) {
+    return new RecordField<>(handle(path, HandleType.VARIANT, 0, Presence.ALWAYS));
   }
 
   /**
@@ -603,7 +550,7 @@ public final class Iris {
    * @param path the path of the field in the result
    */
   public static RecordField<List<Value.VariantValue>> variant1(String path) {
-    return new RecordField<>(handle(path, HandleType.VARIANT, 1, false));
+    return new RecordField<>(handle(path, HandleType.VARIANT, 1, Presence.ALWAYS));
   }
 
   /**
@@ -612,7 +559,7 @@ public final class Iris {
    * @param path the path of the field in the result
    */
   public static RecordField<List<List<Value.VariantValue>>> variant2(String path) {
-    return new RecordField<>(handle(path, HandleType.VARIANT, 2, false));
+    return new RecordField<>(handle(path, HandleType.VARIANT, 2, Presence.ALWAYS));
   }
 
   /**
@@ -621,16 +568,7 @@ public final class Iris {
    * @param path the path of the field in the result
    */
   public static RecordField<List<List<List<Value.VariantValue>>>> variant3(String path) {
-    return new RecordField<>(handle(path, HandleType.VARIANT, 3, false));
-  }
-
-  /**
-   * {@return the handle of the variant of a choice that can be absent}
-   *
-   * @param path the path of the field in the result
-   */
-  public static RecordField<Value.@Nullable VariantValue> optionalVariant0(String path) {
-    return new RecordField<>(handle(path, HandleType.VARIANT, 0, true));
+    return new RecordField<>(handle(path, HandleType.VARIANT, 3, Presence.ALWAYS));
   }
 
   /**
@@ -640,7 +578,7 @@ public final class Iris {
    */
   public static RecordField<@Nullable List<Value.@Nullable VariantValue>> optionalVariant1(
       String path) {
-    return new RecordField<>(handle(path, HandleType.VARIANT, 1, true));
+    return new RecordField<>(handle(path, HandleType.VARIANT, 1, Presence.ANYWHERE));
   }
 
   /**
@@ -650,7 +588,7 @@ public final class Iris {
    */
   public static RecordField<@Nullable List<@Nullable List<Value.@Nullable VariantValue>>>
       optionalVariant2(String path) {
-    return new RecordField<>(handle(path, HandleType.VARIANT, 2, true));
+    return new RecordField<>(handle(path, HandleType.VARIANT, 2, Presence.ANYWHERE));
   }
 
   /**
@@ -661,7 +599,7 @@ public final class Iris {
   public static RecordField<
           @Nullable List<@Nullable List<@Nullable List<Value.@Nullable VariantValue>>>>
       optionalVariant3(String path) {
-    return new RecordField<>(handle(path, HandleType.VARIANT, 3, true));
+    return new RecordField<>(handle(path, HandleType.VARIANT, 3, Presence.ANYWHERE));
   }
 
   /**
@@ -680,8 +618,8 @@ public final class Iris {
    *
    * @param path the path of the field in the result
    */
-  public static IntMatrixField<Value.MatrixValue> intMatrix0(String path) {
-    return new IntMatrixField<>(handle(path, HandleType.INT_MATRIX, 0, false));
+  public static IntMatrixField<Value.MatrixValue> intMatrixField(String path) {
+    return new IntMatrixField<>(handle(path, HandleType.INT_MATRIX, 0, Presence.ALWAYS));
   }
 
   /**
@@ -690,7 +628,7 @@ public final class Iris {
    * @param path the path of the field in the result
    */
   public static IntMatrixField<List<Value.MatrixValue>> intMatrix1(String path) {
-    return new IntMatrixField<>(handle(path, HandleType.INT_MATRIX, 1, false));
+    return new IntMatrixField<>(handle(path, HandleType.INT_MATRIX, 1, Presence.ALWAYS));
   }
 
   /**
@@ -699,7 +637,7 @@ public final class Iris {
    * @param path the path of the field in the result
    */
   public static IntMatrixField<List<List<Value.MatrixValue>>> intMatrix2(String path) {
-    return new IntMatrixField<>(handle(path, HandleType.INT_MATRIX, 2, false));
+    return new IntMatrixField<>(handle(path, HandleType.INT_MATRIX, 2, Presence.ALWAYS));
   }
 
   /**
@@ -708,16 +646,7 @@ public final class Iris {
    * @param path the path of the field in the result
    */
   public static IntMatrixField<List<List<List<Value.MatrixValue>>>> intMatrix3(String path) {
-    return new IntMatrixField<>(handle(path, HandleType.INT_MATRIX, 3, false));
-  }
-
-  /**
-   * {@return the handle of a matrix of integers that can be absent}
-   *
-   * @param path the path of the field in the result
-   */
-  public static IntMatrixField<Value.@Nullable MatrixValue> optionalIntMatrix0(String path) {
-    return new IntMatrixField<>(handle(path, HandleType.INT_MATRIX, 0, true));
+    return new IntMatrixField<>(handle(path, HandleType.INT_MATRIX, 3, Presence.ALWAYS));
   }
 
   /**
@@ -727,7 +656,7 @@ public final class Iris {
    */
   public static IntMatrixField<@Nullable List<Value.@Nullable MatrixValue>> optionalIntMatrix1(
       String path) {
-    return new IntMatrixField<>(handle(path, HandleType.INT_MATRIX, 1, true));
+    return new IntMatrixField<>(handle(path, HandleType.INT_MATRIX, 1, Presence.ANYWHERE));
   }
 
   /**
@@ -737,7 +666,7 @@ public final class Iris {
    */
   public static IntMatrixField<@Nullable List<@Nullable List<Value.@Nullable MatrixValue>>>
       optionalIntMatrix2(String path) {
-    return new IntMatrixField<>(handle(path, HandleType.INT_MATRIX, 2, true));
+    return new IntMatrixField<>(handle(path, HandleType.INT_MATRIX, 2, Presence.ANYWHERE));
   }
 
   /**
@@ -748,7 +677,7 @@ public final class Iris {
   public static IntMatrixField<
           @Nullable List<@Nullable List<@Nullable List<Value.@Nullable MatrixValue>>>>
       optionalIntMatrix3(String path) {
-    return new IntMatrixField<>(handle(path, HandleType.INT_MATRIX, 3, true));
+    return new IntMatrixField<>(handle(path, HandleType.INT_MATRIX, 3, Presence.ANYWHERE));
   }
 
   /**
@@ -767,8 +696,8 @@ public final class Iris {
    *
    * @param path the path of the field in the result
    */
-  public static BigIntMatrixField<Value.MatrixValue> bigintMatrix0(String path) {
-    return new BigIntMatrixField<>(handle(path, HandleType.BIGINT_MATRIX, 0, false));
+  public static BigIntMatrixField<Value.MatrixValue> bigintMatrixField(String path) {
+    return new BigIntMatrixField<>(handle(path, HandleType.BIGINT_MATRIX, 0, Presence.ALWAYS));
   }
 
   /**
@@ -777,7 +706,7 @@ public final class Iris {
    * @param path the path of the field in the result
    */
   public static BigIntMatrixField<List<Value.MatrixValue>> bigintMatrix1(String path) {
-    return new BigIntMatrixField<>(handle(path, HandleType.BIGINT_MATRIX, 1, false));
+    return new BigIntMatrixField<>(handle(path, HandleType.BIGINT_MATRIX, 1, Presence.ALWAYS));
   }
 
   /**
@@ -786,7 +715,7 @@ public final class Iris {
    * @param path the path of the field in the result
    */
   public static BigIntMatrixField<List<List<Value.MatrixValue>>> bigintMatrix2(String path) {
-    return new BigIntMatrixField<>(handle(path, HandleType.BIGINT_MATRIX, 2, false));
+    return new BigIntMatrixField<>(handle(path, HandleType.BIGINT_MATRIX, 2, Presence.ALWAYS));
   }
 
   /**
@@ -795,16 +724,7 @@ public final class Iris {
    * @param path the path of the field in the result
    */
   public static BigIntMatrixField<List<List<List<Value.MatrixValue>>>> bigintMatrix3(String path) {
-    return new BigIntMatrixField<>(handle(path, HandleType.BIGINT_MATRIX, 3, false));
-  }
-
-  /**
-   * {@return the handle of a matrix of integers of any size that can be absent}
-   *
-   * @param path the path of the field in the result
-   */
-  public static BigIntMatrixField<Value.@Nullable MatrixValue> optionalBigintMatrix0(String path) {
-    return new BigIntMatrixField<>(handle(path, HandleType.BIGINT_MATRIX, 0, true));
+    return new BigIntMatrixField<>(handle(path, HandleType.BIGINT_MATRIX, 3, Presence.ALWAYS));
   }
 
   /**
@@ -815,7 +735,7 @@ public final class Iris {
    */
   public static BigIntMatrixField<@Nullable List<Value.@Nullable MatrixValue>>
       optionalBigintMatrix1(String path) {
-    return new BigIntMatrixField<>(handle(path, HandleType.BIGINT_MATRIX, 1, true));
+    return new BigIntMatrixField<>(handle(path, HandleType.BIGINT_MATRIX, 1, Presence.ANYWHERE));
   }
 
   /**
@@ -826,7 +746,7 @@ public final class Iris {
    */
   public static BigIntMatrixField<@Nullable List<@Nullable List<Value.@Nullable MatrixValue>>>
       optionalBigintMatrix2(String path) {
-    return new BigIntMatrixField<>(handle(path, HandleType.BIGINT_MATRIX, 2, true));
+    return new BigIntMatrixField<>(handle(path, HandleType.BIGINT_MATRIX, 2, Presence.ANYWHERE));
   }
 
   /**
@@ -838,7 +758,7 @@ public final class Iris {
   public static BigIntMatrixField<
           @Nullable List<@Nullable List<@Nullable List<Value.@Nullable MatrixValue>>>>
       optionalBigintMatrix3(String path) {
-    return new BigIntMatrixField<>(handle(path, HandleType.BIGINT_MATRIX, 3, true));
+    return new BigIntMatrixField<>(handle(path, HandleType.BIGINT_MATRIX, 3, Presence.ANYWHERE));
   }
 
   /**
@@ -857,8 +777,8 @@ public final class Iris {
    *
    * @param path the path of the field in the result
    */
-  public static FloatMatrixField<Value.MatrixValue> floatMatrix0(String path) {
-    return new FloatMatrixField<>(handle(path, HandleType.FLOAT_MATRIX, 0, false));
+  public static FloatMatrixField<Value.MatrixValue> floatMatrixField(String path) {
+    return new FloatMatrixField<>(handle(path, HandleType.FLOAT_MATRIX, 0, Presence.ALWAYS));
   }
 
   /**
@@ -867,7 +787,7 @@ public final class Iris {
    * @param path the path of the field in the result
    */
   public static FloatMatrixField<List<Value.MatrixValue>> floatMatrix1(String path) {
-    return new FloatMatrixField<>(handle(path, HandleType.FLOAT_MATRIX, 1, false));
+    return new FloatMatrixField<>(handle(path, HandleType.FLOAT_MATRIX, 1, Presence.ALWAYS));
   }
 
   /**
@@ -876,7 +796,7 @@ public final class Iris {
    * @param path the path of the field in the result
    */
   public static FloatMatrixField<List<List<Value.MatrixValue>>> floatMatrix2(String path) {
-    return new FloatMatrixField<>(handle(path, HandleType.FLOAT_MATRIX, 2, false));
+    return new FloatMatrixField<>(handle(path, HandleType.FLOAT_MATRIX, 2, Presence.ALWAYS));
   }
 
   /**
@@ -885,16 +805,7 @@ public final class Iris {
    * @param path the path of the field in the result
    */
   public static FloatMatrixField<List<List<List<Value.MatrixValue>>>> floatMatrix3(String path) {
-    return new FloatMatrixField<>(handle(path, HandleType.FLOAT_MATRIX, 3, false));
-  }
-
-  /**
-   * {@return the handle of a matrix of floats that can be absent}
-   *
-   * @param path the path of the field in the result
-   */
-  public static FloatMatrixField<Value.@Nullable MatrixValue> optionalFloatMatrix0(String path) {
-    return new FloatMatrixField<>(handle(path, HandleType.FLOAT_MATRIX, 0, true));
+    return new FloatMatrixField<>(handle(path, HandleType.FLOAT_MATRIX, 3, Presence.ALWAYS));
   }
 
   /**
@@ -904,7 +815,7 @@ public final class Iris {
    */
   public static FloatMatrixField<@Nullable List<Value.@Nullable MatrixValue>> optionalFloatMatrix1(
       String path) {
-    return new FloatMatrixField<>(handle(path, HandleType.FLOAT_MATRIX, 1, true));
+    return new FloatMatrixField<>(handle(path, HandleType.FLOAT_MATRIX, 1, Presence.ANYWHERE));
   }
 
   /**
@@ -914,7 +825,7 @@ public final class Iris {
    */
   public static FloatMatrixField<@Nullable List<@Nullable List<Value.@Nullable MatrixValue>>>
       optionalFloatMatrix2(String path) {
-    return new FloatMatrixField<>(handle(path, HandleType.FLOAT_MATRIX, 2, true));
+    return new FloatMatrixField<>(handle(path, HandleType.FLOAT_MATRIX, 2, Presence.ANYWHERE));
   }
 
   /**
@@ -925,7 +836,7 @@ public final class Iris {
   public static FloatMatrixField<
           @Nullable List<@Nullable List<@Nullable List<Value.@Nullable MatrixValue>>>>
       optionalFloatMatrix3(String path) {
-    return new FloatMatrixField<>(handle(path, HandleType.FLOAT_MATRIX, 3, true));
+    return new FloatMatrixField<>(handle(path, HandleType.FLOAT_MATRIX, 3, Presence.ANYWHERE));
   }
 
   /**
@@ -939,6 +850,127 @@ public final class Iris {
   }
 
   /**
+   * Makes the handle of a field that is absent as a whole or not at all: {@code
+   * optional(intField("weight"))} gives a {@code Long} or null, and {@code
+   * optional(int1("weights"))} a {@code long[]} or null.
+   *
+   * <p>A field that can be absent below an array needs a handle such as {@link #optionalInt1},
+   * whose type is nullable at every level.
+   *
+   * @param <V> the type of the values of {@code field}
+   * @param field the handle of the field as it is when it is present
+   * @return the handle
+   * @throws IllegalArgumentException if {@code field} is optional or open already
+   */
+  public static <V> IntField<@Nullable V> optional(IntField<V> field) {
+    return new IntField<>(handle(field).whole());
+  }
+
+  /**
+   * Makes the handle of a field that is absent as a whole or not at all, as {@link
+   * #optional(IntField)} does.
+   *
+   * @param <V> the type of the values of {@code field}
+   * @param field the handle of the field as it is when it is present
+   * @return the handle
+   * @throws IllegalArgumentException if {@code field} is optional or open already
+   */
+  public static <V> BigIntField<@Nullable V> optional(BigIntField<V> field) {
+    return new BigIntField<>(handle(field).whole());
+  }
+
+  /**
+   * Makes the handle of a field that is absent as a whole or not at all, as {@link
+   * #optional(IntField)} does.
+   *
+   * @param <V> the type of the values of {@code field}
+   * @param field the handle of the field as it is when it is present
+   * @return the handle
+   * @throws IllegalArgumentException if {@code field} is optional or open already
+   */
+  public static <V> FloatField<@Nullable V> optional(FloatField<V> field) {
+    return new FloatField<>(handle(field).whole());
+  }
+
+  /**
+   * Makes the handle of a field that is absent as a whole or not at all, as {@link
+   * #optional(IntField)} does.
+   *
+   * @param <V> the type of the values of {@code field}
+   * @param field the handle of the field as it is when it is present
+   * @return the handle
+   * @throws IllegalArgumentException if {@code field} is optional or open already
+   */
+  public static <V> BoolField<@Nullable V> optional(BoolField<V> field) {
+    return new BoolField<>(handle(field).whole());
+  }
+
+  /**
+   * Makes the handle of a field that is absent as a whole or not at all, as {@link
+   * #optional(IntField)} does.
+   *
+   * @param <V> the type of the values of {@code field}
+   * @param field the handle of the field as it is when it is present
+   * @return the handle
+   * @throws IllegalArgumentException if {@code field} is optional or open already
+   */
+  public static <V> StringField<@Nullable V> optional(StringField<V> field) {
+    return new StringField<>(handle(field).whole());
+  }
+
+  /**
+   * Makes the handle of a field that is absent as a whole or not at all, as {@link
+   * #optional(IntField)} does.
+   *
+   * @param <V> the type of the values of {@code field}
+   * @param field the handle of the field as it is when it is present
+   * @return the handle
+   * @throws IllegalArgumentException if {@code field} is optional or open already
+   */
+  public static <V> RecordField<@Nullable V> optional(RecordField<V> field) {
+    return new RecordField<>(handle(field).whole());
+  }
+
+  /**
+   * Makes the handle of a field that is absent as a whole or not at all, as {@link
+   * #optional(IntField)} does.
+   *
+   * @param <V> the type of the values of {@code field}
+   * @param field the handle of the field as it is when it is present
+   * @return the handle
+   * @throws IllegalArgumentException if {@code field} is optional or open already
+   */
+  public static <V> IntMatrixField<@Nullable V> optional(IntMatrixField<V> field) {
+    return new IntMatrixField<>(handle(field).whole());
+  }
+
+  /**
+   * Makes the handle of a field that is absent as a whole or not at all, as {@link
+   * #optional(IntField)} does.
+   *
+   * @param <V> the type of the values of {@code field}
+   * @param field the handle of the field as it is when it is present
+   * @return the handle
+   * @throws IllegalArgumentException if {@code field} is optional or open already
+   */
+  public static <V> BigIntMatrixField<@Nullable V> optional(BigIntMatrixField<V> field) {
+    return new BigIntMatrixField<>(handle(field).whole());
+  }
+
+  /**
+   * Makes the handle of a field that is absent as a whole or not at all, as {@link
+   * #optional(IntField)} does.
+   *
+   * @param <V> the type of the values of {@code field}
+   * @param field the handle of the field as it is when it is present
+   * @return the handle
+   * @throws IllegalArgumentException if {@code field} is optional or open already
+   */
+  public static <V> FloatMatrixField<@Nullable V> optional(FloatMatrixField<V> field) {
+    return new FloatMatrixField<>(handle(field).whole());
+  }
+
+  /**
    * {@return the handle of values whose type and arrays are open, read one array at a time}
    *
    * <p>It is for a program that learns the type from data, and for a field that the branches of a
@@ -947,7 +979,8 @@ public final class Iris {
    * @param path the path of the field in the result
    */
   public static DynField dynamic(String path) {
-    return new DynField(new Handle(Names.path(path), HandleType.DYNAMIC, null, true, true));
+    return new DynField(
+        new Handle(Names.path(path), HandleType.DYNAMIC, null, Presence.ANYWHERE, true));
   }
 
   // ---------------------------------------------------------------------------------------------

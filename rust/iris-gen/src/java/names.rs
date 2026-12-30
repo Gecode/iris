@@ -117,6 +117,7 @@ mod tests {
             value: Value::Int,
             depth: Some(0),
             maybe: false,
+            maybe_below: false,
             records: None,
         };
         handle_names(&[spec]).expect("one handle").remove(0)

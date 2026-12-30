@@ -2,6 +2,7 @@ package dev.gecode.iris.build;
 
 import static dev.gecode.iris.build.Iris.*;
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static java.util.Objects.requireNonNull;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -21,7 +22,9 @@ import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 
 /** What {@link Data#get(Field)} returns for each kind of handle. */
 class ReadingTest {
@@ -59,31 +62,31 @@ class ReadingTest {
         spec.read(
             "1  1 2  1 2 3 4  5 6  1.5  0.5 2.5  %s  1 %1$s  x  y z  7  8 9  a 3  1 2  1.5 2  4 5"
                 .formatted(BIG));
-    assertEquals(1, data.get(int0("i")));
+    assertEquals(1, data.get(intField("i")));
     assertArrayEquals(new long[] {1, 2}, data.get(int1("is")));
     assertArrayEquals(new long[] {3, 4}, data.get(int2("iss")).get(1));
     assertArrayEquals(new long[] {5, 6}, data.get(int3("isss")).get(0).get(0));
-    assertEquals(1.5, data.get(float0("f")));
+    assertEquals(1.5, data.get(floatField("f")));
     assertArrayEquals(new double[] {0.5, 2.5}, data.get(float1("fs")));
-    assertEquals(BIG, data.get(bigint0("b")));
+    assertEquals(BIG, data.get(bigintField("b")));
     assertEquals(List.of(BigInteger.ONE, BIG), data.get(bigint1("bs")));
-    assertEquals("x", data.get(string0("w")));
+    assertEquals("x", data.get(stringField("w")));
     assertEquals(List.of("y", "z"), data.get(string1("ws")));
-    assertEquals(true, data.get(bool0("ok")));
-    Value.RecordValue record = data.get(record0("r"));
+    assertEquals(true, data.get(boolField("ok")));
+    Value.RecordValue record = data.get(recordField("r"));
     assertEquals("{\"x\":7}", record.toString());
     assertEquals(2, data.get(record1("rs")).size());
     assertArrayEquals(new long[] {8, 9}, data.get(int1("rs.x")));
-    assertEquals("a", data.get(variant0("t")).tag());
-    assertEquals(3, data.get(int0("t.y")));
-    assertArrayEquals(new long[] {1, 2}, data.get(intMatrix0("m")).toLongArray());
-    assertEquals(2.0, data.get(floatMatrix0("fm")).getDouble(0, 1));
-    assertEquals(BigInteger.valueOf(5), data.get(bigintMatrix0("bm")).getBigInteger(0, 1));
+    assertEquals("a", data.get(variantField("t")).tag());
+    assertEquals(3, data.get(intField("t.y")));
+    assertArrayEquals(new long[] {1, 2}, data.get(intMatrixField("m")).toLongArray());
+    assertEquals(2.0, data.get(floatMatrixField("fm")).getDouble(0, 1));
+    assertEquals(BigInteger.valueOf(5), data.get(bigintMatrixField("bm")).getBigInteger(0, 1));
   }
 
   @Test
   void aBuiltSpecReadsThroughTheHandlesItWasBuiltWith() {
-    var n = int0("n");
+    var n = intField("n");
     var m = int1("jobs.m");
     var duration = int2("jobs.steps.duration");
     Runnable job =
@@ -130,7 +133,7 @@ class ReadingTest {
 
   @Test
   void anAbsentOptionalFieldIsNull() {
-    var o = optionalInt0("o");
+    var o = optional(intField("o"));
     var xs = optionalInt1("xs");
     var rows = optionalInt1("rows.a");
     Spec spec =
@@ -154,32 +157,85 @@ class ReadingTest {
     assertEquals(List.of(2L, 3L), all.get(xs));
   }
 
+  /** A field that is absent as a whole keeps the arrays of its elements. */
+  @Test
+  void aFieldThatIsAbsentAsAWholeIsNullOrAsItIs() {
+    IntField<long @Nullable []> xs = optional(int1("xs"));
+    var grid = optional(float2("box.grid"));
+    var names = optional(string1("box.names"));
+    Spec spec =
+        spec(() ->
+            sections(
+                untilEof(),
+                () -> {
+                  arm(xs, "XS", optional(), after(array(2, intType())));
+                  arm(
+                      optional(recordField("box")),
+                      "BOX",
+                      optional(),
+                      after(
+                          block(() -> {
+                            read(grid, array(1, array(2, floatType())));
+                            read(names, array(1, word()));
+                          })));
+                }));
+    Data none = spec.read("");
+    assertNull(none.get(xs));
+    assertNull(none.get(grid));
+    assertNull(none.get(names));
+    Data all = spec.read("XS\n2 3\nBOX\n1 2 a\n");
+    assertArrayEquals(new long[] {2, 3}, all.get(xs));
+    assertArrayEquals(new double[] {1, 2}, requireNonNull(all.get(grid)).get(0));
+    assertEquals(List.of("a"), all.get(names));
+    assertEquals(List.of(2L, 3L), all.get(optionalInt1("xs")));
+
+    Data rows =
+        Spec.parse("sections until eof {\n rows: \"R\" keyed 1..2 of { a: int }\n}")
+            .read("R 1 4\n");
+    var failure =
+        assertThrows(IllegalArgumentException.class, () -> rows.get(optional(int1("rows.a"))));
+    assertEquals(
+        "'rows.a' can be absent below an array after a successful read, so it needs an optional"
+            + " handle for its number of arrays, not optional(...)",
+        failure.getMessage());
+  }
+
+  /** NullAway refuses {@code optional} around another optional handle. */
+  @Test
+  void onlyAHandleOfFixedDepthBecomesOptional() {
+    for (Executable call :
+        List.<Executable>of(() -> optional(intN("a", 1)), () -> optional(intN("a", 4)))) {
+      var failure = assertThrows(IllegalArgumentException.class, call);
+      assertEquals("the handle of 'a' is optional already", failure.getMessage());
+    }
+  }
+
   /** The handles of {@code shape}: one for the variant and one for a field of each arm. */
   private static Spec shapes() {
     return spec(() -> {
       Runnable arms =
           () -> {
             whenLine(
-                pattern("circle {}", capture(optionalInt0("shape.r"), intType())),
+                pattern("circle {}", capture(optional(intField("shape.r")), intType())),
                 "circle",
                 () -> {});
             whenLine(
-                pattern("square {}", capture(optionalInt0("shape.w"), intType())),
+                pattern("square {}", capture(optional(intField("shape.w")), intType())),
                 "square",
                 () -> {});
           };
-      read(variant0("shape"), choice(arms));
+      read(variantField("shape"), choice(arms));
     });
   }
 
   @Test
   void aFieldOfOneArmIsNullInTheOthers() {
     Data data = shapes().read("circle 3\n");
-    assertEquals("circle", data.get(variant0("shape")).tag());
-    assertEquals(3L, data.get(optionalInt0("shape.r")));
-    assertNull(data.get(optionalInt0("shape.w")));
-    mismatch(data, int0("shape.r"), "shape.r");
-    mismatch(data, optionalFloat0("shape.r"), "shape.r");
+    assertEquals("circle", data.get(variantField("shape")).tag());
+    assertEquals(3L, data.get(optional(intField("shape.r"))));
+    assertNull(data.get(optional(intField("shape.w"))));
+    mismatch(data, intField("shape.r"), "shape.r");
+    mismatch(data, optional(floatField("shape.r")), "shape.r");
   }
 
   @Test
@@ -190,25 +246,25 @@ class ReadingTest {
               "a",
               "a",
               () -> {
-                read(int0("t.y"), intType());
-                check(int0("t.y").gt(0), "positive");
+                read(intField("t.y"), intType());
+                check(intField("t.y").gt(0), "positive");
               });
           when(
               "b",
               "b",
               () -> {
-                read(float0("t.y"), floatType());
-                check(float0("t.y").gt(0), "positive");
+                read(floatField("t.y"), floatType());
+                check(floatField("t.y").gt(0), "positive");
               });
         };
-    Builder builder = builder(() -> read(variant0("t"), choice(arms)));
+    Builder builder = builder(() -> read(variantField("t"), choice(arms)));
     assertTrue(builder.source().contains("check y > 0.0 \"positive\""), builder.source());
     Data first = builder.build().read("a 3");
     Data second = builder.build().read("b 2.5");
     assertEquals(new Value.IntValue(3), first.get(dynamic("t.y")).value());
     assertEquals(new Value.FloatValue(2.5), second.get(dynamic("t.y")).value());
-    mismatch(first, int0("t.y"), "t.y");
-    mismatch(second, float0("t.y"), "t.y");
+    mismatch(first, intField("t.y"), "t.y");
+    mismatch(second, floatField("t.y"), "t.y");
   }
 
   @Test
@@ -230,13 +286,13 @@ class ReadingTest {
   /** A path below a value that is no record in another arm is absent there. */
   @Test
   void aFieldBelowARecordOfOneArmIsAbsentInTheOther() {
-    var z = optionalInt0("t.y.z");
+    var z = optional(intField("t.y.z"));
     Runnable arms =
         () -> {
-          when("a", "a", () -> read(int0("t.y"), intType()));
-          when("b", "b", () -> read(record0("t.y"), block(() -> read(z, intType()))));
+          when("a", "a", () -> read(intField("t.y"), intType()));
+          when("b", "b", () -> read(recordField("t.y"), block(() -> read(z, intType()))));
         };
-    Spec spec = spec(() -> read(variant0("t"), choice(arms)));
+    Spec spec = spec(() -> read(variantField("t"), choice(arms)));
     assertNull(spec.read("a 3").get(z));
     assertEquals(4L, spec.read("b 4").get(z));
     assertEquals("3", spec.read("a 3").get(dynamic("t.y")).toString());
@@ -246,8 +302,8 @@ class ReadingTest {
   /** The handle states the presence in the result, where the other arm has no such field. */
   @Test
   void aSectionWithADefaultInsideAnArmIsOptionalOutsideIt() {
-    var w = optionalInt0("t.w");
-    var tag = variant0("t");
+    var w = optional(intField("t.w"));
+    var tag = variantField("t");
     Runnable arms =
         () -> {
           when("a", "a", () -> sections(until("END"), () -> arm(w, "W", intType().withDefault(7))));
@@ -271,7 +327,7 @@ class ReadingTest {
                               () ->
                                   sections(
                                       until("END"),
-                                      () -> arm(int0("t.w"), "W", intType().withDefault(7))));
+                                      () -> arm(intField("t.w"), "W", intType().withDefault(7))));
                           when("b", "b", () -> {});
                         }))));
     assertEquals(BuildException.Kind.PRESENCE, failure.kind());
@@ -422,18 +478,18 @@ class ReadingTest {
   @Test
   void aHandleThatDoesNotFitSaysWhy() {
     Data data = Spec.parse("n: int\nxs: [n] int").read("2 5 6");
-    mismatch(data, float0("n"), "'n'");
-    mismatch(data, int0("xs"), "'xs'");
-    mismatch(data, string0("n"), "'n'");
-    mismatch(data, int0("nowhere"), "'nowhere'");
+    mismatch(data, floatField("n"), "'n'");
+    mismatch(data, intField("xs"), "'xs'");
+    mismatch(data, stringField("n"), "'n'");
+    mismatch(data, intField("nowhere"), "'nowhere'");
     mismatch(data, intN("xs", 2), "'xs'");
     assertArrayEquals(new long[] {5, 6}, data.get(int1("xs")));
   }
 
   @Test
   void localsAreAbsentFromTheResult() {
-    var n = int0("n");
-    var more = int0("more");
+    var n = intField("n");
+    var more = intField("more");
     Spec spec =
         spec(() -> {
           read(n, intType());
@@ -465,15 +521,15 @@ class ReadingTest {
               defineType(
                   "Point",
                   block(() -> {
-                    read(int0("x"), intType());
-                    read(int0("y"), atLeast(int0("x")));
+                    read(intField("x"), intType());
+                    read(intField("y"), atLeast(intField("x")));
                   }));
-          read(record0("depot"), point);
+          read(recordField("depot"), point);
           read(record1("stops"), array(2, point));
-          check(int1("stops.x").at(0).gt(int0("depot.x")), "east");
+          check(int1("stops.x").at(0).gt(intField("depot.x")), "east");
         });
     Data data = spec.read("0 1 2 3 4 5");
-    assertEquals(1, data.get(int0("depot.y")));
+    assertEquals(1, data.get(intField("depot.y")));
     assertArrayEquals(new long[] {2, 4}, data.get(int1("stops.x")));
   }
 
@@ -483,7 +539,7 @@ class ReadingTest {
     var scale = floatParam("scale");
     var mode = stringParam("mode");
     var big = bigintParam("big");
-    var y = float0("y");
+    var y = floatField("y");
     Spec spec =
         spec(() -> {
           param(k, atLeast(1));
@@ -491,8 +547,8 @@ class ReadingTest {
           param(mode, word().withDefault("fast"));
           param(big, bigintType().withDefault(0));
           compute(y, scale.times(1.5));
-          compute(string0("m"), mode);
-          compute(bigint0("b"), big);
+          compute(stringField("m"), mode);
+          compute(bigintField("b"), big);
           read(int1("xs"), array(k, intType()));
         });
     Params two = Params.of().with(k, 2L);
@@ -501,15 +557,15 @@ class ReadingTest {
     assertEquals(3.0, defaults.get(y));
     Data data = spec.read("5 6".getBytes(UTF_8), "input", ReadOptions.of().withParams(all));
     assertEquals(0.1 * 1.5, data.get(y));
-    assertEquals("ab", data.get(string0("m")));
-    assertEquals(BIG, data.get(bigint0("b")));
+    assertEquals("ab", data.get(stringField("m")));
+    assertEquals(BIG, data.get(bigintField("b")));
     ReadOptions none = ReadOptions.of().withParams(Params.of().with(k, 0L));
     assertThrows(IrisException.class, () -> spec.read("".getBytes(UTF_8), "input", none));
   }
 
   @Test
   void aSpecIsBuiltWithItsLibraries() {
-    var x = int0("x");
+    var x = intField("x");
     List<Library> libraries = List.of(Library.of("Limits").with("top", 9));
     Runnable body = () -> read(x, range(0, library("Limits", "top")));
     assertEquals(9, spec(libraries, body).read("9").get(x));
@@ -523,7 +579,9 @@ class ReadingTest {
   void handlesPrintTheirPathsAndTypes() {
     assertEquals("a.b", int2("a.b").path());
     assertEquals("a.b: an int below 2 arrays", int2("a.b").toString());
-    assertEquals("r: a variant, optional", optionalVariant0("r").toString());
+    assertEquals("r: a variant, optional", optional(variantField("r")).toString());
+    assertEquals("a: an int below 1 array, optional", optionalInt1("a").toString());
+    assertEquals("a: an int below 1 array, optional as a whole", optional(int1("a")).toString());
   }
 
   /** {@code Field} is open to other classes, which read but do not build. */

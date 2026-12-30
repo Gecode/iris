@@ -4,20 +4,21 @@ import dev.gecode.iris.Value.RecordValue
 import dev.gecode.iris.build.IntField
 import dev.gecode.iris.build.RecordField
 import dev.gecode.iris.build.StringField
-import dev.gecode.iris.kotlin.build.int0
 import dev.gecode.iris.kotlin.build.int2
-import dev.gecode.iris.kotlin.build.optionalString0
+import dev.gecode.iris.kotlin.build.intField
+import dev.gecode.iris.kotlin.build.optional
 import dev.gecode.iris.kotlin.build.record1
 import dev.gecode.iris.kotlin.build.record2
+import dev.gecode.iris.kotlin.build.stringField
 import kotlin.Long
 import kotlin.LongArray
 import kotlin.String
 import kotlin.collections.List
 
 public object Jobshop {
-    public val name: StringField<String?> = optionalString0("name")
-    public val nJobs: IntField<Long> = int0("n_jobs")
-    public val nMachines: IntField<Long> = int0("n_machines")
+    public val name: StringField<String?> = optional(stringField("name"))
+    public val nJobs: IntField<Long> = intField("n_jobs")
+    public val nMachines: IntField<Long> = intField("n_machines")
     public val jobs: RecordField<List<RecordValue>> = record1("jobs")
     public val jobsSteps: RecordField<List<List<RecordValue>>> = record2("jobs.steps")
     public val jobsStepsMachine: IntField<List<LongArray>> = int2("jobs.steps.machine")

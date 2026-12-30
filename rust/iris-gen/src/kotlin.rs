@@ -86,24 +86,27 @@ fn handle_type(handle: HandleType, imports: &mut Imports) -> Type {
         _ => None,
     };
     let (package, name, lists) = match array {
-        Some(array) if handle.depth > 0 && !handle.optional => ("kotlin", array, handle.depth - 1),
+        Some(array) if handle.depth > 0 && !handle.nullable_elements() => {
+            ("kotlin", array, handle.depth - 1)
+        }
         _ => {
             let (package, name) = element(handle);
             (package, name, handle.depth)
         }
     };
     imports.add(&format!("{package}.{name}"));
-    let nullable = handle.optional;
+    // Whether what is below `lists` lists is nullable.
+    let nullable = |lists: usize| handle.nullable_elements() || handle.wrapped() && lists == 0;
     let mut value = Type {
-        nullable,
+        nullable: nullable(lists),
         ..Type::of(name)
     };
     if lists > 0 {
         imports.add("kotlin.collections.List");
     }
-    for _ in 0..lists {
+    for list in (0..lists).rev() {
         value = Type {
-            nullable,
+            nullable: nullable(list),
             ..Type::with("List", value)
         };
     }
@@ -116,5 +119,11 @@ fn factory(handle: HandleType, path: &[String], imports: &mut Imports) -> Node {
     imports.function(&name);
     let mut arguments = vec![Node::Atom(quoted(&path.join(".")))];
     arguments.extend(depth.map(|depth| Node::Atom(depth.to_string())));
-    Node::call(&name, arguments)
+    let call = Node::call(&name, arguments);
+    if handle.wrapped() {
+        imports.function("optional");
+        Node::call("optional", vec![call])
+    } else {
+        call
+    }
 }

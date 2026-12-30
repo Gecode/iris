@@ -56,12 +56,22 @@ fn java_type(handle: HandleType, qualified: bool) -> String {
         _ => None,
     };
     let (mut text, lists) = match primitive {
-        Some(array) if handle.depth > 0 && !handle.optional => (array.to_owned(), handle.depth - 1),
-        _ if handle.optional => (format!("{scope}@Nullable {name}"), handle.depth),
+        Some(array) if handle.depth > 0 && !handle.nullable_elements() => {
+            let array = if handle.wrapped() && handle.depth == 1 {
+                array.replace("[]", " @Nullable []")
+            } else {
+                array.to_owned()
+            };
+            (array, handle.depth - 1)
+        }
+        _ if handle.nullable_elements() || handle.wrapped() && handle.depth == 0 => {
+            (format!("{scope}@Nullable {name}"), handle.depth)
+        }
         _ => (format!("{scope}{name}"), handle.depth),
     };
-    for _ in 0..lists {
-        let nullable = if handle.optional { "@Nullable " } else { "" };
+    for list in 1..=lists {
+        let nullable = handle.nullable_elements() || handle.wrapped() && list == lists;
+        let nullable = if nullable { "@Nullable " } else { "" };
         text = format!("{nullable}List<{text}>");
     }
     format!("{class}<{text}>")
@@ -72,7 +82,12 @@ fn factory(handle: HandleType, path: &[String]) -> Node {
     let (name, depth) = handle.factory();
     let mut arguments = vec![Node::atom(quoted(&path.join(".")))];
     arguments.extend(depth.map(|depth| Node::atom(depth.to_string())));
-    Node::call(&name, arguments)
+    let call = Node::call(&name, arguments);
+    if handle.wrapped() {
+        Node::call("optional", vec![call])
+    } else {
+        call
+    }
 }
 
 /// The classes that generated code can name, with their packages.

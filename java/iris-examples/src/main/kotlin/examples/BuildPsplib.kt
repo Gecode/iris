@@ -14,18 +14,18 @@ import kotlin.io.path.Path
 /** The supersource, a job and the supersink. */
 private const val FEWEST_JOBS = 3L
 
-private val basedata = string0("basedata")
-private val seed = int0("seed")
-private val jobs = int0("jobs")
-private val horizon = int0("horizon")
-private val renewable = int0("renewable")
-private val nonrenewable = int0("nonrenewable")
-private val doubly = int0("doubly")
-private val actual = int0("actual")
-private val release = int0("release")
-private val due = int0("due")
-private val cost = int0("cost")
-private val mpm = int0("mpm")
+private val basedata = stringField("basedata")
+private val seed = intField("seed")
+private val jobs = intField("jobs")
+private val horizon = intField("horizon")
+private val renewable = intField("renewable")
+private val nonrenewable = intField("nonrenewable")
+private val doubly = intField("doubly")
+private val actual = intField("actual")
+private val release = intField("release")
+private val due = intField("due")
+private val cost = intField("cost")
+private val mpm = intField("mpm")
 private val precedence = record1("precedence")
 private val precedenceId = int1("precedence.id")
 private val successors = int2("precedence.successors")
@@ -36,7 +36,7 @@ private val demand = int2("requests.demand")
 private val capacity = int1("capacity")
 
 /** The number of a resource in a label, which the data does not have. */
-private val label = int0("k")
+private val label = intField("k")
 
 /**
  * Reads the single-mode files (.sm) of PSPLIB: a fixed header, the project's line, the successors

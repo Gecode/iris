@@ -13,10 +13,10 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 final class SpecBuilder {
-  static final RecordField<Value.VariantValue> formula = variant0("formula");
-  static final IntField<@Nullable Long> formulaVars = optionalInt0("formula.vars");
-  static final IntField<@Nullable Long> formulaN = optionalInt0("formula.n");
-  static final BigIntField<@Nullable BigInteger> formulaTop = optionalBigint0("formula.top");
+  static final RecordField<Value.VariantValue> formula = variantField("formula");
+  static final IntField<@Nullable Long> formulaVars = optional(intField("formula.vars"));
+  static final IntField<@Nullable Long> formulaN = optional(intField("formula.n"));
+  static final BigIntField<@Nullable BigInteger> formulaTop = optional(bigintField("formula.top"));
   static final RecordField<List<Value.RecordValue>> formulaClauses = record1("formula.clauses");
   static final BigIntField<@Nullable List<@Nullable BigInteger>> formulaClausesWeight =
       optionalBigint1("formula.clauses.weight");

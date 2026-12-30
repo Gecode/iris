@@ -9,11 +9,29 @@ import org.jspecify.annotations.Nullable;
  * @param path the names from the root of the result to the field
  * @param type the value type
  * @param depth the number of arrays on the way, those of the field itself included, or null if open
- * @param optional whether a successful read can leave a position absent
+ * @param presence where a successful read can leave the field absent
  * @param open whether the handle reads {@link Values} rather than plain Java values
  */
 record Handle(
-    List<String> path, HandleType type, @Nullable Integer depth, boolean optional, boolean open) {
+    List<String> path, HandleType type, @Nullable Integer depth, Presence presence, boolean open) {
+
+  /** Where a successful read can leave a field absent. */
+  enum Presence {
+    /** Nowhere. */
+    ALWAYS,
+    /** Before the first array of its path, so that the field is absent as a whole. */
+    WHOLE,
+    /** Anywhere, the elements of its arrays included. */
+    ANYWHERE
+  }
+
+  /** This handle, for a field that can be absent as a whole. */
+  Handle whole() {
+    if (presence != Presence.ALWAYS) {
+      throw new IllegalArgumentException("the handle of '" + text() + "' is optional already");
+    }
+    return new Handle(path, type, depth, Presence.WHOLE, open);
+  }
 
   /** The path as the text writes it. */
   String text() {

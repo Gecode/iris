@@ -48,7 +48,7 @@ class CallSitesTest {
   @Test
   void aFailedCheckNamesTheCheckInItsNestedBlock() {
     int[] at = new int[1];
-    var n = int0("n");
+    var n = intField("n");
     var m = int1("jobs.m");
     var machine = int2("jobs.steps.machine");
     Runnable step =
@@ -80,7 +80,7 @@ class CallSitesTest {
   @Test
   void aMissingInputNamesTheStatementThatRead() {
     int[] at = new int[1];
-    var n = int0("n");
+    var n = intField("n");
     Spec spec =
         spec(() -> {
           read(n, intType());
@@ -108,7 +108,7 @@ class CallSitesTest {
   @Test
   void aCatalogRejectionAndAWholeFileFailureNameTheirStatements() {
     int[] at = new int[1];
-    var n = int0("n");
+    var n = intField("n");
     Spec spec =
         spec(() ->
             instances(() -> {
@@ -129,7 +129,7 @@ class CallSitesTest {
 
   @Test
   void aFailureWithoutAStatementHasNoCallSite() {
-    Spec spec = spec(() -> read(int0("n"), intType()));
+    Spec spec = spec(() -> read(intField("n"), intType()));
     IrisException failure = readFails(spec, "1 2");
     assertEquals(ErrorCode.E_TRAILING_INPUT, failure.code());
     assertTrue(failure.callSite().isEmpty());
@@ -143,7 +143,7 @@ class CallSitesTest {
         spec(() -> {
           check(lit(true), "naïve ünïcode, 日本語 and 🙂");
           at[0] = next();
-          read(int0("x"), atLeast(1));
+          read(intField("x"), atLeast(1));
         });
     assertHere(readFails(spec, "0"), at[0]);
   }
@@ -151,7 +151,7 @@ class CallSitesTest {
   /** The same text, parsed and built, differs only in the call site. */
   @Test
   void aSpecParsedFromTextHasNoCallSites() {
-    var n = int0("n");
+    var n = intField("n");
     Builder builder =
         builder(() -> {
           read(n, intType());
@@ -171,7 +171,7 @@ class CallSitesTest {
 
   @Test
   void aCallSiteSurvivesSerialization() throws IOException, ClassNotFoundException {
-    IrisException failure = readFails(spec(() -> read(int0("n"), intType())), "word");
+    IrisException failure = readFails(spec(() -> read(intField("n"), intType())), "word");
     var bytes = new ByteArrayOutputStream();
     try (var out = new ObjectOutputStream(bytes)) {
       out.writeObject(failure);
@@ -194,7 +194,7 @@ class CallSitesTest {
 
   private static void readX(int[] at) {
     at[0] = next();
-    read(int0("x"), intType());
+    read(intField("x"), intType());
   }
 
   /** A layer marked {@link TrackCaller}, and the classes that it encloses, are skipped. */
@@ -222,7 +222,7 @@ class CallSitesTest {
   @TrackCaller
   private static final class Layer {
     static void positive(String path) {
-      read(int0(path), atLeast(1));
+      read(intField(path), atLeast(1));
     }
 
     private static final class Inner {
@@ -271,7 +271,7 @@ class CallSitesTest {
   @Test
   void everyStatementRecordsItsCall() {
     var e = new Expected();
-    var n = int0("n");
+    var n = intField("n");
     Runnable row =
         () -> {
           e.next("id: int");
@@ -285,7 +285,7 @@ class CallSitesTest {
               "a",
               () -> {
                 e.next("y: int");
-                read(optionalInt0("t.y"), intType());
+                read(optional(intField("t.y")), intType());
               });
           e.next("otherwise => b");
           otherwise("b", () -> lineOf("*"));
@@ -293,17 +293,17 @@ class CallSitesTest {
     Runnable arms =
         () -> {
           e.next("name: \"NAME\"");
-          arm(string0("name"), "NAME", word());
+          arm(stringField("name"), "NAME", word());
           e.next("_: \"SKIP\"");
           discardArm("SKIP", rest());
           e.next("optional box: \"BOX\"");
           arm(
-              optionalRecord0("box"),
+              optional(recordField("box")),
               "BOX",
               optional(),
               block(() -> {
                 e.next("w: int");
-                read(optionalInt0("box.w"), intType());
+                read(optional(intField("box.w")), intType());
               }));
         };
     Runnable body =
@@ -327,7 +327,7 @@ class CallSitesTest {
           e.next("_: int");
           discard(intType());
           e.next("m = n");
-          compute(int0("m"), n);
+          compute(intField("m"), n);
           e.next("let v");
           let("v", n.plus(1));
           e.next("check n");
@@ -345,12 +345,12 @@ class CallSitesTest {
           e.next("line {");
           readLine(() -> {
             e.next("z: int");
-            read(int0("z"), intType());
+            read(intField("z"), intType());
           });
           e.next("line of");
           lineOf("=");
           e.next("t: choice");
-          read(variant0("t"), choice(branches));
+          read(variantField("t"), choice(branches));
           e.next("sections");
           sections(untilEof(), arms);
         };
@@ -364,10 +364,10 @@ class CallSitesTest {
         builder(() -> {
           e.next("instances key id");
           instances(
-              key(string0("id")),
+              key(stringField("id")),
               () -> {
                 e.next("id: word");
-                read(string0("id"), word());
+                read(stringField("id"), word());
               });
         }));
   }

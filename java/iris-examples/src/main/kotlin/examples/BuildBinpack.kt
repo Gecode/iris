@@ -10,11 +10,11 @@ import dev.gecode.iris.kotlin.getValue
 import java.math.BigDecimal
 import kotlin.io.path.Path
 
-private val problems = int0("problems")
-private val name = string0("name")
-private val capacity = int0("capacity")
-private val n = int0("n")
-private val bestBins = int0("best_bins")
+private val problems = intField("problems")
+private val name = stringField("name")
+private val capacity = intField("capacity")
+private val n = intField("n")
+private val bestBins = intField("best_bins")
 private val sizes = int1("sizes")
 
 /**

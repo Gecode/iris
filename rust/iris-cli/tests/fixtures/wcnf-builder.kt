@@ -6,32 +6,33 @@ import dev.gecode.iris.kotlin.build.array
 import dev.gecode.iris.kotlin.build.arrayUntil
 import dev.gecode.iris.kotlin.build.atLeast
 import dev.gecode.iris.kotlin.build.bigintAtLeast
+import dev.gecode.iris.kotlin.build.bigintField
 import dev.gecode.iris.kotlin.build.choice
 import dev.gecode.iris.kotlin.build.eq
 import dev.gecode.iris.kotlin.build.int
 import dev.gecode.iris.kotlin.build.int2
+import dev.gecode.iris.kotlin.build.intField
 import dev.gecode.iris.kotlin.build.irisBuilder
 import dev.gecode.iris.kotlin.build.isTag
 import dev.gecode.iris.kotlin.build.le
 import dev.gecode.iris.kotlin.build.lt
 import dev.gecode.iris.kotlin.build.openArray
-import dev.gecode.iris.kotlin.build.optionalBigint0
+import dev.gecode.iris.kotlin.build.optional
 import dev.gecode.iris.kotlin.build.optionalBigint1
 import dev.gecode.iris.kotlin.build.optionalBool1
-import dev.gecode.iris.kotlin.build.optionalInt0
 import dev.gecode.iris.kotlin.build.optionalVariant1
 import dev.gecode.iris.kotlin.build.over
 import dev.gecode.iris.kotlin.build.rangeTo
 import dev.gecode.iris.kotlin.build.record1
 import dev.gecode.iris.kotlin.build.sum
 import dev.gecode.iris.kotlin.build.unaryMinus
-import dev.gecode.iris.kotlin.build.variant0
+import dev.gecode.iris.kotlin.build.variantField
 import java.math.BigInteger
 
-private val formula = variant0("formula")
-private val formulaVars = optionalInt0("formula.vars")
-private val formulaN = optionalInt0("formula.n")
-private val formulaTop = optionalBigint0("formula.top")
+private val formula = variantField("formula")
+private val formulaVars = optional(intField("formula.vars"))
+private val formulaN = optional(intField("formula.n"))
+private val formulaTop = optional(bigintField("formula.top"))
 private val formulaClauses = record1("formula.clauses")
 private val formulaClausesWeight = optionalBigint1("formula.clauses.weight")
 private val formulaClausesLiterals = int2("formula.clauses.literals")

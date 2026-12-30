@@ -130,65 +130,65 @@ class CompileTest {
         typesOfGet(
             """
             void m(Data data) {
-              data.get(int0("a"));
+              data.get(intField("a"));
               data.get(int1("a"));
               data.get(int3("a"));
               data.get(intN("a", 5));
-              data.get(optionalInt0("a"));
+              data.get(optional(intField("a")));
               data.get(optionalInt2("a"));
-              data.get(bigint0("a"));
+              data.get(bigintField("a"));
               data.get(bigint1("a"));
               data.get(bigint3("a"));
               data.get(bigintN("a", 5));
-              data.get(optionalBigint0("a"));
+              data.get(optional(bigintField("a")));
               data.get(optionalBigint2("a"));
-              data.get(float0("a"));
+              data.get(floatField("a"));
               data.get(float1("a"));
               data.get(float3("a"));
               data.get(floatN("a", 5));
-              data.get(optionalFloat0("a"));
+              data.get(optional(floatField("a")));
               data.get(optionalFloat2("a"));
-              data.get(bool0("a"));
+              data.get(boolField("a"));
               data.get(bool1("a"));
               data.get(bool3("a"));
               data.get(boolN("a", 5));
-              data.get(optionalBool0("a"));
+              data.get(optional(boolField("a")));
               data.get(optionalBool2("a"));
-              data.get(string0("a"));
+              data.get(stringField("a"));
               data.get(string1("a"));
               data.get(string3("a"));
               data.get(stringN("a", 5));
-              data.get(optionalString0("a"));
+              data.get(optional(stringField("a")));
               data.get(optionalString2("a"));
-              data.get(record0("a"));
+              data.get(recordField("a"));
               data.get(record1("a"));
               data.get(record3("a"));
               data.get(recordN("a", 5));
-              data.get(optionalRecord0("a"));
+              data.get(optional(recordField("a")));
               data.get(optionalRecord2("a"));
-              data.get(variant0("a"));
+              data.get(variantField("a"));
               data.get(variant1("a"));
               data.get(variant3("a"));
               data.get(variantN("a", 5));
-              data.get(optionalVariant0("a"));
+              data.get(optional(variantField("a")));
               data.get(optionalVariant2("a"));
-              data.get(intMatrix0("a"));
+              data.get(intMatrixField("a"));
               data.get(intMatrix1("a"));
               data.get(intMatrix3("a"));
               data.get(intMatrixN("a", 5));
-              data.get(optionalIntMatrix0("a"));
+              data.get(optional(intMatrixField("a")));
               data.get(optionalIntMatrix2("a"));
-              data.get(bigintMatrix0("a"));
+              data.get(bigintMatrixField("a"));
               data.get(bigintMatrix1("a"));
               data.get(bigintMatrix3("a"));
               data.get(bigintMatrixN("a", 5));
-              data.get(optionalBigintMatrix0("a"));
+              data.get(optional(bigintMatrixField("a")));
               data.get(optionalBigintMatrix2("a"));
-              data.get(floatMatrix0("a"));
+              data.get(floatMatrixField("a"));
               data.get(floatMatrix1("a"));
               data.get(floatMatrix3("a"));
               data.get(floatMatrixN("a", 5));
-              data.get(optionalFloatMatrix0("a"));
+              data.get(optional(floatMatrixField("a")));
               data.get(optionalFloatMatrix2("a"));
               data.get(dynamic("a"));
               data.get(new Shop().machine);
@@ -199,96 +199,96 @@ class CompileTest {
             }
             """);
     Map<String, String> expected = new LinkedHashMap<>();
-    expected.put("int0(\"a\")", "java.lang.Long");
+    expected.put("intField(\"a\")", "java.lang.Long");
     expected.put("int1(\"a\")", "long[]");
     expected.put("int3(\"a\")", "java.util.List<java.util.List<long[]>>");
     expected.put("intN(\"a\", 5)", "dev.gecode.iris.build.Values");
-    expected.put("optionalInt0(\"a\")", "java.lang.Long");
+    expected.put("optional(intField(\"a\"))", "java.lang.Long");
     expected.put(
         "optionalInt2(\"a\")",
         "java.util.List<java.util.@Nullable List<java.lang.@Nullable Long>>");
-    expected.put("bigint0(\"a\")", "java.math.BigInteger");
+    expected.put("bigintField(\"a\")", "java.math.BigInteger");
     expected.put("bigint1(\"a\")", "java.util.List<java.math.BigInteger>");
     expected.put(
         "bigint3(\"a\")", "java.util.List<java.util.List<java.util.List<java.math.BigInteger>>>");
     expected.put("bigintN(\"a\", 5)", "dev.gecode.iris.build.Values");
-    expected.put("optionalBigint0(\"a\")", "java.math.BigInteger");
+    expected.put("optional(bigintField(\"a\"))", "java.math.BigInteger");
     expected.put(
         "optionalBigint2(\"a\")",
         "java.util.List<java.util.@Nullable List<java.math.@Nullable BigInteger>>");
-    expected.put("float0(\"a\")", "java.lang.Double");
+    expected.put("floatField(\"a\")", "java.lang.Double");
     expected.put("float1(\"a\")", "double[]");
     expected.put("float3(\"a\")", "java.util.List<java.util.List<double[]>>");
     expected.put("floatN(\"a\", 5)", "dev.gecode.iris.build.Values");
-    expected.put("optionalFloat0(\"a\")", "java.lang.Double");
+    expected.put("optional(floatField(\"a\"))", "java.lang.Double");
     expected.put(
         "optionalFloat2(\"a\")",
         "java.util.List<java.util.@Nullable List<java.lang.@Nullable Double>>");
-    expected.put("bool0(\"a\")", "java.lang.Boolean");
+    expected.put("boolField(\"a\")", "java.lang.Boolean");
     expected.put("bool1(\"a\")", "java.util.List<java.lang.Boolean>");
     expected.put(
         "bool3(\"a\")", "java.util.List<java.util.List<java.util.List<java.lang.Boolean>>>");
     expected.put("boolN(\"a\", 5)", "dev.gecode.iris.build.Values");
-    expected.put("optionalBool0(\"a\")", "java.lang.Boolean");
+    expected.put("optional(boolField(\"a\"))", "java.lang.Boolean");
     expected.put(
         "optionalBool2(\"a\")",
         "java.util.List<java.util.@Nullable List<java.lang.@Nullable Boolean>>");
-    expected.put("string0(\"a\")", "java.lang.String");
+    expected.put("stringField(\"a\")", "java.lang.String");
     expected.put("string1(\"a\")", "java.util.List<java.lang.String>");
     expected.put(
         "string3(\"a\")", "java.util.List<java.util.List<java.util.List<java.lang.String>>>");
     expected.put("stringN(\"a\", 5)", "dev.gecode.iris.build.Values");
-    expected.put("optionalString0(\"a\")", "java.lang.String");
+    expected.put("optional(stringField(\"a\"))", "java.lang.String");
     expected.put(
         "optionalString2(\"a\")",
         "java.util.List<java.util.@Nullable List<java.lang.@Nullable String>>");
-    expected.put("record0(\"a\")", "dev.gecode.iris.Value.RecordValue");
+    expected.put("recordField(\"a\")", "dev.gecode.iris.Value.RecordValue");
     expected.put("record1(\"a\")", "java.util.List<dev.gecode.iris.Value.RecordValue>");
     expected.put(
         "record3(\"a\")",
         "java.util.List<java.util.List<java.util.List<dev.gecode.iris.Value.RecordValue>>>");
     expected.put("recordN(\"a\", 5)", "dev.gecode.iris.build.Values");
-    expected.put("optionalRecord0(\"a\")", "dev.gecode.iris.Value.RecordValue");
+    expected.put("optional(recordField(\"a\"))", "dev.gecode.iris.Value.RecordValue");
     expected.put(
         "optionalRecord2(\"a\")",
         "java.util.List<java.util.@Nullable List<dev.gecode.iris.Value.@Nullable RecordValue>>");
-    expected.put("variant0(\"a\")", "dev.gecode.iris.Value.VariantValue");
+    expected.put("variantField(\"a\")", "dev.gecode.iris.Value.VariantValue");
     expected.put("variant1(\"a\")", "java.util.List<dev.gecode.iris.Value.VariantValue>");
     expected.put(
         "variant3(\"a\")",
         "java.util.List<java.util.List<java.util.List<dev.gecode.iris.Value.VariantValue>>>");
     expected.put("variantN(\"a\", 5)", "dev.gecode.iris.build.Values");
-    expected.put("optionalVariant0(\"a\")", "dev.gecode.iris.Value.VariantValue");
+    expected.put("optional(variantField(\"a\"))", "dev.gecode.iris.Value.VariantValue");
     expected.put(
         "optionalVariant2(\"a\")",
         "java.util.List<java.util.@Nullable List<dev.gecode.iris.Value.@Nullable VariantValue>>");
-    expected.put("intMatrix0(\"a\")", "dev.gecode.iris.Value.MatrixValue");
+    expected.put("intMatrixField(\"a\")", "dev.gecode.iris.Value.MatrixValue");
     expected.put("intMatrix1(\"a\")", "java.util.List<dev.gecode.iris.Value.MatrixValue>");
     expected.put(
         "intMatrix3(\"a\")",
         "java.util.List<java.util.List<java.util.List<dev.gecode.iris.Value.MatrixValue>>>");
     expected.put("intMatrixN(\"a\", 5)", "dev.gecode.iris.build.Values");
-    expected.put("optionalIntMatrix0(\"a\")", "dev.gecode.iris.Value.MatrixValue");
+    expected.put("optional(intMatrixField(\"a\"))", "dev.gecode.iris.Value.MatrixValue");
     expected.put(
         "optionalIntMatrix2(\"a\")",
         "java.util.List<java.util.@Nullable List<dev.gecode.iris.Value.@Nullable MatrixValue>>");
-    expected.put("bigintMatrix0(\"a\")", "dev.gecode.iris.Value.MatrixValue");
+    expected.put("bigintMatrixField(\"a\")", "dev.gecode.iris.Value.MatrixValue");
     expected.put("bigintMatrix1(\"a\")", "java.util.List<dev.gecode.iris.Value.MatrixValue>");
     expected.put(
         "bigintMatrix3(\"a\")",
         "java.util.List<java.util.List<java.util.List<dev.gecode.iris.Value.MatrixValue>>>");
     expected.put("bigintMatrixN(\"a\", 5)", "dev.gecode.iris.build.Values");
-    expected.put("optionalBigintMatrix0(\"a\")", "dev.gecode.iris.Value.MatrixValue");
+    expected.put("optional(bigintMatrixField(\"a\"))", "dev.gecode.iris.Value.MatrixValue");
     expected.put(
         "optionalBigintMatrix2(\"a\")",
         "java.util.List<java.util.@Nullable List<dev.gecode.iris.Value.@Nullable MatrixValue>>");
-    expected.put("floatMatrix0(\"a\")", "dev.gecode.iris.Value.MatrixValue");
+    expected.put("floatMatrixField(\"a\")", "dev.gecode.iris.Value.MatrixValue");
     expected.put("floatMatrix1(\"a\")", "java.util.List<dev.gecode.iris.Value.MatrixValue>");
     expected.put(
         "floatMatrix3(\"a\")",
         "java.util.List<java.util.List<java.util.List<dev.gecode.iris.Value.MatrixValue>>>");
     expected.put("floatMatrixN(\"a\", 5)", "dev.gecode.iris.build.Values");
-    expected.put("optionalFloatMatrix0(\"a\")", "dev.gecode.iris.Value.MatrixValue");
+    expected.put("optional(floatMatrixField(\"a\"))", "dev.gecode.iris.Value.MatrixValue");
     expected.put(
         "optionalFloatMatrix2(\"a\")",
         "java.util.List<java.util.@Nullable List<dev.gecode.iris.Value.@Nullable MatrixValue>>");
@@ -303,19 +303,19 @@ class CompileTest {
         errors(
             """
             void m(Data data) {
-              long fine = data.get(int0("a"));
-              String type = data.get(int0("a"));
+              long fine = data.get(intField("a"));
+              String type = data.get(intField("a"));
               long[] depth = data.get(int2("a"));
               long scalar = data.get(int1("a"));
               List<long[]> rows = data.get(float2("a"));
               List<String> strings = data.get(string2("a"));
-              read(int0("x"), word());
-              IntField<Long> field = string0("x");
+              read(intField("x"), word());
+              IntField<Long> field = stringField("x");
               Params.of().with(intParam("n"), "3");
               IntExpr text = lit("a").plus(1);
               IntExpr mixed = lit(1).plus(lit(1.5));
-              BoolExpr kinds = int0("a").eq(string0("b"));
-              check(int0("a"), "an int is no condition");
+              BoolExpr kinds = intField("a").eq(stringField("b"));
+              check(intField("a"), "an int is no condition");
             }
             """);
     assertEquals(
@@ -355,8 +355,8 @@ class CompileTest {
         """
         @NullMarked
         class Optional {
-          static final StringField<@Nullable String> name = optionalString0("name");
-          static final StringField<String> label = string0("label");
+          static final StringField<@Nullable String> name = optional(stringField("name"));
+          static final StringField<String> label = stringField("label");
           static final DynField open = dynamic("open");
 
           int readOptional(Data data) {

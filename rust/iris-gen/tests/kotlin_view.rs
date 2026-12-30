@@ -28,7 +28,9 @@ fn each_handle_type_gives_its_kotlin_type() {
                   xs: [1] { p: word }\n\
                   c: choice {\n  \"a\" => a { x: int, y: int }\n  \"b\" => b { x: int, y: word }\n}\n\
                   sections until eof {\n  optional s: \"S\" word\n  \
-                  optional o: \"O\" { v: [1] [1] int }\n}\nt = true\n";
+                  optional o: \"O\" { v: [1] [1] int }\n  \
+                  optional w: after \"W\" [1] float\n}\nt = true\n\
+                  d: [1] choice {\n  \"a\" => a { u: [1] int }\n  \"b\" => b { z: word }\n}\n";
     let expected = format!(
         "{HEADER}
 import dev.gecode.iris.Value.MatrixValue
@@ -43,18 +45,21 @@ import dev.gecode.iris.build.IntMatrixField
 import dev.gecode.iris.build.RecordField
 import dev.gecode.iris.build.StringField
 import dev.gecode.iris.kotlin.build.bigint1
-import dev.gecode.iris.kotlin.build.bool0
+import dev.gecode.iris.kotlin.build.boolField
 import dev.gecode.iris.kotlin.build.dynamic
 import dev.gecode.iris.kotlin.build.float1
-import dev.gecode.iris.kotlin.build.int0
 import dev.gecode.iris.kotlin.build.int2
-import dev.gecode.iris.kotlin.build.intMatrix0
+import dev.gecode.iris.kotlin.build.intField
+import dev.gecode.iris.kotlin.build.intMatrixField
+import dev.gecode.iris.kotlin.build.optional
 import dev.gecode.iris.kotlin.build.optionalInt2
-import dev.gecode.iris.kotlin.build.optionalRecord0
-import dev.gecode.iris.kotlin.build.optionalString0
+import dev.gecode.iris.kotlin.build.optionalString1
 import dev.gecode.iris.kotlin.build.record1
+import dev.gecode.iris.kotlin.build.recordField
 import dev.gecode.iris.kotlin.build.string1
-import dev.gecode.iris.kotlin.build.variant0
+import dev.gecode.iris.kotlin.build.stringField
+import dev.gecode.iris.kotlin.build.variant1
+import dev.gecode.iris.kotlin.build.variantField
 import java.math.BigInteger
 import kotlin.Boolean
 import kotlin.DoubleArray
@@ -64,20 +69,24 @@ import kotlin.String
 import kotlin.collections.List
 
 public object Test {{
-    public val n: IntField<Long> = int0(\"n\")
+    public val n: IntField<Long> = intField(\"n\")
     public val a: FloatField<DoubleArray> = float1(\"a\")
     public val k: IntField<List<LongArray>> = int2(\"k\")
-    public val m: IntMatrixField<MatrixValue> = intMatrix0(\"m\")
+    public val m: IntMatrixField<MatrixValue> = intMatrixField(\"m\")
     public val b: BigIntField<List<BigInteger>> = bigint1(\"b\")
     public val xs: RecordField<List<RecordValue>> = record1(\"xs\")
-    public val c: RecordField<VariantValue> = variant0(\"c\")
-    public val s: StringField<String?> = optionalString0(\"s\")
-    public val o: RecordField<RecordValue?> = optionalRecord0(\"o\")
-    public val t: BoolField<Boolean> = bool0(\"t\")
+    public val c: RecordField<VariantValue> = variantField(\"c\")
+    public val s: StringField<String?> = optional(stringField(\"s\"))
+    public val o: RecordField<RecordValue?> = optional(recordField(\"o\"))
+    public val w: FloatField<DoubleArray?> = optional(float1(\"w\"))
+    public val t: BoolField<Boolean> = boolField(\"t\")
+    public val d: RecordField<List<VariantValue>> = variant1(\"d\")
     public val xsP: StringField<List<String>> = string1(\"xs.p\")
-    public val cX: IntField<Long> = int0(\"c.x\")
+    public val cX: IntField<Long> = intField(\"c.x\")
     public val cY: DynField = dynamic(\"c.y\")
-    public val oV: IntField<List<List<Long?>?>?> = optionalInt2(\"o.v\")
+    public val oV: IntField<List<LongArray>?> = optional(int2(\"o.v\"))
+    public val dU: IntField<List<List<Long?>?>?> = optionalInt2(\"d.u\")
+    public val dZ: StringField<List<String?>?> = optionalString1(\"d.z\")
 }}
 "
     );
@@ -109,7 +118,7 @@ fn a_field_that_is_a_record_or_a_choice_is_dynamic() {
         text.contains(" cV: DynField = dynamic(\"c.v\")\n"),
         "{text}"
     );
-    let nested = " cVX: IntField<Long> = int0(\"c.v.x\")\n";
+    let nested = " cVX: IntField<Long> = intField(\"c.v.x\")\n";
     assert!(text.contains(nested), "{text}");
 }
 
@@ -138,7 +147,7 @@ fn the_object_is_named_after_the_spec_file() {
 fn names_are_camel_case_and_leave_reserved_names() {
     let text = code(
         "do: int\nin: int\nval: int\nargs: int\nspec: int\nto_string: int\n\
-         int0: int\naB: int\n_c: int\nField: int\nHTTPPort: int\n",
+         int_field: int\nint2: int\naB: int\n_c: int\nField: int\nHTTPPort: int\n",
     );
     for (identifier, field) in [
         ("doField", "do"),
@@ -147,13 +156,14 @@ fn names_are_camel_case_and_leave_reserved_names() {
         ("args", "args"),
         ("spec", "spec"),
         ("toString", "to_string"),
-        ("int0Field", "int0"),
+        ("intFieldField", "int_field"),
+        ("int2Field", "int2"),
         ("aB", "aB"),
         ("c", "_c"),
         ("field", "Field"),
         ("httpPort", "HTTPPort"),
     ] {
-        let line = format!("    public val {identifier}: IntField<Long> = int0(\"{field}\")\n");
+        let line = format!("    public val {identifier}: IntField<Long> = intField(\"{field}\")\n");
         assert!(text.contains(&line), "{line}in\n{text}");
     }
 }
@@ -184,13 +194,13 @@ fn a_declaration_breaks_as_ktfmt_breaks_it() {
     // A break after `=`.
     let name = "y".repeat(40);
     assert!(code(&format!("{name}: int\n")).contains(&format!(
-        "    public val {name}: IntField<Long> =\n        int0(\"{name}\")\n"
+        "    public val {name}: IntField<Long> =\n        intField(\"{name}\")\n"
     )));
 
     // The arguments go one level in, and end in a comma if there are several.
     let name = format!("z{}", "_".repeat(90));
     assert!(code(&format!("{name}: int\n")).contains(&format!(
-        " z: IntField<Long> =\n        int0(\n            \"{name}\"\n        )\n"
+        " z: IntField<Long> =\n        intField(\n            \"{name}\"\n        )\n"
     )));
     let source = format!("{name}: {}int\n", "[1] ".repeat(4));
     assert!(code(&source).contains(&format!(

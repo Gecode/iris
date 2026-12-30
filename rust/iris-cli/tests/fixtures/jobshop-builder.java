@@ -7,7 +7,7 @@ import dev.gecode.iris.build.RecordField;
 import java.util.List;
 
 final class SpecBuilder {
-  static final IntField<Long> n = int0("n");
+  static final IntField<Long> n = intField("n");
   static final RecordField<List<Value.RecordValue>> jobs = record1("jobs");
   static final IntField<long[]> jobsM = int1("jobs.m");
   static final RecordField<List<List<Value.RecordValue>>> jobsSteps = record2("jobs.steps");

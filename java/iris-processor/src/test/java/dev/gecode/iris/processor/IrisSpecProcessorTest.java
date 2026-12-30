@@ -168,13 +168,13 @@ class IrisSpecProcessorTest {
                   "formats/jobshop/jobshop.iris");
 
           /** The field {@code name}. */
-          public static final StringField<java.lang.@Nullable String> name = optionalString0("name");
+          public static final StringField<java.lang.@Nullable String> name = optional(stringField("name"));
 
           /** The field {@code n_jobs}. */
-          public static final IntField<java.lang.Long> nJobs = int0("n_jobs");
+          public static final IntField<java.lang.Long> nJobs = intField("n_jobs");
 
           /** The field {@code n_machines}. */
-          public static final IntField<java.lang.Long> nMachines = int0("n_machines");
+          public static final IntField<java.lang.Long> nMachines = intField("n_machines");
 
           /** The field {@code jobs}. */
           public static final RecordField<List<Value.RecordValue>> jobs = record1("jobs");
@@ -358,16 +358,15 @@ class IrisSpecProcessorTest {
     String handles = generated("NamesHandles.java");
     for (String declaration :
         List.of(
-            "IntField<java.lang.Long> doField = int0(\"do\");",
-            "IntField<java.lang.Long> specField = int0(\"spec\");",
-            "IntField<java.lang.Long> readerField = int0(\"reader\");",
-            "IntField<java.lang.Long> hashCode = int0(\"hash_code\");",
-            "IntField<java.lang.Long> javaField = int0(\"java\");",
-            "IntField<java.lang.Long> e1 = int0(\"e1\");",
-            "IntField<java.lang.Long> aB = int0(\"a_b\");",
-            "IntField<java.lang.Long> wait = int0(\"wait\");",
-            "StringField<@Nullable List<java.lang.@Nullable String>> maybe ="
-                + " optionalString1(\"maybe\");")) {
+            "IntField<java.lang.Long> doField = intField(\"do\");",
+            "IntField<java.lang.Long> specField = intField(\"spec\");",
+            "IntField<java.lang.Long> readerField = intField(\"reader\");",
+            "IntField<java.lang.Long> hashCode = intField(\"hash_code\");",
+            "IntField<java.lang.Long> javaField = intField(\"java\");",
+            "IntField<java.lang.Long> e1 = intField(\"e1\");",
+            "IntField<java.lang.Long> aB = intField(\"a_b\");",
+            "IntField<java.lang.Long> wait = intField(\"wait\");",
+            "StringField<@Nullable List<java.lang.String>> maybe = optional(string1(\"maybe\"));")) {
       // A declaration too wide for a line breaks after its '='.
       assertTrue(
           handles
@@ -621,7 +620,7 @@ class IrisSpecProcessorTest {
         "package hostile;\n\n@dev.gecode.iris.processor.IrisSpec(\"kinds.iris\")\npublic class Kinds {}\n");
     var compilation = compile(List.of(), sources.toArray(String[]::new));
     assertTrue(compilation.success(), compilation.messages().toString());
-    assertTrue(generated("hostile/KindsHandles.java").contains(" javaField = int0(\"java\");"));
+    assertTrue(generated("hostile/KindsHandles.java").contains(" javaField = intField(\"java\");"));
     try (URLClassLoader loader = compiledClasses()) {
       Class<?> handles = Class.forName("hostile.KindsHandles", true, loader);
       var reader = (RecordReader<?>) handles.getField("reader").get(null);

@@ -83,8 +83,10 @@ class ApiTest {
     }
 
     /**
-     * A view calls the factories by the rule that this test follows: the kind, `optional` before it
-     * for a field that can be absent, and the number of arrays, up to which each depth has a type.
+     * A generated program calls the factories by the rule that this test follows: the kind and the
+     * number of arrays, up to which each depth has a type, or `Field` for none. `optional` around
+     * the call is for a field that can be absent as a whole, and in its name for one that can be
+     * absent below an array.
      */
     @Test
     fun theFactoriesOfHandlesFollowOneRule() {
@@ -109,14 +111,20 @@ class ApiTest {
                     } else {
                         listOf(value) + arrays("List<$value>", "")
                     }
-                val absent = listOf("$value?") + arrays("List<$value?>?", "?")
+                val absent = arrays("List<$value?>?", "?")
                 val optional = "optional" + name.replaceFirstChar(Char::uppercase)
-                present.mapIndexed { depth, type -> "$name$depth(path: String): $field<$type>" } +
-                    absent.mapIndexed { depth, type ->
-                        "$optional$depth(path: String): $field<$type>"
+                present.mapIndexed { depth, type ->
+                    "$name${if (depth == 0) "Field" else depth}(path: String): $field<$type>"
+                } +
+                    absent.mapIndexed { index, type ->
+                        "$optional${index + 1}(path: String): $field<$type>"
                     } +
                     "${name}N(path: String, depth: Int): $field<Values>"
-            } + "dynamic(path: String): DynField"
+            } +
+                kinds
+                    .map { (_, field) -> "<V : Any> optional(field: $field<V>): $field<V?>" }
+                    .distinct() +
+                "dynamic(path: String): DynField"
         val factories = facades("build/").single { it.simpleName == "HandlesKt" }
         // `path` joins names for a helper of the builder and makes no handle.
         val actual = signatures(factories).lines().drop(1).filter { !it.startsWith("  fun path(") }

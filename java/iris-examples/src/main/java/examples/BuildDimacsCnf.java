@@ -14,8 +14,8 @@ import java.util.List;
  * across lines.
  */
 public final class BuildDimacsCnf {
-  public static final IntField<Long> vars = int0("vars");
-  public static final IntField<Long> n = int0("n");
+  public static final IntField<Long> vars = intField("vars");
+  public static final IntField<Long> n = intField("n");
   public static final IntField<List<long[]>> clauses = int2("clauses");
 
   public static final Spec spec = spec(BuildDimacsCnf::cnf);

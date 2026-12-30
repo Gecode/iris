@@ -15,16 +15,16 @@ import dev.gecode.iris.kotlin.toLongArray
 import java.math.BigInteger
 import kotlin.io.path.Path
 
-private val formula = variant0("formula")
+private val formula = variantField("formula")
 
 // Both forms have clauses with literals, so these handles read either.
 private val clauses = record1("formula.clauses")
 private val literals = int2("formula.clauses.literals")
 
 // The legacy form, absent from the current one.
-private val vars = optionalInt0("formula.vars")
-private val n = optionalInt0("formula.n")
-private val top = optionalBigint0("formula.top")
+private val vars = optional(intField("formula.vars"))
+private val n = optional(intField("formula.n"))
+private val top = optional(bigintField("formula.top"))
 private val weight = optionalBigint1("formula.clauses.weight")
 private val hard = optionalBool1("formula.clauses.hard")
 

@@ -210,8 +210,8 @@ runtime class path.
 ```kotlin
 import dev.gecode.iris.kotlin.build.*
 
-private val nJobs = int0("n_jobs")
-private val nMachines = int0("n_machines")
+private val nJobs = intField("n_jobs")
+private val nMachines = intField("n_machines")
 private val steps = record2("jobs.steps")
 private val machine = int2("jobs.steps.machine")
 private val duration = int2("jobs.steps.duration")
@@ -232,7 +232,7 @@ val machines: List<LongArray> = spec.read(text)[machine]
 ```
 
 A handle names a field by its result path, as `iris gen --lang kotlin` prints
-it, and has the Kotlin type of the read: `optionalInt0("best")` is an
+it, and has the Kotlin type of the read: `optional(intField("best"))` is an
 `IntField<Long?>`. `irisBuilder` gives the `Builder`, whose `source()` is the
 text of the reader spec and whose `build(libraries)` takes library
 declarations.

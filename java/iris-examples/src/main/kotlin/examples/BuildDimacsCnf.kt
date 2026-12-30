@@ -4,8 +4,8 @@ import dev.gecode.iris.Spec
 import dev.gecode.iris.kotlin.build.*
 import kotlin.io.path.Path
 
-private val vars = int0("vars")
-private val n = int0("n")
+private val vars = intField("vars")
+private val n = intField("n")
 private val clauses = int2("clauses")
 
 /**

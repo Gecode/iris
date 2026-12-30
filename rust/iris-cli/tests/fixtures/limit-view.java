@@ -5,7 +5,7 @@ import static dev.gecode.iris.build.Iris.*;
 import dev.gecode.iris.build.IntField;
 
 public final class Limit {
-  public static final IntField<java.lang.Long> n = int0("n");
+  public static final IntField<java.lang.Long> n = intField("n");
   public static final IntField<long[]> values = int1("values");
 
   private Limit() {}

@@ -30,9 +30,9 @@ class CompileTest {
             import dev.gecode.iris.build.IntField
             import dev.gecode.iris.kotlin.build.*
 
-            private val n = int0("n")
+            private val n = intField("n")
             private val x = float1("x")
-            private val w = optionalString0("w")
+            private val w = optional(stringField("w"))
             private val ws = optionalString1("ws")
 
             """
@@ -94,7 +94,7 @@ class CompileTest {
     @Test
     fun aHandleOfAnotherTypeIsRejected() {
         assertFails(
-            "private val wrong: FloatField<Double> = int0(\"n\")",
+            "private val wrong: FloatField<Double> = intField(\"n\")",
             "expected 'FloatField<Double>', actual 'IntField<Long>'",
         )
         assertStatementFails("read(n, float())", "argument type mismatch")
@@ -105,7 +105,7 @@ class CompileTest {
     @Test
     fun aComparisonOfAStringWithANumberIsRejected() {
         assertStatementFails(
-            "check(string0(\"s\") lt 1, \"\")",
+            "check(stringField(\"s\") lt 1, \"\")",
             "none of the following candidates is applicable",
         )
     }
@@ -115,9 +115,9 @@ class CompileTest {
         val receiver = "cannot be called in this context with an implicit receiver"
         assertStatementFails("instances { comment(\"#\") }", receiver)
         assertStatementFails("sections(untilEof()) { read(n, int()) }", receiver)
-        assertStatementFails("read(variant0(\"t\"), choice()) { expect(\"x\") }", receiver)
+        assertStatementFails("read(variantField(\"t\"), choice()) { expect(\"x\") }", receiver)
         assertStatementFails(
-            "read(record0(\"r\"), array(2)) { whenToken(\"a\", \"a\") {} }",
+            "read(recordField(\"r\"), array(2)) { whenToken(\"a\", \"a\") {} }",
             "unresolved reference 'whenToken'",
         )
     }

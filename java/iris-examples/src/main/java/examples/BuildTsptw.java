@@ -20,8 +20,8 @@ import java.util.Objects;
  * then one line per node with the times when it opens and closes. The depot comes first.
  */
 public final class BuildTsptw {
-  public static final IntField<Long> n = int0("n");
-  public static final IntMatrixField<Value.MatrixValue> dist = intMatrix0("dist");
+  public static final IntField<Long> n = intField("n");
+  public static final IntMatrixField<Value.MatrixValue> dist = intMatrixField("dist");
   public static final RecordField<List<Value.RecordValue>> nodes = record1("nodes");
   public static final IntField<long[]> ready = int1("nodes.ready");
   public static final IntField<long[]> due = int1("nodes.due");

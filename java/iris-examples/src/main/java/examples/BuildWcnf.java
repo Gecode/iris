@@ -25,16 +25,16 @@ import org.jspecify.annotations.Nullable;
  * sums are exact integers of any size.
  */
 public final class BuildWcnf {
-  public static final RecordField<Value.VariantValue> formula = variant0("formula");
+  public static final RecordField<Value.VariantValue> formula = variantField("formula");
 
   // Both forms have clauses with literals, so these handles read either.
   public static final RecordField<List<Value.RecordValue>> clauses = record1("formula.clauses");
   public static final IntField<List<long[]>> literals = int2("formula.clauses.literals");
 
   // The legacy form, absent from the current one.
-  public static final IntField<@Nullable Long> vars = optionalInt0("formula.vars");
-  public static final IntField<@Nullable Long> n = optionalInt0("formula.n");
-  public static final BigIntField<@Nullable BigInteger> top = optionalBigint0("formula.top");
+  public static final IntField<@Nullable Long> vars = optional(intField("formula.vars"));
+  public static final IntField<@Nullable Long> n = optional(intField("formula.n"));
+  public static final BigIntField<@Nullable BigInteger> top = optional(bigintField("formula.top"));
   public static final BigIntField<@Nullable List<@Nullable BigInteger>> weight =
       optionalBigint1("formula.clauses.weight");
   public static final BoolField<@Nullable List<@Nullable Boolean>> hard =

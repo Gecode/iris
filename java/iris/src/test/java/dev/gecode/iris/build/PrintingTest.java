@@ -24,7 +24,7 @@ class PrintingTest {
 
   @Test
   void theOpeningJobShop() {
-    var n = int0("n");
+    var n = intField("n");
     var m = int1("jobs.m");
     var machine = int2("jobs.steps.machine");
     prints(
@@ -60,7 +60,7 @@ class PrintingTest {
   void settingsAndParameters() {
     var k = intParam("k");
     var scale = floatParam("scale");
-    var x = int0("x");
+    var x = intField("x");
     prints(
         """
         format "demo"
@@ -89,7 +89,7 @@ class PrintingTest {
           param(stringParam("mode"), oneOf("a", "b").withDefault("a"));
           param(intParam("level"), range(1, 9).withDefault(2));
           read(x, range(0, k));
-          compute(float0("y"), lit(2.0).times(scale));
+          compute(floatField("y"), lit(2.0).times(scale));
           check(x.le(k), "too big");
         });
   }
@@ -115,28 +115,28 @@ class PrintingTest {
         o: decimal places 3 > -1
         """,
         () -> {
-          read(int0("a"), intType().subtract(1));
-          read(int0("b"), below(5));
-          read(int0("c"), atMost(5));
-          read(int0("d"), atLeast(-3).below(3));
-          read(bigint0("e"), bigintType());
-          read(int0("f"), decimal(2));
-          read(int0("g"), decimal(2).le(500));
-          read(int0("h"), decimal(1).within(atLeast(0).below(10)));
-          read(string0("i"), word());
-          read(string0("j"), oneOf("a", "b"));
-          read(int0("k"), oneOf("x", "y").asIndicesFrom(1));
-          read(string0("l"), line(rest()));
-          read(int0("m"), atLeast(0).subtract(1));
-          read(int0("n"), decimal(3).lt(int0("a")));
-          read(int0("o"), decimal(3).gt(-1));
+          read(intField("a"), intType().subtract(1));
+          read(intField("b"), below(5));
+          read(intField("c"), atMost(5));
+          read(intField("d"), atLeast(-3).below(3));
+          read(bigintField("e"), bigintType());
+          read(intField("f"), decimal(2));
+          read(intField("g"), decimal(2).le(500));
+          read(intField("h"), decimal(1).within(atLeast(0).below(10)));
+          read(stringField("i"), word());
+          read(stringField("j"), oneOf("a", "b"));
+          read(intField("k"), oneOf("x", "y").asIndicesFrom(1));
+          read(stringField("l"), line(rest()));
+          read(intField("m"), atLeast(0).subtract(1));
+          read(intField("n"), decimal(3).lt(intField("a")));
+          read(intField("o"), decimal(3).gt(-1));
         });
   }
 
   @Test
   void rangesReadTheTypeOfTheirEnds() {
-    var lo = float0("lo");
-    var big = bigint0("big");
+    var lo = floatField("lo");
+    var big = bigintField("big");
     prints(
         """
         lo: float
@@ -151,18 +151,18 @@ class PrintingTest {
         () -> {
           read(lo, floatType());
           read(big, bigintType());
-          read(float0("x"), floatRange(lo, 1.5));
-          read(float0("y"), floatBelow(0));
-          read(bigint0("z"), bigintAtLeast(1).below(9));
-          read(bigint0("u"), bigintAtLeast(BigInteger.ONE).below(big));
-          read(bigint0("v"), bigintAtLeast(big));
-          read(bigint0("w"), bigintAtMost(big.plus(1)));
+          read(floatField("x"), floatRange(lo, 1.5));
+          read(floatField("y"), floatBelow(0));
+          read(bigintField("z"), bigintAtLeast(1).below(9));
+          read(bigintField("u"), bigintAtLeast(BigInteger.ONE).below(big));
+          read(bigintField("v"), bigintAtLeast(big));
+          read(bigintField("w"), bigintAtMost(big.plus(1)));
         });
   }
 
   @Test
   void arraysAndTheirCounts() {
-    var n = int0("n");
+    var n = intField("n");
     prints(
         """
         n: int
@@ -198,8 +198,8 @@ class PrintingTest {
 
   @Test
   void matricesAndLayouts() {
-    var n = int0("n");
-    var layout = string0("layout");
+    var n = intField("n");
+    var layout = stringField("layout");
     prints(
         """
         n: int
@@ -215,16 +215,16 @@ class PrintingTest {
         """,
         () -> {
           read(n, intType());
-          read(intMatrix0("a"), matrix(n, n, intType()));
-          read(floatMatrix0("b"), matrix(n, lit(2), floatType()).strict());
-          read(intMatrix0("c"), matrix(n, n, intType()).wrapped());
+          read(intMatrixField("a"), matrix(n, n, intType()));
+          read(floatMatrixField("b"), matrix(n, lit(2), floatType()).strict());
+          read(intMatrixField("c"), matrix(n, n, intType()).wrapped());
           read(
               layout,
               layouts(
                   layout("FULL", Layout.Packing.FULL),
                   layout("LOWER_ROW", Layout.Packing.LOWER_DIAGONAL_BY_ROWS)));
-          read(intMatrix0("d"), matrix(n, n, intType()).layout(layout));
-          read(bigintMatrix0("e"), matrix(n, n, bigintType()));
+          read(intMatrixField("d"), matrix(n, n, intType()).layout(layout));
+          read(bigintMatrixField("e"), matrix(n, n, bigintType()));
         });
   }
 
@@ -248,7 +248,7 @@ class PrintingTest {
           "UPPER_DIAGONAL_BY_COLUMNS" => upper diagonal by columns
         }
         """,
-        () -> read(string0("l"), layouts(all)));
+        () -> read(stringField("l"), layouts(all)));
   }
 
   @Test
@@ -271,15 +271,16 @@ class PrintingTest {
           skipBlankLines();
           readLine(
               "p cnf {} {}",
-              capture(int0("vars"), atLeast(0)),
-              capture(int0("clauses"), atLeast(0)));
-          readLine("size={}x{} {{literal}} ...", ignored(intType()), capture(int0("t"), intType()));
+              capture(intField("vars"), atLeast(0)),
+              capture(intField("clauses"), atLeast(0)));
+          readLine(
+              "size={}x{} {{literal}} ...", ignored(intType()), capture(intField("t"), intType()));
           readLine(() -> {
             expect("q");
-            read(int0("w"), intType());
+            read(intField("w"), intType());
           });
           lineOf("*");
-          read(record0("h"), line("a={}", capture(int0("h.a"), intType())));
+          read(recordField("h"), line("a={}", capture(intField("h.a"), intType())));
         });
   }
 
@@ -289,12 +290,14 @@ class PrintingTest {
         """
         line "{x:one of \\"a\\" | \\"b\\\\\\\\c\\"} \\"{_:one of \\"q\\"}"
         """,
-        () -> readLine("{} \"{}", capture(string0("x"), oneOf("a", "b\\c")), ignored(oneOf("q"))));
+        () ->
+            readLine(
+                "{} \"{}", capture(stringField("x"), oneOf("a", "b\\c")), ignored(oneOf("q"))));
   }
 
   @Test
   void typesBlocksAndConditionals() {
-    var flag = int0("flag");
+    var flag = intField("flag");
     prints(
         """
         type Size = 1..<37
@@ -315,17 +318,17 @@ class PrintingTest {
           Reader<ValueKind.Int> row = defineType("Row", array(3, intType()));
           read(flag, size);
           read(int1("r"), row);
-          read(record0("empty"), block(() -> {}));
+          read(recordField("empty"), block(() -> {}));
           discard(intType());
-          Reader<ValueKind.Record> z = block(() -> read(string0("v.z"), word()));
-          read(record0("v"), ifThenElse(flag.gt(3), z, z));
-          read(record0("s"), line("{}", capture(int0("s.a"), size)));
+          Reader<ValueKind.Record> z = block(() -> read(stringField("v.z"), word()));
+          read(recordField("v"), ifThenElse(flag.gt(3), z, z));
+          read(recordField("s"), line("{}", capture(intField("s.a"), size)));
         });
   }
 
   @Test
   void keyedRowsAndChoices() {
-    var n = int0("n");
+    var n = intField("n");
     prints(
         """
         n: int
@@ -357,20 +360,21 @@ class PrintingTest {
                   }));
           Runnable shapes =
               () -> {
-                whenLine("circle", "circle", () -> read(optionalFloat0("shape.r"), floatType()));
                 whenLine(
-                    pattern("box {}", capture(optionalInt0("shape.w"), intType())),
+                    "circle", "circle", () -> read(optional(floatField("shape.r")), floatType()));
+                whenLine(
+                    pattern("box {}", capture(optional(intField("shape.w")), intType())),
                     "box",
                     () -> {});
-                otherwise("other", () -> read(optionalString0("shape.text"), line(raw())));
+                otherwise("other", () -> read(optional(stringField("shape.text")), line(raw())));
               };
-          read(variant0("shape"), choice(shapes));
+          read(variantField("shape"), choice(shapes));
         });
   }
 
   @Test
   void sectionsAndTheirArms() {
-    var n = int0("n");
+    var n = intField("n");
     prints(
         """
         n: int
@@ -398,16 +402,16 @@ class PrintingTest {
           read(n, intType());
           Runnable arms =
               () -> {
-                arm(string0("name"), "NAME", rest());
-                arm(optionalInt0("size"), labels("SIZE", "DIM"), optional(), intType());
+                arm(stringField("name"), "NAME", rest());
+                arm(optional(intField("size")), labels("SIZE", "DIM"), optional(), intType());
                 arm(string1("note"), "NOTE", many(), rest());
-                arm(int0("w"), "W", intType().withDefault(0));
+                arm(intField("w"), "W", intType().withDefault(0));
                 arm(
-                    optionalRecord0("data"),
+                    optional(recordField("data")),
                     "DATA",
                     requiredWhen(n.gt(0)),
                     block(() -> read(optionalInt1("data.values"), array(n, intType()))));
-                arm(string0("tail"), "TAIL", after(line(raw())));
+                arm(stringField("tail"), "TAIL", after(line(raw())));
                 arm(optionalInt1("slot"), "SLOT", keyed(range(1, n), intType()));
                 arm(int1("full"), "FULL", keyed(range(1, n), intType().withDefault(7)));
                 arm(
@@ -472,7 +476,7 @@ class PrintingTest {
           x: "X" int
         }
         """,
-        () -> sections(untilEof(), () -> arm(int0("x"), "X", intType())));
+        () -> sections(untilEof(), () -> arm(intField("x"), "X", intType())));
   }
 
   @Test
@@ -486,16 +490,16 @@ class PrintingTest {
         """,
         () -> {
           sections(
-              until("{} end", capture(int0("n"), atLeast(1))),
-              () -> arm(optionalInt0("x"), "X", optional(), intType()));
-          read(int1("y"), array(int0("n"), intType()));
+              until("{} end", capture(intField("n"), atLeast(1))),
+              () -> arm(optional(intField("x")), "X", optional(), intType()));
+          read(int1("y"), array(intField("n"), intType()));
         });
   }
 
   @Test
   void instancesWithACountAndAKey() {
-    var n = int0("n");
-    var id = string0("id");
+    var n = intField("n");
+    var id = stringField("id");
     prints(
         """
         n: int
@@ -511,7 +515,7 @@ class PrintingTest {
               key(id),
               () -> {
                 read(id, word());
-                read(int0("x"), intType());
+                read(intField("x"), intType());
               });
         });
     prints(
@@ -520,7 +524,7 @@ class PrintingTest {
           x: int
         }
         """,
-        () -> instances(() -> read(int0("x"), intType())));
+        () -> instances(() -> read(intField("x"), intType())));
     prints(
         """
         instances key head.name {
@@ -528,8 +532,8 @@ class PrintingTest {
         }
         """,
         () -> {
-          var name = string0("head.name");
-          instances(key(name), () -> read(record0("head"), line("{}", capture(name, word()))));
+          var name = stringField("head.name");
+          instances(key(name), () -> read(recordField("head"), line("{}", capture(name, word()))));
         });
     // The key is a field of the instance, whatever has its name outside.
     prints(
@@ -541,14 +545,14 @@ class PrintingTest {
         """,
         () -> {
           let("name", lit("outer"));
-          var name = string0("name");
+          var name = stringField("name");
           instances(key(name), () -> read(name, word()));
         });
   }
 
   @Test
   void aCountNamedKeyKeepsItsParentheses() {
-    var key = int0("key");
+    var key = intField("key");
     prints(
         """
         key: int
@@ -558,15 +562,15 @@ class PrintingTest {
         """,
         () -> {
           read(key, intType());
-          instances(key, () -> read(int0("x"), intType()));
+          instances(key, () -> read(intField("x"), intType()));
         });
   }
 
   @Test
   void expressionsPrintTheParenthesesPrecedenceNeeds() {
-    var x = int0("x");
-    var y = int0("y");
-    var f = float0("f");
+    var x = intField("x");
+    var y = intField("y");
+    var f = floatField("f");
     var xs = int1("xs");
     var grid = int2("grid");
     prints(
@@ -602,27 +606,27 @@ class PrintingTest {
           read(y, intType());
           read(f, floatType());
           read(xs, array(x, intType()));
-          compute(int0("a"), x.plus(y).times(x.minus(y)).rem(3));
-          compute(int0("b"), x.minus(y.minus(1)));
-          compute(int0("c"), x.plus(1).neg());
-          compute(bool0("d"), x.lt(y).and(y.eq(2).or(x.ne(1)).not()));
-          compute(bool0("e"), x.plus(1).ge(y.times(2)));
-          compute(int0("g"), floor(f).plus(ceil(f)).plus(round(f.div(2))));
-          compute(int0("h"), size(xs).plus(sum(xs)).plus(min(xs)).plus(max(xs)));
+          compute(intField("a"), x.plus(y).times(x.minus(y)).rem(3));
+          compute(intField("b"), x.minus(y.minus(1)));
+          compute(intField("c"), x.plus(1).neg());
+          compute(boolField("d"), x.lt(y).and(y.eq(2).or(x.ne(1)).not()));
+          compute(boolField("e"), x.plus(1).ge(y.times(2)));
+          compute(intField("g"), floor(f).plus(ceil(f)).plus(round(f.div(2))));
+          compute(intField("h"), size(xs).plus(sum(xs)).plus(min(xs)).plus(max(xs)));
           read(grid, array(x, array(x, intType())));
-          compute(bool0("k"), present(x).and(distinct(flatten(grid))));
-          compute(int0("l"), xs.at(x.minus(1)).plus(-9007199254740991L));
-          compute(bigint0("m"), lit(BigInteger.valueOf(-12)).plus(34));
-          compute(bool0("o"), lit("text").eq("a\"b"));
-          compute(bool0("p"), over(xs).filter(v -> v.gt(0)).all(v -> v.lt(x)));
-          compute(bool0("q"), over(xs).named("v").any(v -> v.eq(y)));
-          compute(int0("r"), over(xs).sum(v -> v.times(over(xs).sum(w -> w))));
+          compute(boolField("k"), present(x).and(distinct(flatten(grid))));
+          compute(intField("l"), xs.at(x.minus(1)).plus(-9007199254740991L));
+          compute(bigintField("m"), lit(BigInteger.valueOf(-12)).plus(34));
+          compute(boolField("o"), lit("text").eq("a\"b"));
+          compute(boolField("p"), over(xs).filter(v -> v.gt(0)).all(v -> v.lt(x)));
+          compute(boolField("q"), over(xs).named("v").any(v -> v.eq(y)));
+          compute(intField("r"), over(xs).sum(v -> v.times(over(xs).sum(w -> w))));
           IntExpr s = let("s", x.times(2));
-          compute(int0("t"), s.div(2));
-          compute(bool0("u"), x.lt(y).eq(y.gt(1)));
-          compute(bool0("v"), lit(true).or(lit(false)));
-          compute(bool0("w"), x.lt(y).or(lit(true)).and(lit(true)));
-          compute(float0("z"), f.neg().times(1).minus(f.plus(0.5)));
+          compute(intField("t"), s.div(2));
+          compute(boolField("u"), x.lt(y).eq(y.gt(1)));
+          compute(boolField("v"), lit(true).or(lit(false)));
+          compute(boolField("w"), x.lt(y).or(lit(true)).and(lit(true)));
+          compute(floatField("z"), f.neg().times(1).minus(f.plus(0.5)));
         });
   }
 
@@ -640,21 +644,21 @@ class PrintingTest {
         h = 170141183460469231731687303715884105728n
         """,
         () -> {
-          compute(int0("a"), lit(Long.MIN_VALUE));
-          compute(int0("b"), lit(Long.MAX_VALUE).minus(7));
-          compute(float0("c"), lit(1.0));
-          compute(float0("d"), lit(Double.MIN_VALUE));
-          compute(float0("e"), lit(-0.0));
-          compute(float0("f"), lit(Double.MAX_VALUE));
-          compute(string0("g"), lit("tab\t line\n quote\" back\\ nul\0 \u00e9"));
-          compute(bigint0("h"), lit(BigInteger.TWO.pow(127)));
+          compute(intField("a"), lit(Long.MIN_VALUE));
+          compute(intField("b"), lit(Long.MAX_VALUE).minus(7));
+          compute(floatField("c"), lit(1.0));
+          compute(floatField("d"), lit(Double.MIN_VALUE));
+          compute(floatField("e"), lit(-0.0));
+          compute(floatField("f"), lit(Double.MAX_VALUE));
+          compute(stringField("g"), lit("tab\t line\n quote\" back\\ nul\0 \u00e9"));
+          compute(bigintField("h"), lit(BigInteger.TWO.pow(127)));
         });
   }
 
   @Test
   void recordsTagsAndLibraryConstants() {
-    var shape = variant0("shape");
-    var r = int0("shape.r");
+    var shape = variantField("shape");
+    var r = intField("shape.r");
     Builder builder =
         builder(() -> {
           read(shape, choice(() -> when("circle", "circle", () -> read(r, intType()))));
@@ -687,7 +691,7 @@ class PrintingTest {
 
   @Test
   void aFieldOfAnotherRecordIsNamedByItsPath() {
-    var x = int0("header.x");
+    var x = intField("header.x");
     var body = "body";
     prints(
         """
@@ -701,20 +705,20 @@ class PrintingTest {
         again = header.x + 1
         """,
         () -> {
-          read(record0("header"), block(() -> read(x, intType())));
+          read(recordField("header"), block(() -> read(x, intType())));
           Runnable computed =
               () -> {
-                compute(int0("body.twice"), x.times(2));
-                compute(int0("body.thrice"), int0("body.twice").plus(x));
+                compute(intField("body.twice"), x.times(2));
+                compute(intField("body.thrice"), intField("body.twice").plus(x));
               };
-          read(record0(body), block(computed));
-          compute(int0("again"), x.plus(1));
+          read(recordField(body), block(computed));
+          compute(intField("again"), x.plus(1));
         });
   }
 
   @Test
   void aBinderOverRecordsStartsPathsAtItsElements() {
-    var n = int0("n");
+    var n = intField("n");
     var jobs = record1("jobs");
     var steps = record2("jobs.steps");
     var machine = int2("jobs.steps.machine");
@@ -777,7 +781,7 @@ class PrintingTest {
                       check(y.asFloat().times(2).gt(0), "positive");
                     });
               };
-          read(variant0("t"), choice(arms));
+          read(variantField("t"), choice(arms));
           compute(dynamic("u"), lit(1).dynamic().plus(2));
         });
   }
@@ -794,14 +798,14 @@ class PrintingTest {
         y: int
         """,
         () -> {
-          read(record0("depot"), block(PrintingTest::point));
+          read(recordField("depot"), block(PrintingTest::point));
           point();
         });
   }
 
   private static void point() {
-    read(int0(path("x")), intType());
-    read(int0(path("y")), intType());
+    read(intField(path("x")), intType());
+    read(intField(path("y")), intType());
   }
 
   /** Nested bodies recurse in the caller, and the printer does not. */
@@ -812,14 +816,14 @@ class PrintingTest {
       sum = lit(1).minus(sum);
     }
     IntExpr deep = sum;
-    String source = builder(() -> compute(int0("x"), deep)).source();
+    String source = builder(() -> compute(intField("x"), deep)).source();
     assertTrue(source.startsWith("x = 1 - (1 - (1 - ("));
     assertTrue(source.endsWith("))))\n"));
   }
 
   /** A program whose binders and indices have no names of their own. */
   private static String program() {
-    var n = int0("n");
+    var n = intField("n");
     var xs = int1("xs");
     return builder(
             () -> {

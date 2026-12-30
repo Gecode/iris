@@ -716,9 +716,9 @@ reads it:
 ```kotlin
 import dev.gecode.iris.kotlin.build.*
 
-private val name = optionalString0("name")
-private val nJobs = int0("n_jobs")
-private val nMachines = int0("n_machines")
+private val name = optional(stringField("name"))
+private val nJobs = intField("n_jobs")
+private val nMachines = intField("n_machines")
 private val steps = record2("jobs.steps")
 private val machine = int2("jobs.steps.machine")
 private val duration = int2("jobs.steps.duration")
@@ -759,8 +759,8 @@ a type. A declared handle has its type at once, needs neither, and is what
 no access.
 
 **The types are Kotlin's.** `int2("x")` is an `IntField<List<LongArray>>` and
-`optionalInt0("best")` an `IntField<Long?>`, so `data[handle]` is null where the
-field can be absent, and the compiler asks for the check. Kotlin reads the
+`optional(intField("best"))` an `IntField<Long?>`, so `data[handle]` is null
+where the field can be absent, and the compiler asks for the check. Kotlin reads the
 type argument through JSpecify's annotations. `data[handle]` is the member `get`
 of `Data`; the `data["name"]` of `iris-kotlin` is an extension with a string.
 
@@ -799,9 +799,8 @@ spec, in ktfmt's kotlinlang layout. The builder has no stability tier yet.
 
 The thirteen hand-written builders in
 [`java/iris-examples`](../java/iris-examples/src/main/kotlin/examples) showed
-these rough edges. The Kotlin builder shares Java's handles, so the first three
-rows of the [Java table](#friction-in-the-format-builders), on paths, depths and
-`optional`, apply to it too. The last four rows come from the trial of
+these rough edges. The Kotlin builder shares Java's handles, so the first row of
+the [Java table](#friction-in-the-format-builders), on paths, applies to it too. The last four rows come from the trial of
 [the API inventory](api-surface.md#66-kotlin), which also compiled mistakes on
 purpose. No proposal decides the builder's stability.
 
@@ -852,15 +851,20 @@ tuples, and lambdas cannot assign local variables, so handles cannot
 easily come back out of nested blocks. Java therefore declares them, in the
 style of jOOQ's fields and the JPA static metamodel. A handle names a field
 of the result by its path, as a generated view does, and a factory fixes the
-value type, the number of arrays and the presence: `int0("n")`,
-`int2("jobs.steps.machine")`, `optionalString0("name")`. The types of `java.util`
-and `java.lang` spell the shape: `IntField<List<long[]>>`. Above depth 3,
-`intN("x", depth)` reads `Values`, and `dynamic("x")` leaves the type and
-the depth open too. A statement takes the handle that it defines, and
-`build()` checks each one against the success schema: a path that is not the
-statement's field, another value type or depth, or a handle that is not
-optional for a field that a read can leave absent is an error at the
-statement. No statement can therefore make a field look more present than it
+value type and the number of arrays: `intField("n")` for a single value,
+`int2("jobs.steps.machine")` for arrays. Around a handle, `optional(...)`
+marks a field that a read can leave out as a whole:
+`optional(stringField("name"))` reads a nullable `String`, and
+`optional(float1("nodes.x"))` a nullable `double[]`. Where elements can be
+absent too, as below an optional field of a repeated record,
+`optionalFloat1("rows.x")` reads a `List` with null at each level that can be
+absent. The types of `java.util` and `java.lang` spell the shape:
+`IntField<List<long[]>>`. Above depth 3, `intN("x", depth)` reads `Values`, and
+`dynamic("x")` leaves the type and the depth open too. A statement takes the
+handle that it defines, and `build()` checks each one against the success
+schema: a path that is not the statement's field, another value type or depth,
+or a handle that says less about absence than the field needs is an error at
+the statement. No statement can therefore make a field look more present than it
 is, and Java needs no `required`.
 
 The type argument is the data view type, so a single
@@ -906,9 +910,9 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 final class Jobshop {
-  static final StringField<@Nullable String> name = optionalString0("name");
-  static final IntField<Long> nJobs = int0("n_jobs");
-  static final IntField<Long> nMachines = int0("n_machines");
+  static final StringField<@Nullable String> name = optional(stringField("name"));
+  static final IntField<Long> nJobs = intField("n_jobs");
+  static final IntField<Long> nMachines = intField("n_machines");
   static final RecordField<List<Value.RecordValue>> jobs = record1("jobs");
   static final RecordField<List<List<Value.RecordValue>>> steps = record2("jobs.steps");
   static final IntField<List<long[]>> machine = int2("jobs.steps.machine");
@@ -1024,8 +1028,6 @@ decides the builder's stability.
 | Friction | Proposal |
 |---|---|
 | **Paths far from the statements.** A handle repeats its parent's path, and only `build()` finds a wrong one. `BuildTsplib` has the same four fields under `nodes` and `display`, and needs a record of handles whose factory joins strings, `optionalFloat1(path + ".x")`. | `under("nodes")` returns the handle factories with that prefix: `under("nodes").float1("x")`. A repeated group then takes one argument, and no path is joined by hand. |
-| **The depth in every name.** Most handles are single values, yet read `int0("n")`, `string0("name")`. | Plain names at depth 0, `intField("n")` and `stringField("name")`, and digits only for arrays. `int` is a keyword, so the bare type name is not free. |
-| **`optional` marks every level.** `optionalFloat1("nodes.x")` reads as `@Nullable List<@Nullable Double>`, though the coordinates of a section that occurs are all present. The caller tests each element or reads records instead, as `BuildTsplib` does. | `optional(float1("nodes.x"))` for a field that is absent only as a whole, read as a nullable `double[]`. `build()` knows from the schema whether elements can be absent, and refuses it then. The present factories stay for absent elements. |
 | **`import static Iris.*`.** A method of the class hides every imported method of its name: a private `decimal(Data, IntField<Long>)` in `BuildBinpack` made `decimal(1)` a type error that names the private method. | Say so in the Javadoc of `Iris`, with the qualified call `Iris.decimal(1)` as the way out. The statements need the import, so there is no better default. |
 | **`after(...)` around the reader.** The text puts `after` before the label, `weights: after "EDGE_WEIGHT_SECTION" matrix[n, n]`, and the builder wraps the reader in it, inside the longest expression of the arm. Leaving it out is a syntax error of the printed text, at the right call site, that does not mention `after`. | Mark the label: `arm(weights, after("EDGE_WEIGHT_SECTION"), matrix(n, n, atLeast(0)))`. The reader then stands alone, and the order is that of the text. |
 | **Nested lambdas.** A table is `array(n, line(block(() -> { ... })))`, and google-java-format indents the body by 14 columns, so bodies move to methods for their layout alone. | `line(Runnable)` and `array(count, Runnable)` for a record body, beside `readLine(Runnable)`: `array(n, line(() -> { ... }))`. |

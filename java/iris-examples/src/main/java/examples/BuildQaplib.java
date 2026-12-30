@@ -12,9 +12,9 @@ import java.util.Arrays;
 
 /** Reads QAPLIB files: the size, then two square matrices whose rows may run across lines. */
 public final class BuildQaplib {
-  public static final IntField<Long> n = int0("n");
-  public static final IntMatrixField<Value.MatrixValue> a = intMatrix0("a");
-  public static final IntMatrixField<Value.MatrixValue> b = intMatrix0("b");
+  public static final IntField<Long> n = intField("n");
+  public static final IntMatrixField<Value.MatrixValue> a = intMatrixField("a");
+  public static final IntMatrixField<Value.MatrixValue> b = intMatrixField("b");
 
   public static final Spec spec = spec(BuildQaplib::qaplib);
 

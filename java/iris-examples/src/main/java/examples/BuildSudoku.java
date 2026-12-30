@@ -15,9 +15,9 @@ import java.util.stream.Collectors;
  * then one line of characters per row. A cell is a digit, or 0 for an empty cell.
  */
 public final class BuildSudoku {
-  public static final IntField<Long> n = int0("n");
-  public static final IntField<Long> width = int0("width");
-  public static final IntField<Long> height = int0("height");
+  public static final IntField<Long> n = intField("n");
+  public static final IntField<Long> width = intField("width");
+  public static final IntField<Long> height = intField("height");
   public static final IntField<List<long[]>> cells = int2("cells");
 
   /** An empty cell, the digits 1 to 35 and the digit 36, by their value. */

@@ -422,12 +422,12 @@ impl<'a> Writer<'a> {
                 });
                 self.own.extend(branch.map(|branch| (branch, def)));
             }
-            let handle = HandleType {
-                value: definition.value,
-                variant: self.variants[def] == Some(true),
-                depth: definition.arrays,
-                optional: definition.maybe,
-            };
+            let handle = HandleType::detached(
+                definition.value,
+                self.variants[def] == Some(true),
+                definition.arrays,
+                definition.maybe,
+            );
             let open = definition.value == Value::Dyn
                 || definition.value == Value::Record && self.variants[def].is_none();
             let handle = if open { HandleType::DYNAMIC } else { handle };
@@ -742,12 +742,12 @@ impl<'a> Writer<'a> {
                 && definition.name == name
                 && (definition.path.is_empty() || definition.path == path.names)
         });
-        let handle = HandleType {
-            value: Value::Int,
-            variant: false,
-            depth: definition.map_or(1, |definition| definition.arrays),
-            optional: definition.is_some_and(|definition| definition.maybe),
-        };
+        let handle = HandleType::detached(
+            Value::Int,
+            false,
+            definition.map_or(1, |definition| definition.arrays),
+            definition.is_some_and(|definition| definition.maybe),
+        );
         Node::Name(self.detached_handle(&path, handle))
     }
 

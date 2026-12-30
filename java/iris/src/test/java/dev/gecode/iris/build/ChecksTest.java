@@ -54,7 +54,7 @@ class ChecksTest {
   @Test
   @SuppressWarnings("NullAway") // As a static handle that is declared below the spec.
   void aNullHandleSaysToDeclareItAboveTheSpec() {
-    IntField<Long> n = int0("n");
+    IntField<Long> n = intField("n");
     IntField<Long> late = null;
     IntParam lateParam = null;
     List<Runnable> bodies =
@@ -84,7 +84,7 @@ class ChecksTest {
 
   @Test
   void aStatementOutsideABuilderThrows() {
-    var x = int0("x");
+    var x = intField("x");
     assertThrows(IllegalStateException.class, () -> read(x, intType()));
     assertThrows(IllegalStateException.class, () -> path("x"));
   }
@@ -118,7 +118,7 @@ class ChecksTest {
         () ->
             spec(() -> {
               at[0] = next();
-              arm(int0("x"), "X", intType());
+              arm(intField("x"), "X", intType());
             }));
     fails(
         Kind.SCOPE,
@@ -128,7 +128,7 @@ class ChecksTest {
               Runnable arms =
                   () -> {
                     at[0] = next();
-                    read(int0("x"), intType());
+                    read(intField("x"), intType());
                   };
               sections(untilEof(), arms);
             }));
@@ -155,7 +155,7 @@ class ChecksTest {
                     at[0] = next();
                     check(lit(true), "between the branches");
                   };
-              read(variant0("t"), choice(branches));
+              read(variantField("t"), choice(branches));
             }));
   }
 
@@ -173,7 +173,7 @@ class ChecksTest {
             () -> instances(() -> {}));
     for (Runnable setting : settings) {
       BuildException failure =
-          fails(Kind.SCOPE, () -> read(record0("r"), block(() -> setting.run())));
+          fails(Kind.SCOPE, () -> read(recordField("r"), block(() -> setting.run())));
       assertTrue(failure.reason().contains("top level"), failure.getMessage());
     }
     fails(
@@ -186,7 +186,7 @@ class ChecksTest {
                     at[0] = next();
                     stop("EOF");
                   };
-              read(record0("r"), block(inside));
+              read(recordField("r"), block(inside));
             }));
   }
 
@@ -215,7 +215,7 @@ class ChecksTest {
             () ->
                 spec(() -> {
                   at[0] = next();
-                  compute(int0("y"), kept.get().plus(1));
+                  compute(intField("y"), kept.get().plus(1));
                 }));
     assertEquals(defined, requireNonNull(failure.otherCallSite()).getLineNumber());
     assertTrue(failure.getMessage().contains("other call site: "), failure.getMessage());
@@ -238,14 +238,14 @@ class ChecksTest {
         at,
         () -> {
           at[0] = next();
-          int0("not a name");
+          intField("not a name");
         });
     for (String path : List.of("", "_", "a b", "a..b", ".a", "a.", "9a", "a-b")) {
-      assertPrintable(() -> int0(path));
+      assertPrintable(() -> intField(path));
     }
     assertPrintable(() -> lit(Double.NaN));
     assertPrintable(() -> lit(Double.POSITIVE_INFINITY));
-    assertPrintable(() -> float0("x").plus(Double.NEGATIVE_INFINITY));
+    assertPrintable(() -> floatField("x").plus(Double.NEGATIVE_INFINITY));
     assertPrintable(() -> lit("\ud800"));
     assertPrintable(() -> oneOf("a", "\udc00"));
   }
@@ -267,11 +267,11 @@ class ChecksTest {
             text -> param(intParam(text), intType()),
             text -> defineType(text, intType()),
             text -> read(int1("r"), array(lit(2), text, i -> range(0, i))),
-            text -> compute(bool0("b"), over(int1("xs")).named(text).all(x -> x.gt(0))),
-            text -> check(record0("shape").is(text), "x"),
-            text -> check(record0("shape").member(text).ge(0), "x"),
-            text -> read(variant0("v"), choice(() -> when("a", text, () -> {}))),
-            text -> read(int0(path(text)), intType()));
+            text -> compute(boolField("b"), over(int1("xs")).named(text).all(x -> x.gt(0))),
+            text -> check(recordField("shape").is(text), "x"),
+            text -> check(recordField("shape").member(text).ge(0), "x"),
+            text -> read(variantField("v"), choice(() -> when("a", text, () -> {}))),
+            text -> read(intField(path(text)), intType()));
     for (Consumer<String> use : uses) {
       for (String text : List.of("0 \"m\"\nextra: int\ncheck true", "_", "a b", "")) {
         fails(Kind.PRINTABLE, () -> use.accept(text));
@@ -285,7 +285,7 @@ class ChecksTest {
   void aShadowedNameIsAReferenceErrorNamingBothCallSites() {
     int[] at = new int[1];
     int[] inner = new int[1];
-    var x = int0("x");
+    var x = intField("x");
     BuildException failure =
         fails(
             Kind.REFERENCE,
@@ -296,11 +296,11 @@ class ChecksTest {
                   Runnable body =
                       () -> {
                         inner[0] = next();
-                        read(float0("r.x"), floatType());
+                        read(floatField("r.x"), floatType());
                         at[0] = next();
-                        compute(int0("r.y"), x.plus(1));
+                        compute(intField("r.y"), x.plus(1));
                       };
-                  read(record0("r"), block(body));
+                  read(recordField("r"), block(body));
                 }));
     assertEquals(inner[0], requireNonNull(failure.otherCallSite()).getLineNumber());
   }
@@ -319,7 +319,7 @@ class ChecksTest {
                     kept.set(i);
                     return intType();
                   }));
-          compute(int0("y"), kept.get().plus(1));
+          compute(intField("y"), kept.get().plus(1));
         });
   }
 
@@ -335,18 +335,18 @@ class ChecksTest {
                   Runnable job =
                       () -> {
                         at[0] = next();
-                        read(int0("m"), intType());
+                        read(intField("m"), intType());
                       };
                   read(record1("jobs"), array(2, block(job)));
                 }));
     assertTrue(failure.reason().contains("'m' is 'jobs.m'"), failure.reason());
-    fails(Kind.REFERENCE, () -> read(int0("a.b"), intType()));
+    fails(Kind.REFERENCE, () -> read(intField("a.b"), intType()));
   }
 
   @Test
   void aSelectionStaysBelowItsRecord() {
     var jobs = record1("jobs");
-    fails(Kind.REFERENCE, () -> check(jobs.at(0).get(int0("n")).gt(0), "elsewhere"));
+    fails(Kind.REFERENCE, () -> check(jobs.at(0).get(intField("n")).gt(0), "elsewhere"));
     fails(Kind.REFERENCE, () -> check(jobs.at(0).get(jobs).at(0).is("a"), "itself"));
   }
 
@@ -364,25 +364,25 @@ class ChecksTest {
                   Runnable shapes =
                       () -> {
                         at[0] = next();
-                        whenLine("circle", "circle", () -> read(int0("shape.r"), intType()));
-                        otherwise("other", () -> read(string0("shape.t"), line(raw())));
+                        whenLine("circle", "circle", () -> read(intField("shape.r"), intType()));
+                        otherwise("other", () -> read(stringField("shape.t"), line(raw())));
                       };
-                  read(variant0("shape"), choice(shapes));
+                  read(variantField("shape"), choice(shapes));
                 }));
     assertTrue(failure.reason().contains("shape.r"), failure.reason());
     fails(
         Kind.PRESENCE,
-        () -> sections(untilEof(), () -> arm(int0("o"), "O", optional(), intType())));
+        () -> sections(untilEof(), () -> arm(intField("o"), "O", optional(), intType())));
   }
 
   @Test
   void aComputedCopyOfAnOptionalFieldIsOptionalToo() {
-    var o = optionalInt0("o");
+    var o = optional(intField("o"));
     fails(
         Kind.PRESENCE,
         () -> {
           sections(untilEof(), () -> arm(o, "O", optional(), intType()));
-          compute(int0("later"), o);
+          compute(intField("later"), o);
         });
   }
 
@@ -395,20 +395,20 @@ class ChecksTest {
         () ->
             spec(() -> {
               at[0] = next();
-              read(int0("xs"), array(2, intType()));
+              read(intField("xs"), array(2, intType()));
             }));
     fails(
         Kind.HANDLE,
         () -> {
           read(record1("xs"), array(2, block(() -> read(int1("xs.x"), intType()))));
-          compute(int0("copy"), int1("xs.x"));
+          compute(intField("copy"), int1("xs.x"));
         });
   }
 
   @Test
   void aRecordHandleDoesNotNameAVariant() {
-    fails(Kind.HANDLE, () -> read(record0("t"), choice(() -> when("a", "a", () -> {}))));
-    fails(Kind.HANDLE, () -> read(variant0("t"), block(() -> {})));
+    fails(Kind.HANDLE, () -> read(recordField("t"), choice(() -> when("a", "a", () -> {}))));
+    fails(Kind.HANDLE, () -> read(variantField("t"), block(() -> {})));
   }
 
   /** The other arm has the depth that the handle claims. */
@@ -423,27 +423,27 @@ class ChecksTest {
               Runnable second =
                   () -> {
                     at[0] = next();
-                    read(int0("t.y"), array(2, intType()));
+                    read(intField("t.y"), array(2, intType()));
                   };
               Runnable arms =
                   () -> {
-                    when("a", "a", () -> read(int0("t.y"), intType()));
+                    when("a", "a", () -> read(intField("t.y"), intType()));
                     when("b", "b", second);
                   };
-              read(variant0("t"), choice(arms));
+              read(variantField("t"), choice(arms));
             }));
   }
 
   @Test
   void aCheckThatRulesAnArmOutMakesItsFieldsRequired() {
-    var shape = variant0("shape");
-    var r = int0("shape.r");
+    var shape = variantField("shape");
+    var r = intField("shape.r");
     var built =
         spec(() -> {
           Runnable shapes =
               () -> {
                 whenLine("circle", "circle", () -> read(r, intType()));
-                otherwise("other", () -> read(optionalString0("shape.t"), line(raw())));
+                otherwise("other", () -> read(optional(stringField("shape.t")), line(raw())));
               };
           read(shape, choice(shapes));
           check(shape.is("circle"), "a circle");
@@ -462,9 +462,9 @@ class ChecksTest {
             at,
             () ->
                 spec(() -> {
-                  read(int0("x"), intType());
+                  read(intField("x"), intType());
                   at[0] = next();
-                  read(int0("x"), atLeast(0));
+                  read(intField("x"), atLeast(0));
                 }));
     var error = requireNonNull(failure.failure());
     assertSame(error, failure.getCause());
@@ -480,13 +480,15 @@ class ChecksTest {
 
   @Test
   void theLanguageDecidesWhatTheBuilderLeavesOpen() {
-    BuildException unknown = fails(Kind.LANGUAGE, () -> compute(int0("y"), int0("nowhere")));
+    BuildException unknown =
+        fails(Kind.LANGUAGE, () -> compute(intField("y"), intField("nowhere")));
     assertEquals(ErrorCode.E_SOURCE_NAME, requireNonNull(unknown.failure()).code());
-    BuildException reserved = fails(Kind.LANGUAGE, () -> compute(int0("if"), lit(1)));
+    BuildException reserved = fails(Kind.LANGUAGE, () -> compute(intField("if"), lit(1)));
     assertEquals("if = 1", reserved.emittedLine());
     for (String word : List.of("optional", "many", "required")) {
       BuildException arm =
-          fails(Kind.LANGUAGE, () -> sections(untilEof(), () -> arm(int0(word), "X", intType())));
+          fails(
+              Kind.LANGUAGE, () -> sections(untilEof(), () -> arm(intField(word), "X", intType())));
       assertEquals(ErrorCode.E_SOURCE_SYNTAX, requireNonNull(arm.failure()).code());
       assertEquals(word + ": \"X\" int", requireNonNull(arm.emittedLine()).strip());
     }

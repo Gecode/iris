@@ -48,7 +48,7 @@ import dev.gecode.iris.build.RecordField;
 import java.util.List;
 
 final class SpecBuilder {
-  static final IntField<Long> n = int0("n");
+  static final IntField<Long> n = intField("n");
   static final RecordField<List<Value.RecordValue>> jobs = record1("jobs");
   static final IntField<long[]> jobsM = int1("jobs.m");
   static final RecordField<List<List<Value.RecordValue>>> jobsSteps = record2("jobs.steps");
@@ -445,8 +445,8 @@ fn handles_follow_the_success_schema_and_leave_out_locals() {
     let named = code("type S = { a: int }\nxs: [2] S\n_: { q: int }\n");
     for handle in [
         "  static final IntField<long[]> xsA = int1(\"xs.a\");\n",
-        "  private static final IntField<Long> a = int0(\"a\");\n",
-        "  private static final IntField<Long> q = int0(\"q\");\n",
+        "  private static final IntField<Long> a = intField(\"a\");\n",
+        "  private static final IntField<Long> q = intField(\"q\");\n",
         "      read(a, intType());\n",
     ] {
         assert!(named.contains(handle), "{handle}\n{named}");
@@ -467,10 +467,15 @@ fn an_arm_that_a_check_rules_out_reads_its_own_handle() {
         "check v.w > 10 \"big\"\n",
     );
     assert_statements(&[
-        (source, &["static final IntField<Long> vW = int0(\"v.w\");"]),
         (
             source,
-            &["private static final StringField<@Nullable String> vW2 = optionalString0(\"v.w\");"],
+            &["static final IntField<Long> vW = intField(\"v.w\");"],
+        ),
+        (
+            source,
+            &[
+                "private static final StringField<@Nullable String> vW2 = optional(stringField(\"v.w\"));",
+            ],
         ),
         (source, &["read(vW, intType());"]),
         (
@@ -602,7 +607,7 @@ fn layouts_are_those_of_google_java_format() {
             &format!("{long}: int\n"),
             &[
                 &format!("static final IntField<Long> {long} ="),
-                &format!("    int0(\"{long}\");"),
+                &format!("    intField(\"{long}\");"),
             ],
         ),
         (

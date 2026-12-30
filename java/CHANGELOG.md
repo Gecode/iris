@@ -19,6 +19,13 @@
 - A tag of a choice cannot be `_`.
 - A name that denotes no scalar reader is the span of the type error where a
   matrix element or a parameter needs one.
+- The factories of handles for single values have plain names, `intField("n")`
+  and `stringField("name")`, and digits count arrays only, as in `int2`.
+  `optional(handle)` makes a handle of a field that is absent only as a whole:
+  `optional(float1("nodes.x"))` reads a nullable `double[]`. The factories
+  `optionalInt1` to `optionalInt3` and their kin stay for arrays whose elements
+  can be absent, and `optionalInt0` and its kin are gone. Generated views and
+  the annotation processor write the same forms.
 - `Data.getInt` in Kotlin takes any `Field<Long>` in place of an
   `IntField<Long>`, so that no extension of the data names the package of the
   spec builder.

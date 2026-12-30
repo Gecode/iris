@@ -16,8 +16,8 @@ import java.util.stream.Collectors;
  * commas between the clues. The sections come in any order, and others are skipped.
  */
 public final class BuildNonogram {
-  public static final IntField<Long> width = int0("width");
-  public static final IntField<Long> height = int0("height");
+  public static final IntField<Long> width = intField("width");
+  public static final IntField<Long> height = intField("height");
   public static final IntField<List<long[]>> rows = int2("rows");
   public static final IntField<List<long[]>> cols = int2("cols");
 

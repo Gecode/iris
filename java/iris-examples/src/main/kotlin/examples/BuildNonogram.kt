@@ -6,8 +6,8 @@ import dev.gecode.iris.build.IntField
 import dev.gecode.iris.kotlin.build.*
 import kotlin.io.path.Path
 
-private val width = int0("width")
-private val height = int0("height")
+private val width = intField("width")
+private val height = intField("height")
 private val rows = int2("rows")
 private val cols = int2("cols")
 

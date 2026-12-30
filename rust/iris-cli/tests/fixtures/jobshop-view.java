@@ -8,7 +8,7 @@ import dev.gecode.iris.build.RecordField;
 import java.util.List;
 
 public final class Jobshop {
-  public static final IntField<java.lang.Long> n = int0("n");
+  public static final IntField<java.lang.Long> n = intField("n");
   public static final RecordField<List<Value.RecordValue>> jobs = record1("jobs");
   public static final IntField<long[]> jobsM = int1("jobs.m");
   public static final RecordField<List<List<Value.RecordValue>>> jobsSteps = record2("jobs.steps");

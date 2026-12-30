@@ -18,7 +18,7 @@ import dev.gecode.iris.build.TrackCaller
  * A handle names a field by its path in the result and fixes the type of its values, and a
  * statement reads the field with a reader:
  * ```
- * val nJobs = int0("n_jobs")
+ * val nJobs = intField("n_jobs")
  * val machine = int2("jobs.steps.machine")
  *
  * val jobShop = irisSpec {

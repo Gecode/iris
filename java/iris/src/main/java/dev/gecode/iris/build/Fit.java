@@ -58,11 +58,23 @@ final class Fit {
                 + handle.describe());
       }
     }
-    if (!handle.optional() && !fit.present(schema, 0)) {
-      return new Misfit(
-          true, name + " can be absent after a successful read, so it needs an optional handle");
-    }
-    return null;
+    return switch (handle.presence()) {
+      case ALWAYS ->
+          fit.present(schema, 0, false)
+              ? null
+              : new Misfit(
+                  true,
+                  name + " can be absent after a successful read, so it needs an optional handle");
+      case WHOLE ->
+          fit.present(schema, 0, true)
+              ? null
+              : new Misfit(
+                  true,
+                  name
+                      + " can be absent below an array after a successful read, so it needs an"
+                      + " optional handle for its number of arrays, not optional(...)");
+      case ANYWHERE -> null;
+    };
   }
 
   /** Whether {@code path} leads from {@code schema} to its values without a variant on the way. */
@@ -113,23 +125,24 @@ final class Fit {
 
   /**
    * Whether every successful read gives a value at each position of the path from {@code at} on.
+   *
+   * @param whole whether the field can be absent here, as it can before the first array if it can
+   *     be absent as a whole
    */
-  private boolean present(Schema schema, int at) {
+  private boolean present(Schema schema, int at, boolean whole) {
     return switch (schema) {
-      case Schema.OptionalSchema optional -> false;
-      case Schema.ArraySchema(Schema element) -> present(element, at);
-      case Schema.RecordSchema record ->
-          at == path.size()
-              || record.field(path.get(at)).map(field -> present(field, at + 1)).orElse(false);
+      case Schema.OptionalSchema(Schema element) -> whole && present(element, at, true);
+      case Schema.ArraySchema(Schema element) -> present(element, at, false);
+      case Schema.RecordSchema record -> at == path.size() || present(record, at, whole);
       case Schema.VariantSchema variant ->
           at == path.size()
-              || variant.arms().stream()
-                  .allMatch(arm ->
-                      arm.record()
-                          .field(path.get(at))
-                          .map(field -> present(field, at + 1))
-                          .orElse(false));
-      default -> at == path.size();
+              || variant.arms().stream().allMatch(arm -> present(arm.record(), at, whole));
+      default -> whole || at == path.size();
     };
+  }
+
+  /** The same for the field that the path names in {@code record}. */
+  private boolean present(Schema.RecordSchema record, int at, boolean whole) {
+    return record.field(path.get(at)).map(field -> present(field, at + 1, whole)).orElse(whole);
   }
 }

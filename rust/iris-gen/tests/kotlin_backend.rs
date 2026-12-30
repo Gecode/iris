@@ -43,14 +43,14 @@ fn the_program_defines_its_handles_and_a_builder_and_prints_its_source() {
 import dev.gecode.iris.kotlin.build.array
 import dev.gecode.iris.kotlin.build.atLeast
 import dev.gecode.iris.kotlin.build.int
-import dev.gecode.iris.kotlin.build.int0
 import dev.gecode.iris.kotlin.build.int1
 import dev.gecode.iris.kotlin.build.int2
+import dev.gecode.iris.kotlin.build.intField
 import dev.gecode.iris.kotlin.build.irisBuilder
 import dev.gecode.iris.kotlin.build.record1
 import dev.gecode.iris.kotlin.build.record2
 
-private val n = int0("n")
+private val n = intField("n")
 private val jobs = record1("jobs")
 private val jobsM = int1("jobs.m")
 private val jobsSteps = record2("jobs.steps")
@@ -434,11 +434,11 @@ fn imports_are_what_the_program_names() {
         .filter_map(|line| line.strip_prefix("import "))
         .collect();
     let functions = [
-        "bigint0",
-        "bool0",
+        "bigintField",
+        "boolField",
         "gt",
         "int",
-        "int0",
+        "intField",
         "irisBuilder",
         "layout",
         "layouts",
@@ -472,7 +472,7 @@ fn handles_follow_the_success_schema_and_leave_out_locals() {
     assert!(
         named.contains(
             "private val xs = record1(\"xs\")\nprivate val xsA = int1(\"xs.a\")\n\
-             private val a = int0(\"a\")\nprivate val q = int0(\"q\")\n"
+             private val a = intField(\"a\")\nprivate val q = intField(\"q\")\n"
         ),
         "{named}"
     );
@@ -493,8 +493,11 @@ fn an_arm_that_a_check_rules_out_reads_its_own_handle() {
         "check v.w > 10 \"big\"\n",
     );
     assert_statements(&[
-        (source, &["private val vW = int0(\"v.w\")"]),
-        (source, &["private val vW2 = optionalString0(\"v.w\")"]),
+        (source, &["private val vW = intField(\"v.w\")"]),
+        (
+            source,
+            &["private val vW2 = optional(stringField(\"v.w\"))"],
+        ),
         (source, &["read(vW, int())"]),
         (
             source,
@@ -630,7 +633,7 @@ fn layouts_are_those_of_ktfmt() {
             &format!("{long}: int\n"),
             &[
                 &format!("private val {long} ="),
-                &format!("    int0(\"{long}\")"),
+                &format!("    intField(\"{long}\")"),
             ],
         ),
         // An operator ends its line.

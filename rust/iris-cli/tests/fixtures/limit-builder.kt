@@ -2,14 +2,14 @@ import dev.gecode.iris.build.Builder
 import dev.gecode.iris.kotlin.build.array
 import dev.gecode.iris.kotlin.build.atLeast
 import dev.gecode.iris.kotlin.build.int
-import dev.gecode.iris.kotlin.build.int0
 import dev.gecode.iris.kotlin.build.int1
+import dev.gecode.iris.kotlin.build.intField
 import dev.gecode.iris.kotlin.build.intParam
 import dev.gecode.iris.kotlin.build.irisBuilder
 import dev.gecode.iris.kotlin.build.library
 import dev.gecode.iris.kotlin.build.rangeTo
 
-private val n = int0("n")
+private val n = intField("n")
 private val values = int1("values")
 private val limit = intParam("limit")
 

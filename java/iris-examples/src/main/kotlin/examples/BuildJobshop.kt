@@ -11,9 +11,9 @@ import dev.gecode.iris.kotlin.get
 import kotlin.io.path.Path
 import kotlin.io.path.readBytes
 
-private val name = optionalString0("name")
-private val nJobs = int0("n_jobs")
-private val nMachines = int0("n_machines")
+private val name = optional(stringField("name"))
+private val nJobs = intField("n_jobs")
+private val nMachines = intField("n_machines")
 private val jobs = record1("jobs")
 private val steps = record2("jobs.steps")
 private val machine = int2("jobs.steps.machine")

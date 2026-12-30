@@ -5,9 +5,9 @@ import dev.gecode.iris.Value.MatrixValue
 import dev.gecode.iris.kotlin.build.*
 import kotlin.io.path.Path
 
-private val n = int0("n")
-private val a = intMatrix0("a")
-private val b = intMatrix0("b")
+private val n = intField("n")
+private val a = intMatrixField("a")
+private val b = intMatrixField("b")
 
 /** Reads QAPLIB files: the size, then two square matrices whose rows may run across lines. */
 val qaplib: Spec = irisSpec {

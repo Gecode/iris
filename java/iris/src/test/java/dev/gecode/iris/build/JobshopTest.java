@@ -22,9 +22,9 @@ import org.junit.jupiter.api.Test;
 
 /** The running example of {@code docs/builders.md}. */
 class JobshopTest {
-  static final StringField<@Nullable String> name = optionalString0("name");
-  static final IntField<Long> nJobs = int0("n_jobs");
-  static final IntField<Long> nMachines = int0("n_machines");
+  static final StringField<@Nullable String> name = optional(stringField("name"));
+  static final IntField<Long> nJobs = intField("n_jobs");
+  static final IntField<Long> nMachines = intField("n_machines");
   static final RecordField<List<Value.RecordValue>> jobs = record1("jobs");
   static final RecordField<List<List<Value.RecordValue>>> steps = record2("jobs.steps");
   static final IntField<List<long[]>> machine = int2("jobs.steps.machine");

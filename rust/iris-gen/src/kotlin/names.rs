@@ -83,16 +83,20 @@ pub(super) const WORDS: Words = Words {
     types: VIEW_TYPES,
 };
 
-/// Whether `name` is a function that makes a handle, such as `int2`. A
+/// Whether `name` is a function that makes a handle, such as `int2` or
+/// `intField`. A
 /// property of that name would call itself in `val int2 = int2("int2")`.
 fn is_factory(name: &str) -> bool {
-    if name == "dynamic" {
+    if matches!(name, "dynamic" | "optional") {
         return true;
+    }
+    if let Some(value) = name.strip_suffix("Field") {
+        return FACTORIES.contains(&value);
     }
     if let Some(value) = name.strip_suffix("Param") {
         return matches!(value, "bigint" | "float" | "int" | "string");
     }
-    let Some(base) = name.strip_suffix(['0', '1', '2', '3', 'N']) else {
+    let Some(base) = name.strip_suffix(['1', '2', '3', 'N']) else {
         return false;
     };
     let base = match base.strip_prefix("optional") {
@@ -121,6 +125,7 @@ mod tests {
             value: Value::Int,
             depth: Some(0),
             maybe: false,
+            maybe_below: false,
             records: None,
         };
         handle_names(&[spec]).expect("one handle").remove(0)
@@ -134,7 +139,11 @@ mod tests {
             ("in", "inField"),
             ("int2", "int2Field"),
             ("int_matrix1", "intMatrix1Field"),
-            ("optional_bool0", "optionalBool0Field"),
+            ("optional_bool1", "optionalBool1Field"),
+            ("optional_bool0", "optionalBool0"),
+            ("optional", "optionalField"),
+            ("int_field", "intFieldField"),
+            ("int0", "int0"),
             ("dynamic", "dynamicField"),
             ("int_param", "intParamField"),
             ("int4", "int4"),

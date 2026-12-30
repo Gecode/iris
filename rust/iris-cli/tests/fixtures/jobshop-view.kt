@@ -3,9 +3,9 @@
 import dev.gecode.iris.Value.RecordValue
 import dev.gecode.iris.build.IntField
 import dev.gecode.iris.build.RecordField
-import dev.gecode.iris.kotlin.build.int0
 import dev.gecode.iris.kotlin.build.int1
 import dev.gecode.iris.kotlin.build.int2
+import dev.gecode.iris.kotlin.build.intField
 import dev.gecode.iris.kotlin.build.record1
 import dev.gecode.iris.kotlin.build.record2
 import kotlin.Long
@@ -13,7 +13,7 @@ import kotlin.LongArray
 import kotlin.collections.List
 
 public object Jobshop {
-    public val n: IntField<Long> = int0("n")
+    public val n: IntField<Long> = intField("n")
     public val jobs: RecordField<List<RecordValue>> = record1("jobs")
     public val jobsM: IntField<LongArray> = int1("jobs.m")
     public val jobsSteps: RecordField<List<List<RecordValue>>> = record2("jobs.steps")

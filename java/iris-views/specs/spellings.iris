@@ -8,7 +8,7 @@ reader: int
 get_class: int
 hash_code: int
 to_string: int
-int0: int
+int2: int
 string3: int
 dynamic: int
 int_n: int

@@ -17,8 +17,8 @@ import java.util.stream.Collectors;
  * of node 1 is the first.
  */
 public final class BuildDimacsCol {
-  public static final IntField<Long> nodes = int0("nodes");
-  public static final IntField<Long> n = int0("n");
+  public static final IntField<Long> nodes = intField("nodes");
+  public static final IntField<Long> n = intField("n");
   public static final RecordField<List<Value.RecordValue>> edges = record1("edges");
   public static final IntField<long[]> u = int1("edges.u");
   public static final IntField<long[]> v = int1("edges.v");

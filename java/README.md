@@ -224,7 +224,7 @@ they define are those that read the data.
 ```java
 import static dev.gecode.iris.build.Iris.*;
 
-static final IntField<Long> n = int0("n");
+static final IntField<Long> n = intField("n");
 static final IntField<long[]> xs = int1("xs");
 
 Spec spec =

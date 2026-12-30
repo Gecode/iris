@@ -43,6 +43,9 @@ pub struct HandleSpec {
     pub depth: Option<usize>,
     /// Whether a position can be absent after a successful read.
     pub maybe: bool,
+    /// Whether an element of an array on the path can be absent, or something
+    /// below it. A field that is only `maybe` is absent as a whole.
+    pub maybe_below: bool,
     /// What the values of a [`Value::Record`] handle are.
     pub records: Option<Records>,
 }
@@ -106,6 +109,8 @@ struct Shape<'a> {
     arrays: usize,
     /// Whether one of the wrappers is optional.
     maybe: bool,
+    /// Whether one of them is below an array.
+    maybe_below: bool,
 }
 
 /// The shape of `schemas`, or `None` when they disagree about the value type
@@ -114,13 +119,20 @@ struct Shape<'a> {
 fn shape<'a>(schemas: &[&'a Schema]) -> Option<Shape<'a>> {
     let mut shape: Option<Shape<'a>> = None;
     for schema in schemas {
-        let (inner, value, arrays, maybe) = leaf(schema);
+        let Leaf {
+            schema: inner,
+            value,
+            arrays,
+            maybe,
+            maybe_below,
+        } = leaf(schema);
         let Some(shape) = &mut shape else {
             shape = Some(Shape {
                 leaves: vec![inner],
                 value,
                 arrays,
                 maybe,
+                maybe_below,
             });
             continue;
         };
@@ -132,6 +144,7 @@ fn shape<'a>(schemas: &[&'a Schema]) -> Option<Shape<'a>> {
         }
         shape.leaves.push(inner);
         shape.maybe |= maybe;
+        shape.maybe_below |= maybe_below;
     }
     shape
 }
@@ -148,15 +161,27 @@ fn records_of(leaves: &[&Schema]) -> Records {
     }
 }
 
-/// The value type below arrays and optional wrappers, the arrays crossed
-/// and whether a wrapper is optional.
-fn leaf(mut schema: &Schema) -> (&Schema, Value, usize, bool) {
+/// What is below the arrays and optional wrappers of one schema.
+struct Leaf<'a> {
+    schema: &'a Schema,
+    value: Value,
+    /// The arrays crossed.
+    arrays: usize,
+    /// Whether a wrapper is optional.
+    maybe: bool,
+    /// Whether one below an array is.
+    maybe_below: bool,
+}
+
+fn leaf(mut schema: &Schema) -> Leaf<'_> {
     let mut arrays = 0;
     let mut maybe = false;
+    let mut maybe_below = false;
     loop {
         match schema {
             Schema::Optional(inner) => {
                 maybe = true;
+                maybe_below |= arrays > 0;
                 schema = inner;
             }
             Schema::Array(element) => {
@@ -181,7 +206,25 @@ fn leaf(mut schema: &Schema) -> (&Schema, Value, usize, bool) {
         Schema::Array(_) | Schema::Optional(_) => unreachable!("wrappers are stripped"),
         _ => unreachable!("a schema that this crate does not know"),
     };
-    (schema, value, arrays, maybe)
+    Leaf {
+        schema,
+        value,
+        arrays,
+        maybe,
+        maybe_below,
+    }
+}
+
+/// Records that `handles` still has to visit.
+struct Pending<'a> {
+    schemas: Vec<&'a Schema>,
+    path: Vec<String>,
+    /// The arrays above them.
+    arrays: usize,
+    /// Whether they can be absent.
+    maybe: bool,
+    /// Whether they can be absent below one of the arrays.
+    maybe_below: bool,
 }
 
 /// Every field of the success schema as a handle: the fields of a record in
@@ -189,14 +232,18 @@ fn leaf(mut schema: &Schema) -> (&Schema, Value, usize, bool) {
 /// that one path reaches through different arms of a variant are merged.
 pub fn handles(schema: &Schema) -> Vec<HandleSpec> {
     let mut handles = Vec::new();
-    // Records still to visit, last first: the schemas, their path, the
-    // arrays above them and whether they can be absent.
-    let mut pending: Vec<(Vec<&Schema>, Vec<String>, usize, bool)> =
-        vec![(vec![schema], Vec::new(), 0, false)];
-    while let Some((records, path, arrays, maybe)) = pending.pop() {
+    // Records still to visit, last first.
+    let mut pending = vec![Pending {
+        schemas: vec![schema],
+        path: Vec::new(),
+        arrays: 0,
+        maybe: false,
+        maybe_below: false,
+    }];
+    while let Some(records) = pending.pop() {
         let mut children = Vec::new();
-        for member in members(&records) {
-            let mut path = path.clone();
+        for member in members(&records.schemas) {
+            let mut path = records.path.clone();
             path.push(member.name.to_owned());
             let name = path.join("_");
             let Some(shape) = shape(&member.schemas) else {
@@ -206,12 +253,16 @@ pub fn handles(schema: &Schema) -> Vec<HandleSpec> {
                     value: Value::Dyn,
                     depth: None,
                     maybe: true,
+                    maybe_below: true,
                     records: None,
                 });
                 continue;
             };
-            let depth = arrays + shape.arrays;
-            let maybe = maybe || member.partial || shape.maybe;
+            let depth = records.arrays + shape.arrays;
+            let absent = member.partial || shape.maybe;
+            let maybe = records.maybe || absent;
+            let maybe_below =
+                records.maybe_below || shape.maybe_below || (records.arrays > 0 && absent);
             let fixed = depth <= DEEPEST_STATIC;
             handles.push(HandleSpec {
                 name,
@@ -219,10 +270,17 @@ pub fn handles(schema: &Schema) -> Vec<HandleSpec> {
                 value: if fixed { shape.value } else { Value::Dyn },
                 depth: fixed.then_some(depth),
                 maybe,
+                maybe_below,
                 records: (fixed && shape.value == Value::Record).then(|| records_of(&shape.leaves)),
             });
             if shape.value == Value::Record {
-                children.push((shape.leaves, path, depth, maybe));
+                children.push(Pending {
+                    schemas: shape.leaves,
+                    path,
+                    arrays: depth,
+                    maybe,
+                    maybe_below,
+                });
             }
         }
         pending.extend(children.into_iter().rev());

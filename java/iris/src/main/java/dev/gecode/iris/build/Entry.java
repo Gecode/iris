@@ -43,6 +43,13 @@ public abstract sealed class Entry<K extends ValueKind, V extends @Nullable Obje
   /** {@return the path and the type of the field} */
   @Override
   public String toString() {
-    return path() + ": " + handle.describe() + (handle.optional() ? ", optional" : "");
+    String presence =
+        switch (handle.presence()) {
+          case ALWAYS -> "";
+          case WHOLE ->
+              Integer.valueOf(0).equals(handle.depth()) ? ", optional" : ", optional as a whole";
+          case ANYWHERE -> ", optional";
+        };
+    return path() + ": " + handle.describe() + presence;
   }
 }

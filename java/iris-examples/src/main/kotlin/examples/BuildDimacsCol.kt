@@ -6,8 +6,8 @@ import dev.gecode.iris.kotlin.build.*
 import dev.gecode.iris.kotlin.get
 import kotlin.io.path.Path
 
-private val nodes = int0("nodes")
-private val n = int0("n")
+private val nodes = intField("nodes")
+private val n = intField("n")
 private val edges = record1("edges")
 private val u = int1("edges.u")
 private val v = int1("edges.v")

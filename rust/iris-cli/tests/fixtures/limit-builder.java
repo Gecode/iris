@@ -5,7 +5,7 @@ import dev.gecode.iris.build.IntField;
 import dev.gecode.iris.build.IntParam;
 
 final class SpecBuilder {
-  static final IntField<Long> n = int0("n");
+  static final IntField<Long> n = intField("n");
   static final IntField<long[]> values = int1("values");
   private static final IntParam limit = intParam("limit");
 

@@ -17,9 +17,9 @@ import org.junit.jupiter.api.assertThrows
 
 /** The running example of `docs/builders.md`. */
 class JobshopTest {
-    private val name: StringField<String?> = optionalString0("name")
-    private val nJobs: IntField<Long> = int0("n_jobs")
-    private val nMachines: IntField<Long> = int0("n_machines")
+    private val name: StringField<String?> = optional(stringField("name"))
+    private val nJobs: IntField<Long> = intField("n_jobs")
+    private val nMachines: IntField<Long> = intField("n_machines")
     private val steps: RecordField<List<List<RecordValue>>> = record2("jobs.steps")
     private val machine: IntField<List<LongArray>> = int2("jobs.steps.machine")
     private val duration: IntField<List<LongArray>> = int2("jobs.steps.duration")

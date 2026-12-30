@@ -31,31 +31,32 @@ import org.jspecify.annotations.Nullable;
  * in the arrays.
  */
 public final class BuildTsplib {
-  public static final StringField<@Nullable String> name = optionalString0("name");
+  public static final StringField<@Nullable String> name = optional(stringField("name"));
   public static final StringField<List<String>> comments = string1("comments");
-  public static final StringField<@Nullable String> kind = optionalString0("kind");
-  public static final IntField<Long> n = int0("n");
-  public static final StringField<String> metric = string0("metric");
-  public static final StringField<String> packing = string0("packing");
-  public static final StringField<@Nullable String> coordType = optionalString0("coord_type");
-  public static final StringField<@Nullable String> displayType = optionalString0("display_type");
+  public static final StringField<@Nullable String> kind = optional(stringField("kind"));
+  public static final IntField<Long> n = intField("n");
+  public static final StringField<String> metric = stringField("metric");
+  public static final StringField<String> packing = stringField("packing");
+  public static final StringField<@Nullable String> coordType = optional(stringField("coord_type"));
+  public static final StringField<@Nullable String> displayType =
+      optional(stringField("display_type"));
   public static final Points nodes = Points.at("nodes");
   public static final IntMatrixField<Value.@Nullable MatrixValue> weights =
-      optionalIntMatrix0("weights");
+      optional(intMatrixField("weights"));
   public static final Points display = Points.at("display");
 
   /** The handles of an optional section with the coordinates of each node. */
   public record Points(
-      RecordField<@Nullable List<Value.@Nullable RecordValue>> all,
-      IntField<@Nullable List<@Nullable Long>> id,
-      FloatField<@Nullable List<@Nullable Double>> x,
-      FloatField<@Nullable List<@Nullable Double>> y) {
+      RecordField<@Nullable List<Value.RecordValue>> all,
+      IntField<long @Nullable []> id,
+      FloatField<double @Nullable []> x,
+      FloatField<double @Nullable []> y) {
     static Points at(String path) {
       return new Points(
-          optionalRecord1(path),
-          optionalInt1(path + ".id"),
-          optionalFloat1(path + ".x"),
-          optionalFloat1(path + ".y"));
+          optional(record1(path)),
+          optional(int1(path + ".id")),
+          optional(float1(path + ".x")),
+          optional(float1(path + ".y")));
     }
   }
 

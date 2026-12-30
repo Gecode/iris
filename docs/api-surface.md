@@ -1271,9 +1271,8 @@ switch off; and a module that exports views needs
   a condition. It catches neither a wrong depth nor a wrong path, and nothing
   reports a reader that no statement uses.
 - Friction: the table in [builders.md](builders.md#friction-in-the-format-builders)
-  lists what is left. The paths far from their statements, the depth in every
-  factory name and `optional` at every level weigh most, since every handle
-  meets them.
+  lists what is left. The paths far from their statements weigh most, since
+  every handle meets them.
 
 **Proposed opt-in.** Document a provisional status of the package
 `dev.gecode.iris.build`, in its Javadoc and the README, with no other marker,
@@ -1316,7 +1315,7 @@ is much of what the Kotlin layer adds.
 a tier. The recommendation of [section 6.5](#65-java) covers both: views that
 declare `Field<List<LongArray>>`, made by factories of the data API, name no
 builder package. In Kotlin the factories would move to
-`dev.gecode.iris.kotlin`, so that `optionalInt0` keeps its `Long?`.
+`dev.gecode.iris.kotlin`, so that `optional(intField("n"))` keeps its `Long?`.
 
 **The client check.** The Kotlin client is a named module of its own. It lists
 each extension and each handle of the views of four reader specs, and compares

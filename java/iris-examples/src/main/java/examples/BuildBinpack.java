@@ -21,11 +21,11 @@ import java.util.stream.Collectors;
  * tenths.
  */
 public final class BuildBinpack {
-  public static final IntField<Long> problems = int0("problems");
-  public static final StringField<String> name = string0("name");
-  public static final IntField<Long> capacity = int0("capacity");
-  public static final IntField<Long> n = int0("n");
-  public static final IntField<Long> bestBins = int0("best_bins");
+  public static final IntField<Long> problems = intField("problems");
+  public static final StringField<String> name = stringField("name");
+  public static final IntField<Long> capacity = intField("capacity");
+  public static final IntField<Long> n = intField("n");
+  public static final IntField<Long> bestBins = intField("best_bins");
   public static final IntField<long[]> sizes = int1("sizes");
 
   public static final Spec spec = spec(BuildBinpack::binpack);

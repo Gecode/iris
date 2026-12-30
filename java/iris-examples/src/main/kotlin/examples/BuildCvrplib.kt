@@ -7,18 +7,18 @@ import dev.gecode.iris.build.Layout.Packing
 import dev.gecode.iris.kotlin.build.*
 import kotlin.io.path.Path
 
-private val name = optionalString0("name")
+private val name = optional(stringField("name"))
 private val comments = string1("comments")
-private val n = int0("n")
-private val capacity = int0("capacity")
-private val metric = string0("metric")
-private val packing = string0("packing")
-private val displayType = optionalString0("display_type")
-private val nodes = optionalRecord1("nodes")
-private val nodeId = optionalInt1("nodes.id")
-private val x = optionalFloat1("nodes.x")
-private val y = optionalFloat1("nodes.y")
-private val weights = optionalIntMatrix0("weights")
+private val n = intField("n")
+private val capacity = intField("capacity")
+private val metric = stringField("metric")
+private val packing = stringField("packing")
+private val displayType = optional(stringField("display_type"))
+private val nodes = optional(record1("nodes"))
+private val nodeId = optional(int1("nodes.id"))
+private val x = optional(float1("nodes.x"))
+private val y = optional(float1("nodes.y"))
+private val weights = optional(intMatrixField("weights"))
 private val demands = record1("demands")
 private val demandId = int1("demands.id")
 private val amount = int1("demands.amount")
@@ -89,7 +89,7 @@ fun main() {
         val matrix = data[weights]
         if (matrix == null) println("  weights absent")
         matrix?.forEach { println("  ${it.toLongArray().contentToString()}") }
-        val points = data[x]?.zip(data[y].orEmpty())
+        val points = data[x]?.zip(data[y] ?: doubleArrayOf())
         println("  points ${points ?: "absent"}")
     }
 

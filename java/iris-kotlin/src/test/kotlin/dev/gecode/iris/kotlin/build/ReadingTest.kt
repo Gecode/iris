@@ -23,24 +23,24 @@ class ReadingTest {
     /** `data[handle]` is the typed read, and `data["name"]` and `by data` stay the extensions. */
     @Test
     fun aHandleReadsItsTypeBesideTheExtensions() {
-        val n = int0("n")
+        val n = intField("n")
         val spec = irisSpec {
             read(n, int())
             read(int1("xs"), array(n, int()))
-            read(float0("f"), float())
-            read(bigint0("b"), bigint())
-            read(string0("s"), word())
-            read(record0("r")) { read(int0("r.x"), int()) }
-            compute(bool0("ok"), n gt 0)
+            read(floatField("f"), float())
+            read(bigintField("b"), bigint())
+            read(stringField("s"), word())
+            read(recordField("r")) { read(intField("r.x"), int()) }
+            compute(boolField("ok"), n gt 0)
         }
         val data = spec.read("2  5 6  1.5  7  a  8")
         val typed: Long = data[n]
         val xs: LongArray = data[int1("xs")]
-        val f: Double = data[float0("f")]
-        val b: BigInteger = data[bigint0("b")]
-        val s: String = data[string0("s")]
-        val ok: Boolean = data[bool0("ok")]
-        val r: Value.RecordValue = data[record0("r")]
+        val f: Double = data[floatField("f")]
+        val b: BigInteger = data[bigintField("b")]
+        val s: String = data[stringField("s")]
+        val ok: Boolean = data[boolField("ok")]
+        val r: Value.RecordValue = data[recordField("r")]
         val any: Values = data[dynamic("xs")]
         val named: Value = data["n"]
         assertEquals(2L, typed)
@@ -62,15 +62,15 @@ class ReadingTest {
     @Test
     fun anIntHandleNarrows() {
         val data = Spec.parse("n: int\nr: { x: int }").read("3 2147483648")
-        assertEquals(3, data.getInt(int0("n")))
-        val failure = assertThrows<NarrowingException> { data.getInt(int0("r.x")) }
+        assertEquals(3, data.getInt(intField("n")))
+        val failure = assertThrows<NarrowingException> { data.getInt(intField("r.x")) }
         assertEquals("r.x: 2147483648", failure.message?.substringBefore(" does"))
-        assertThrows<IllegalArgumentException> { data.getInt(int0("r")) }
+        assertThrows<IllegalArgumentException> { data.getInt(intField("r")) }
     }
 
     @Test
     fun anAbsentFieldIsNull() {
-        val o = optionalInt0("o")
+        val o = optional(intField("o"))
         val rows = optionalInt1("rows.a")
         val spec = irisSpec {
             sections(untilEof()) {
@@ -89,43 +89,43 @@ class ReadingTest {
     @Test
     fun armsWithDifferentTypesReadThroughADynamicHandle() {
         val spec = irisSpec {
-            read(variant0("t"), choice()) {
-                whenToken("a", "a") { read(int0("t.y"), int()) }
+            read(variantField("t"), choice()) {
+                whenToken("a", "a") { read(intField("t.y"), int()) }
                 whenToken("b", "b") {
-                    read(record0("t.y")) { read(optionalInt0("t.y.z"), int()) }
+                    read(recordField("t.y")) { read(optional(intField("t.y.z")), int()) }
                 }
             }
         }
         assertEquals(Value.IntValue(3), spec.read("a 3")[dynamic("t.y")].value())
-        assertNull(spec.read("a 3")[optionalInt0("t.y.z")])
-        assertEquals(4L, spec.read("b 4")[optionalInt0("t.y.z")])
-        assertThrows<IllegalArgumentException> { spec.read("a 3")[int0("t.y")] }
+        assertNull(spec.read("a 3")[optional(intField("t.y.z"))])
+        assertEquals(4L, spec.read("b 4")[optional(intField("t.y.z"))])
+        assertThrows<IllegalArgumentException> { spec.read("a 3")[intField("t.y")] }
     }
 
     /** The handle states the presence in the result, where the other arm has no such field. */
     @Test
     fun aSectionWithADefaultInsideAnArmIsOptionalOutsideIt() {
         fun SpecScope.arms(w: IntField<*>) {
-            read(variant0("t"), choice()) {
+            read(variantField("t"), choice()) {
                 whenToken("a", "a") {
                     sections(until("END")) { arm(w, "W", int().withDefault(7)) }
                 }
                 whenToken("b", "b") {}
             }
         }
-        val w = optionalInt0("t.w")
+        val w = optional(intField("t.w"))
         val spec = irisSpec { arms(w) }
         assertEquals(7L, spec.read("a\nEND\n")[w])
         assertEquals(3L, spec.read("a\nW 3\nEND\n")[w])
         assertNull(spec.read("b\n")[w])
-        val failure = assertThrows<BuildException> { irisSpec { arms(int0("t.w")) } }
+        val failure = assertThrows<BuildException> { irisSpec { arms(intField("t.w")) } }
         assertEquals(BuildException.Kind.PRESENCE, failure.kind())
     }
 
     @Test
     fun localsAreAbsentFromTheResult() {
-        val n = int0("n")
-        val more = int0("more")
+        val n = intField("n")
+        val more = intField("more")
         val spec = irisSpec {
             read(n, int())
             val twice = let("twice", n * 2)
@@ -138,7 +138,7 @@ class ReadingTest {
     @Test
     fun parametersAndLibraries() {
         val k = intParam("k")
-        val x = int0("x")
+        val x = intField("x")
         val libraries = listOf(Library.of("Limits").with("top", 9))
         val spec =
             irisSpec(libraries) {

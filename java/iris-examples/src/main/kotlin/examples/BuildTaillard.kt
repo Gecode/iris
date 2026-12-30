@@ -16,20 +16,20 @@ private const val FLOW_SHOP =
 private const val JOB_SHOP =
     "Nb of jobs, Nb of Machines, Time seed, Machine seed, Upper bound, Lower bound"
 
-private val shop = variant0("shop")
+private val shop = variantField("shop")
 
 // Both kinds have these fields, so one handle reads either.
-private val jobs = int0("shop.jobs")
-private val machines = int0("shop.machines")
-private val seed = int0("shop.seed")
-private val upper = int0("shop.upper")
-private val lower = int0("shop.lower")
+private val jobs = intField("shop.jobs")
+private val machines = intField("shop.machines")
+private val seed = intField("shop.seed")
+private val upper = intField("shop.upper")
+private val lower = intField("shop.lower")
 
-private val durationByMachine = optionalIntMatrix0("shop.duration_by_machine")
+private val durationByMachine = optional(intMatrixField("shop.duration_by_machine"))
 
-private val machineSeed = optionalInt0("shop.machine_seed")
-private val durationByJob = optionalIntMatrix0("shop.duration_by_job")
-private val order = optionalIntMatrix0("shop.order")
+private val machineSeed = optional(intField("shop.machine_seed"))
+private val durationByJob = optional(intMatrixField("shop.duration_by_job"))
+private val order = optional(intMatrixField("shop.order"))
 
 /**
  * Reads Taillard's flow shop and job shop instances. A file holds several instances, each keyed by

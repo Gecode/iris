@@ -16,6 +16,16 @@ use crate::view::{HandleSpec, Records};
 /// `Values`.
 pub(crate) const DEEPEST_PLAIN: usize = 3;
 
+/// Where a successful read can leave a field absent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum Presence {
+    Always,
+    /// Absent as a whole or not at all.
+    Whole,
+    /// At any position, the elements of its arrays included.
+    Anywhere,
+}
+
 /// The type of a handle, as its factory gives it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct HandleType {
@@ -24,7 +34,7 @@ pub(crate) struct HandleType {
     pub(crate) variant: bool,
     /// The arrays above the value; 0 for a dynamic handle.
     pub(crate) depth: usize,
-    pub(crate) optional: bool,
+    pub(crate) presence: Presence,
 }
 
 impl HandleType {
@@ -32,7 +42,7 @@ impl HandleType {
         value: Value::Dyn,
         variant: false,
         depth: 0,
-        optional: false,
+        presence: Presence::Always,
     };
 
     /// The type of a handle of the result. The builder types records and
@@ -44,9 +54,38 @@ impl HandleType {
                 value,
                 variant: records == Some(Records::Variant),
                 depth,
-                optional: spec.maybe,
+                presence: match (spec.maybe, spec.maybe_below) {
+                    (_, true) => Presence::Anywhere,
+                    (true, false) => Presence::Whole,
+                    (false, false) => Presence::Always,
+                },
             },
         }
+    }
+
+    /// The type of a handle that is not of the result, of which only is known
+    /// whether it can be absent.
+    pub(crate) fn detached(value: Value, variant: bool, depth: usize, maybe: bool) -> Self {
+        Self {
+            value,
+            variant,
+            depth,
+            presence: match (maybe, depth) {
+                (false, _) => Presence::Always,
+                (true, 0) => Presence::Whole,
+                (true, _) => Presence::Anywhere,
+            },
+        }
+    }
+
+    /// Whether the elements of the handle's arrays are nullable.
+    pub(crate) fn nullable_elements(self) -> bool {
+        self.presence == Presence::Anywhere
+    }
+
+    /// Whether the handle is the argument of `optional`.
+    pub(crate) fn wrapped(self) -> bool {
+        self.presence == Presence::Whole && self.value != Value::Dyn && self.depth <= DEEPEST_PLAIN
     }
 
     /// The name that a factory of the value type starts with, and the class
@@ -67,14 +106,17 @@ impl HandleType {
         }
     }
 
-    /// The factory that makes the handle, and the depth where it takes one.
+    /// The factory that makes the handle, without `optional` around it, and
+    /// the depth where it takes one.
     pub(crate) fn factory(self) -> (String, Option<usize>) {
         let (name, _) = self.names();
         if self.value == Value::Dyn {
             (name.to_owned(), None)
         } else if self.depth > DEEPEST_PLAIN {
             (format!("{name}N"), Some(self.depth))
-        } else if self.optional {
+        } else if self.depth == 0 {
+            (format!("{name}Field"), None)
+        } else if self.nullable_elements() {
             let (first, rest) = name.split_at(1);
             let first = first.to_ascii_uppercase();
             (format!("optional{first}{rest}{}", self.depth), None)

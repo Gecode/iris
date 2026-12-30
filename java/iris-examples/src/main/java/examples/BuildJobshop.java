@@ -32,9 +32,9 @@ import org.jspecify.annotations.Nullable;
  * duration pairs.
  */
 public final class BuildJobshop {
-  public static final StringField<@Nullable String> name = optionalString0("name");
-  public static final IntField<Long> nJobs = int0("n_jobs");
-  public static final IntField<Long> nMachines = int0("n_machines");
+  public static final StringField<@Nullable String> name = optional(stringField("name"));
+  public static final IntField<Long> nJobs = intField("n_jobs");
+  public static final IntField<Long> nMachines = intField("n_machines");
   public static final RecordField<List<Value.RecordValue>> jobs = record1("jobs");
   public static final RecordField<List<List<Value.RecordValue>>> steps = record2("jobs.steps");
   public static final IntField<List<long[]>> machine = int2("jobs.steps.machine");

@@ -1,8 +1,9 @@
 // A handle names a field of the result by its path from the root, as in
 // `int2("jobs.steps.machine")`.
-// The number is that of the arrays that the path crosses. An optional handle is for a field that a
-// read can leave absent, and its type is nullable at every level. `build()` checks each handle
-// against its field.
+// The number is that of the arrays that the path crosses, and `intField("n")` is for one value.
+// `optional(...)` is for a field that a read can leave absent as a whole. A factory such as
+// `optionalInt2` is for a field that can be absent below an array, and its type is nullable at
+// every level. `build()` checks each handle against its field.
 @file:TrackCaller
 @file:Suppress("TooManyFunctions") // One factory for each type of handle.
 
@@ -29,7 +30,7 @@ import java.math.BigInteger
 // Ints
 
 /** A handle for an int. */
-public fun int0(path: String): IntField<Long> = Iris.int0(path)
+public fun intField(path: String): IntField<Long> = Iris.intField(path)
 
 /** A handle for ints below one array. */
 public fun int1(path: String): IntField<LongArray> = Iris.int1(path)
@@ -39,9 +40,6 @@ public fun int2(path: String): IntField<List<LongArray>> = Iris.int2(path)
 
 /** A handle for ints below three arrays. */
 public fun int3(path: String): IntField<List<List<LongArray>>> = Iris.int3(path)
-
-/** A handle for an int that a read can leave absent. */
-public fun optionalInt0(path: String): IntField<Long?> = Iris.optionalInt0(path)
 
 /** A handle for ints below one array that a read can leave absent. */
 public fun optionalInt1(path: String): IntField<List<Long?>?> = Iris.optionalInt1(path)
@@ -59,7 +57,7 @@ public fun intN(path: String, depth: Int): IntField<Values> = Iris.intN(path, de
 // Bigints
 
 /** A handle for a bigint. */
-public fun bigint0(path: String): BigIntField<BigInteger> = Iris.bigint0(path)
+public fun bigintField(path: String): BigIntField<BigInteger> = Iris.bigintField(path)
 
 /** A handle for bigints below one array. */
 public fun bigint1(path: String): BigIntField<List<BigInteger>> = Iris.bigint1(path)
@@ -69,9 +67,6 @@ public fun bigint2(path: String): BigIntField<List<List<BigInteger>>> = Iris.big
 
 /** A handle for bigints below three arrays. */
 public fun bigint3(path: String): BigIntField<List<List<List<BigInteger>>>> = Iris.bigint3(path)
-
-/** A handle for a bigint that a read can leave absent. */
-public fun optionalBigint0(path: String): BigIntField<BigInteger?> = Iris.optionalBigint0(path)
 
 /** A handle for bigints below one array that a read can leave absent. */
 public fun optionalBigint1(path: String): BigIntField<List<BigInteger?>?> =
@@ -91,7 +86,7 @@ public fun bigintN(path: String, depth: Int): BigIntField<Values> = Iris.bigintN
 // Floats
 
 /** A handle for a float. */
-public fun float0(path: String): FloatField<Double> = Iris.float0(path)
+public fun floatField(path: String): FloatField<Double> = Iris.floatField(path)
 
 /** A handle for floats below one array. */
 public fun float1(path: String): FloatField<DoubleArray> = Iris.float1(path)
@@ -101,9 +96,6 @@ public fun float2(path: String): FloatField<List<DoubleArray>> = Iris.float2(pat
 
 /** A handle for floats below three arrays. */
 public fun float3(path: String): FloatField<List<List<DoubleArray>>> = Iris.float3(path)
-
-/** A handle for a float that a read can leave absent. */
-public fun optionalFloat0(path: String): FloatField<Double?> = Iris.optionalFloat0(path)
 
 /** A handle for floats below one array that a read can leave absent. */
 public fun optionalFloat1(path: String): FloatField<List<Double?>?> = Iris.optionalFloat1(path)
@@ -122,7 +114,7 @@ public fun floatN(path: String, depth: Int): FloatField<Values> = Iris.floatN(pa
 // Booleans
 
 /** A handle for a boolean. */
-public fun bool0(path: String): BoolField<Boolean> = Iris.bool0(path)
+public fun boolField(path: String): BoolField<Boolean> = Iris.boolField(path)
 
 /** A handle for booleans below one array. */
 public fun bool1(path: String): BoolField<List<Boolean>> = Iris.bool1(path)
@@ -132,9 +124,6 @@ public fun bool2(path: String): BoolField<List<List<Boolean>>> = Iris.bool2(path
 
 /** A handle for booleans below three arrays. */
 public fun bool3(path: String): BoolField<List<List<List<Boolean>>>> = Iris.bool3(path)
-
-/** A handle for a boolean that a read can leave absent. */
-public fun optionalBool0(path: String): BoolField<Boolean?> = Iris.optionalBool0(path)
 
 /** A handle for booleans below one array that a read can leave absent. */
 public fun optionalBool1(path: String): BoolField<List<Boolean?>?> = Iris.optionalBool1(path)
@@ -152,7 +141,7 @@ public fun boolN(path: String, depth: Int): BoolField<Values> = Iris.boolN(path,
 // Strings
 
 /** A handle for a string. */
-public fun string0(path: String): StringField<String> = Iris.string0(path)
+public fun stringField(path: String): StringField<String> = Iris.stringField(path)
 
 /** A handle for strings below one array. */
 public fun string1(path: String): StringField<List<String>> = Iris.string1(path)
@@ -162,9 +151,6 @@ public fun string2(path: String): StringField<List<List<String>>> = Iris.string2
 
 /** A handle for strings below three arrays. */
 public fun string3(path: String): StringField<List<List<List<String>>>> = Iris.string3(path)
-
-/** A handle for a string that a read can leave absent. */
-public fun optionalString0(path: String): StringField<String?> = Iris.optionalString0(path)
 
 /** A handle for strings below one array that a read can leave absent. */
 public fun optionalString1(path: String): StringField<List<String?>?> = Iris.optionalString1(path)
@@ -183,7 +169,7 @@ public fun stringN(path: String, depth: Int): StringField<Values> = Iris.stringN
 // Records
 
 /** A handle for a record. */
-public fun record0(path: String): RecordField<RecordValue> = Iris.record0(path)
+public fun recordField(path: String): RecordField<RecordValue> = Iris.recordField(path)
 
 /** A handle for records below one array. */
 public fun record1(path: String): RecordField<List<RecordValue>> = Iris.record1(path)
@@ -193,9 +179,6 @@ public fun record2(path: String): RecordField<List<List<RecordValue>>> = Iris.re
 
 /** A handle for records below three arrays. */
 public fun record3(path: String): RecordField<List<List<List<RecordValue>>>> = Iris.record3(path)
-
-/** A handle for a record that a read can leave absent. */
-public fun optionalRecord0(path: String): RecordField<RecordValue?> = Iris.optionalRecord0(path)
 
 /** A handle for records below one array that a read can leave absent. */
 public fun optionalRecord1(path: String): RecordField<List<RecordValue?>?> =
@@ -215,7 +198,7 @@ public fun recordN(path: String, depth: Int): RecordField<Values> = Iris.recordN
 // Variants
 
 /** A handle for a variant, which a choice reads. */
-public fun variant0(path: String): RecordField<VariantValue> = Iris.variant0(path)
+public fun variantField(path: String): RecordField<VariantValue> = Iris.variantField(path)
 
 /** A handle for variants below one array. */
 public fun variant1(path: String): RecordField<List<VariantValue>> = Iris.variant1(path)
@@ -225,9 +208,6 @@ public fun variant2(path: String): RecordField<List<List<VariantValue>>> = Iris.
 
 /** A handle for variants below three arrays. */
 public fun variant3(path: String): RecordField<List<List<List<VariantValue>>>> = Iris.variant3(path)
-
-/** A handle for a variant, which a choice reads that a read can leave absent. */
-public fun optionalVariant0(path: String): RecordField<VariantValue?> = Iris.optionalVariant0(path)
 
 /** A handle for variants below one array that a read can leave absent. */
 public fun optionalVariant1(path: String): RecordField<List<VariantValue?>?> =
@@ -247,7 +227,7 @@ public fun variantN(path: String, depth: Int): RecordField<Values> = Iris.varian
 // Matrices of ints
 
 /** A handle for a matrix of ints. */
-public fun intMatrix0(path: String): IntMatrixField<MatrixValue> = Iris.intMatrix0(path)
+public fun intMatrixField(path: String): IntMatrixField<MatrixValue> = Iris.intMatrixField(path)
 
 /** A handle for matrices of ints below one array. */
 public fun intMatrix1(path: String): IntMatrixField<List<MatrixValue>> = Iris.intMatrix1(path)
@@ -258,10 +238,6 @@ public fun intMatrix2(path: String): IntMatrixField<List<List<MatrixValue>>> = I
 /** A handle for matrices of ints below three arrays. */
 public fun intMatrix3(path: String): IntMatrixField<List<List<List<MatrixValue>>>> =
     Iris.intMatrix3(path)
-
-/** A handle for a matrix of ints that a read can leave absent. */
-public fun optionalIntMatrix0(path: String): IntMatrixField<MatrixValue?> =
-    Iris.optionalIntMatrix0(path)
 
 /** A handle for matrices of ints below one array that a read can leave absent. */
 public fun optionalIntMatrix1(path: String): IntMatrixField<List<MatrixValue?>?> =
@@ -282,7 +258,8 @@ public fun intMatrixN(path: String, depth: Int): IntMatrixField<Values> =
 // Matrices of bigints
 
 /** A handle for a matrix of bigints. */
-public fun bigintMatrix0(path: String): BigIntMatrixField<MatrixValue> = Iris.bigintMatrix0(path)
+public fun bigintMatrixField(path: String): BigIntMatrixField<MatrixValue> =
+    Iris.bigintMatrixField(path)
 
 /** A handle for matrices of bigints below one array. */
 public fun bigintMatrix1(path: String): BigIntMatrixField<List<MatrixValue>> =
@@ -295,10 +272,6 @@ public fun bigintMatrix2(path: String): BigIntMatrixField<List<List<MatrixValue>
 /** A handle for matrices of bigints below three arrays. */
 public fun bigintMatrix3(path: String): BigIntMatrixField<List<List<List<MatrixValue>>>> =
     Iris.bigintMatrix3(path)
-
-/** A handle for a matrix of bigints that a read can leave absent. */
-public fun optionalBigintMatrix0(path: String): BigIntMatrixField<MatrixValue?> =
-    Iris.optionalBigintMatrix0(path)
 
 /** A handle for matrices of bigints below one array that a read can leave absent. */
 public fun optionalBigintMatrix1(path: String): BigIntMatrixField<List<MatrixValue?>?> =
@@ -320,7 +293,8 @@ public fun bigintMatrixN(path: String, depth: Int): BigIntMatrixField<Values> =
 // Matrices of floats
 
 /** A handle for a matrix of floats. */
-public fun floatMatrix0(path: String): FloatMatrixField<MatrixValue> = Iris.floatMatrix0(path)
+public fun floatMatrixField(path: String): FloatMatrixField<MatrixValue> =
+    Iris.floatMatrixField(path)
 
 /** A handle for matrices of floats below one array. */
 public fun floatMatrix1(path: String): FloatMatrixField<List<MatrixValue>> = Iris.floatMatrix1(path)
@@ -332,10 +306,6 @@ public fun floatMatrix2(path: String): FloatMatrixField<List<List<MatrixValue>>>
 /** A handle for matrices of floats below three arrays. */
 public fun floatMatrix3(path: String): FloatMatrixField<List<List<List<MatrixValue>>>> =
     Iris.floatMatrix3(path)
-
-/** A handle for a matrix of floats that a read can leave absent. */
-public fun optionalFloatMatrix0(path: String): FloatMatrixField<MatrixValue?> =
-    Iris.optionalFloatMatrix0(path)
 
 /** A handle for matrices of floats below one array that a read can leave absent. */
 public fun optionalFloatMatrix1(path: String): FloatMatrixField<List<MatrixValue?>?> =
@@ -352,6 +322,41 @@ public fun optionalFloatMatrix3(path: String): FloatMatrixField<List<List<List<M
 /** A handle for matrices of floats below any number of arrays, [depth]. */
 public fun floatMatrixN(path: String, depth: Int): FloatMatrixField<Values> =
     Iris.floatMatrixN(path, depth)
+
+// Fields that are absent as a whole
+
+/**
+ * The handle of a field that is absent as a whole or not at all: `optional(intField("weight"))`
+ * gives a `Long?` and `optional(int1("weights"))` a `LongArray?`. A field that can be absent below
+ * an array needs a handle such as [optionalInt1].
+ */
+public fun <V : Any> optional(field: IntField<V>): IntField<V?> = Iris.optional(field)
+
+/** The handle of a field that is absent as a whole or not at all. */
+public fun <V : Any> optional(field: BigIntField<V>): BigIntField<V?> = Iris.optional(field)
+
+/** The handle of a field that is absent as a whole or not at all. */
+public fun <V : Any> optional(field: FloatField<V>): FloatField<V?> = Iris.optional(field)
+
+/** The handle of a field that is absent as a whole or not at all. */
+public fun <V : Any> optional(field: BoolField<V>): BoolField<V?> = Iris.optional(field)
+
+/** The handle of a field that is absent as a whole or not at all. */
+public fun <V : Any> optional(field: StringField<V>): StringField<V?> = Iris.optional(field)
+
+/** The handle of a field that is absent as a whole or not at all. */
+public fun <V : Any> optional(field: RecordField<V>): RecordField<V?> = Iris.optional(field)
+
+/** The handle of a field that is absent as a whole or not at all. */
+public fun <V : Any> optional(field: IntMatrixField<V>): IntMatrixField<V?> = Iris.optional(field)
+
+/** The handle of a field that is absent as a whole or not at all. */
+public fun <V : Any> optional(field: BigIntMatrixField<V>): BigIntMatrixField<V?> =
+    Iris.optional(field)
+
+/** The handle of a field that is absent as a whole or not at all. */
+public fun <V : Any> optional(field: FloatMatrixField<V>): FloatMatrixField<V?> =
+    Iris.optional(field)
 
 /**
  * A handle for a field whose type or depth differs between the arms of a choice, or that is

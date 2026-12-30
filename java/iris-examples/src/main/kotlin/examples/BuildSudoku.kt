@@ -7,9 +7,9 @@ import kotlin.io.path.Path
 /** An empty cell, the digits 1 to 35 and the digit 36, by their value. */
 private const val DIGITS = ".123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ0"
 
-private val n = int0("n")
-private val width = int0("width")
-private val height = int0("height")
+private val n = intField("n")
+private val width = intField("width")
+private val height = intField("height")
 private val cells = int2("cells")
 
 /**

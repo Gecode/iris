@@ -11,7 +11,7 @@ class ProductionsTest {
     fun settingsAndParameters() {
         val k = intParam("k")
         val scale = floatParam("scale")
-        val x = int0("x")
+        val x = intField("x")
         prints(
             """
             format "demo"
@@ -40,7 +40,7 @@ class ProductionsTest {
             param(stringParam("mode"), oneOf("a", "b").withDefault("a"))
             param(intParam("level"), range(1, 9).withDefault(2))
             read(x, 0..k)
-            compute(float0("y"), lit(2.0) * scale)
+            compute(floatField("y"), lit(2.0) * scale)
             check(x le k, "too big")
         }
     }
@@ -64,27 +64,27 @@ class ProductionsTest {
             m: decimal places 3 < a
             """
         ) {
-            read(int0("a"), int().subtract(1))
-            read(int0("b"), below(5))
-            read(int0("c"), atMost(5))
-            read(int0("d"), atLeast(-3).below(3))
-            read(bigint0("e"), bigint())
-            read(int0("f"), decimal(2))
-            read(int0("g"), decimal(2).le(500))
-            read(int0("h"), decimal(1).within(atLeast(0).below(10)))
-            read(string0("i"), word())
-            read(string0("j"), oneOf("a", "b"))
-            read(int0("k"), oneOf("x", "y").asIndicesFrom(1))
-            read(string0("l"), line(rest()))
-            read(int0("m"), decimal(3).lt(int0("a")))
+            read(intField("a"), int().subtract(1))
+            read(intField("b"), below(5))
+            read(intField("c"), atMost(5))
+            read(intField("d"), atLeast(-3).below(3))
+            read(bigintField("e"), bigint())
+            read(intField("f"), decimal(2))
+            read(intField("g"), decimal(2).le(500))
+            read(intField("h"), decimal(1).within(atLeast(0).below(10)))
+            read(stringField("i"), word())
+            read(stringField("j"), oneOf("a", "b"))
+            read(intField("k"), oneOf("x", "y").asIndicesFrom(1))
+            read(stringField("l"), line(rest()))
+            read(intField("m"), decimal(3).lt(intField("a")))
         }
     }
 
     @Test
     fun rangeOperatorsReadTheTypeOfTheirEnds() {
-        val n = int0("n")
-        val lo = float0("lo")
-        val big = bigint0("big")
+        val n = intField("n")
+        val lo = floatField("lo")
+        val big = bigintField("big")
         val any = dynamic("n")
         prints(
             """
@@ -114,30 +114,30 @@ class ProductionsTest {
             read(n, int())
             read(lo, float())
             read(big, bigint())
-            read(int0("a"), 0..n)
-            read(int0("b"), 0..<n)
-            read(int0("c"), n..n + 9)
-            read(int0("d"), n..<9)
-            read(int0("e"), n..any)
-            read(int0("f"), 1L..<any)
-            read(bigint0("g"), 0..big)
-            read(bigint0("h"), 1L..<big)
-            read(bigint0("i"), big..9)
-            read(bigint0("j"), big..<big + 1)
-            read(bigint0("k"), BigInteger.TWO..big)
-            read(float0("l"), lo..1.5)
-            read(float0("m"), 0.0..<lo)
-            read(float0("o"), lo..<lo + 1.0)
-            read(int0("p"), range(1, 9))
-            read(bigint0("q"), bigintAtLeast(1).below(9))
-            read(float0("r"), floatRange(0.5, 1.5))
-            read(bigint0("s"), bigintAtLeast(big))
+            read(intField("a"), 0..n)
+            read(intField("b"), 0..<n)
+            read(intField("c"), n..n + 9)
+            read(intField("d"), n..<9)
+            read(intField("e"), n..any)
+            read(intField("f"), 1L..<any)
+            read(bigintField("g"), 0..big)
+            read(bigintField("h"), 1L..<big)
+            read(bigintField("i"), big..9)
+            read(bigintField("j"), big..<big + 1)
+            read(bigintField("k"), BigInteger.TWO..big)
+            read(floatField("l"), lo..1.5)
+            read(floatField("m"), 0.0..<lo)
+            read(floatField("o"), lo..<lo + 1.0)
+            read(intField("p"), range(1, 9))
+            read(bigintField("q"), bigintAtLeast(1).below(9))
+            read(floatField("r"), floatRange(0.5, 1.5))
+            read(bigintField("s"), bigintAtLeast(big))
         }
     }
 
     @Test
     fun arraysAndTheirCounts() {
-        val n = int0("n")
+        val n = intField("n")
         prints(
             """
             n: int
@@ -176,7 +176,7 @@ class ProductionsTest {
     /** The part of a reader before a block, from the outside in. */
     @Test
     fun openings() {
-        val n = int0("n")
+        val n = intField("n")
         prints(
             """
             n: int
@@ -204,8 +204,8 @@ class ProductionsTest {
             """
         ) {
             read(n, int())
-            read(record0("a")) {}
-            read(record0("b"), line()) {}
+            read(recordField("a")) {}
+            read(recordField("b"), line()) {}
             read(record1("c"), array(n)) {}
             read(record1("d"), array(2).line()) {}
             read(record2("e"), array(n).array(2)) {}
@@ -234,15 +234,15 @@ class ProductionsTest {
             discard(array(2).line()) {}
             val t = defineType("T") {}
             val u = defineType("U", array(2)) {}
-            read(record0("m"), t)
+            read(recordField("m"), t)
             read(record1("o"), u)
         }
     }
 
     @Test
     fun matricesAndLayouts() {
-        val n = int0("n")
-        val layout = string0("layout")
+        val n = intField("n")
+        val layout = stringField("layout")
         prints(
             """
             n: int
@@ -258,9 +258,9 @@ class ProductionsTest {
             """
         ) {
             read(n, int())
-            read(intMatrix0("a"), matrix(n, n, int()))
-            read(floatMatrix0("b"), matrix(n, lit(2), float()).strict())
-            read(intMatrix0("c"), matrix(2, 3, int()).wrapped())
+            read(intMatrixField("a"), matrix(n, n, int()))
+            read(floatMatrixField("b"), matrix(n, lit(2), float()).strict())
+            read(intMatrixField("c"), matrix(2, 3, int()).wrapped())
             read(
                 layout,
                 layouts(
@@ -268,8 +268,8 @@ class ProductionsTest {
                     layout("LOWER_ROW", Packing.LOWER_DIAGONAL_BY_ROWS),
                 ),
             )
-            read(intMatrix0("d"), matrix(n, n, int()).layout(layout))
-            read(bigintMatrix0("e"), matrix(n, n, bigint()))
+            read(intMatrixField("d"), matrix(n, n, int()).layout(layout))
+            read(bigintMatrixField("e"), matrix(n, n, bigint()))
         }
     }
 
@@ -294,29 +294,29 @@ class ProductionsTest {
             skipBlankLines()
             readLine(
                 "p cnf {} {}",
-                capture(int0("vars"), atLeast(0)),
-                capture(int0("clauses"), atLeast(0)),
+                capture(intField("vars"), atLeast(0)),
+                capture(intField("clauses"), atLeast(0)),
             )
             readLine(
                 pattern(
                     "size={}x{} {{literal}} ...",
                     ignored(int()),
-                    capture(int0("t"), int()),
+                    capture(intField("t"), int()),
                 )
             )
             readLine {
                 expect("q")
-                read(int0("w"), int())
+                read(intField("w"), int())
             }
             lineOf("*")
-            read(record0("h"), line("a={}", capture(int0("h.a"), int())))
-            read(record0("i"), line(pattern("{}", capture(int0("i.a"), int()))))
+            read(recordField("h"), line("a={}", capture(intField("h.a"), int())))
+            read(recordField("i"), line(pattern("{}", capture(intField("i.a"), int()))))
         }
     }
 
     @Test
     fun typesAndConditionals() {
-        val flag = int0("flag")
+        val flag = intField("flag")
         prints(
             """
             type Size = 1..<37
@@ -337,15 +337,15 @@ class ProductionsTest {
             read(flag, size)
             read(int1("r"), row)
             discard(int())
-            val z = block { read(string0("v.z"), word()) }
-            read(record0("v"), ifThenElse(flag gt 3, z, z))
-            read(record0("s"), line("{}", capture(int0("s.a"), size)))
+            val z = block { read(stringField("v.z"), word()) }
+            read(recordField("v"), ifThenElse(flag gt 3, z, z))
+            read(recordField("s"), line("{}", capture(intField("s.a"), size)))
         }
     }
 
     @Test
     fun keyedRowsAndChoices() {
-        val n = int0("n")
+        val n = intField("n")
         val id = int1("rows.id")
         prints(
             """
@@ -377,16 +377,16 @@ class ProductionsTest {
                 record1("more"),
                 keyed(2, int1("more.id"), 0) { read(int1("more.id"), int()) },
             )
-            read(variant0("shape"), choice()) {
-                whenLine("circle", "circle") { read(optionalFloat0("shape.r"), float()) }
-                whenLine(pattern("box {}", capture(optionalInt0("shape.w"), int())), "box") {}
-                otherwise("other") { read(optionalString0("shape.text"), line(raw())) }
+            read(variantField("shape"), choice()) {
+                whenLine("circle", "circle") { read(optional(floatField("shape.r")), float()) }
+                whenLine(pattern("box {}", capture(optional(intField("shape.w")), int())), "box") {}
+                otherwise("other") { read(optional(stringField("shape.text")), line(raw())) }
             }
             read(
-                variant0("last"),
+                variantField("last"),
                 choice {
                     whenToken("a", "a") {}
-                    whenToken(pattern("x{}", capture(optionalInt0("last.y"), int())), "x") {}
+                    whenToken(pattern("x{}", capture(optional(intField("last.y")), int())), "x") {}
                 },
             )
         }
@@ -394,7 +394,7 @@ class ProductionsTest {
 
     @Test
     fun sectionsAndTheirArms() {
-        val n = int0("n")
+        val n = intField("n")
         prints(
             """
             n: int
@@ -423,22 +423,22 @@ class ProductionsTest {
         ) {
             read(n, int())
             sections(until("END"), skipOther = true) {
-                arm(string0("name"), "NAME", rest())
-                arm(optionalInt0("size"), labels("SIZE", "DIM"), int(), optional())
+                arm(stringField("name"), "NAME", rest())
+                arm(optional(intField("size")), labels("SIZE", "DIM"), int(), optional())
                 arm(string1("note"), "NOTE", rest(), many())
-                arm(int0("w"), "W", int().withDefault(0))
-                arm(optionalRecord0("data"), "DATA", requiredWhen(n gt 0)) {
+                arm(intField("w"), "W", int().withDefault(0))
+                arm(optional(recordField("data")), "DATA", requiredWhen(n gt 0)) {
                     read(optionalInt1("data.values"), array(n, int()))
                 }
-                arm(string0("tail"), "TAIL", after(line(raw())))
+                arm(stringField("tail"), "TAIL", after(line(raw())))
                 arm(optionalInt1("slot"), "SLOT", keyed(1..n, int()))
                 arm(int1("full"), "FULL", keyed(1..n, int().withDefault(7)))
                 arm(optionalRecord1("rows"), "ROW", keyed(1..n)) {
                     read(optionalInt1("rows.a"), int())
                 }
                 arm(record1("lines"), "LINES", after(array(2).line())) {}
-                arm(record0("either"), labels("ONE", "UN"), after()) {}
-                arm(variant0("kind"), "KIND", after(choice())) { whenToken("a", "a") {} }
+                arm(recordField("either"), labels("ONE", "UN"), after()) {}
+                arm(variantField("kind"), "KIND", after(choice())) { whenToken("a", "a") {} }
                 arm(intMatrix1("cells"), "CELLS", after(matrix(1, 2, int())), many())
             }
         }
@@ -478,14 +478,14 @@ class ProductionsTest {
             }
             """
         ) {
-            sections(untilEof()) { arm(int0("x"), "X", int()) }
+            sections(untilEof()) { arm(intField("x"), "X", int()) }
         }
     }
 
     @Test
     fun instancesWithACountAndAKey() {
-        val n = int0("n")
-        val id = string0("id")
+        val n = intField("n")
+        val id = stringField("id")
         prints(
             """
             n: int
@@ -498,7 +498,7 @@ class ProductionsTest {
             read(n, int())
             instances(count = n, key = id) {
                 read(id, word())
-                read(int0("x"), int())
+                read(intField("x"), int())
             }
         }
         prints(
@@ -517,17 +517,17 @@ class ProductionsTest {
             }
             """
         ) {
-            instances { read(int0("x"), int()) }
+            instances { read(intField("x"), int()) }
         }
     }
 
     @Test
     fun operators() {
-        val x = int0("x")
-        val y = int0("y")
-        val f = float0("f")
-        val b = bigint0("b")
-        val s = string0("s")
+        val x = intField("x")
+        val y = intField("y")
+        val f = floatField("f")
+        val b = bigintField("b")
+        val s = stringField("s")
         prints(
             """
             x: int
@@ -553,24 +553,24 @@ class ProductionsTest {
             read(f, float())
             read(b, bigint())
             read(s, word())
-            compute(int0("c"), (x + y) * (x - y) % 3)
-            compute(int0("d"), -(x + 1) / 2)
-            compute(bool0("e"), (x lt y) and !((y eq 2) or (x ne 1)))
-            compute(bigint0("k"), -b + 34)
-            compute(bool0("l"), (s eq "a") or (s lt "b"))
+            compute(intField("c"), (x + y) * (x - y) % 3)
+            compute(intField("d"), -(x + 1) / 2)
+            compute(boolField("e"), (x lt y) and !((y eq 2) or (x ne 1)))
+            compute(bigintField("k"), -b + 34)
+            compute(boolField("l"), (s eq "a") or (s lt "b"))
             val twice = let("twice", x * 2)
-            compute(int0("p"), twice / 2)
-            compute(bool0("q"), (x lt y) eq (y gt 1))
-            compute(bool0("r"), -f * 1.0 - (f + 0.5) ge 0.0)
-            compute(bool0("t"), (b ne BigInteger.valueOf(12)) and (b le b) and (b gt 3))
-            compute(bool0("u"), (x eq y) and (x ge 1) and (x le 9))
+            compute(intField("p"), twice / 2)
+            compute(boolField("q"), (x lt y) eq (y gt 1))
+            compute(boolField("r"), -f * 1.0 - (f + 0.5) ge 0.0)
+            compute(boolField("t"), (b ne BigInteger.valueOf(12)) and (b le b) and (b gt 3))
+            compute(boolField("u"), (x eq y) and (x ge 1) and (x le 9))
         }
     }
 
     @Test
     fun functionsIndicesAndComprehensions() {
-        val x = int0("x")
-        val f = float0("f")
+        val x = intField("x")
+        val f = floatField("f")
         val xs = int1("xs")
         val grid = int2("grid")
         prints(
@@ -591,14 +591,14 @@ class ProductionsTest {
             read(x, int())
             read(f, float())
             read(xs, array(x, int()))
-            compute(int0("g"), floor(f) + ceil(f) + round(f / 2.0))
-            compute(int0("h"), size(xs) + sum(xs) + min(xs) + max(xs))
+            compute(intField("g"), floor(f) + ceil(f) + round(f / 2.0))
+            compute(intField("h"), size(xs) + sum(xs) + min(xs) + max(xs))
             read(grid, array(x, array(x, int())))
-            compute(bool0("i"), present(x) and distinct(flatten(grid)))
-            compute(int0("j"), xs.at(x - 1) + xs.at(0))
-            compute(bool0("m"), over(xs).filter { it gt 0 }.all { it lt x })
-            compute(bool0("n"), over(xs).named("v").any { it eq x })
-            compute(int0("o"), over(xs).sum { it * it })
+            compute(boolField("i"), present(x) and distinct(flatten(grid)))
+            compute(intField("j"), xs.at(x - 1) + xs.at(0))
+            compute(boolField("m"), over(xs).filter { it gt 0 }.all { it lt x })
+            compute(boolField("n"), over(xs).named("v").any { it eq x })
+            compute(intField("o"), over(xs).sum { it * it })
         }
     }
 }

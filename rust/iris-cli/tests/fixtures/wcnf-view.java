@@ -12,10 +12,12 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 public final class Wcnf {
-  public static final RecordField<Value.VariantValue> formula = variant0("formula");
-  public static final IntField<java.lang.@Nullable Long> formulaVars = optionalInt0("formula.vars");
-  public static final IntField<java.lang.@Nullable Long> formulaN = optionalInt0("formula.n");
-  public static final BigIntField<@Nullable BigInteger> formulaTop = optionalBigint0("formula.top");
+  public static final RecordField<Value.VariantValue> formula = variantField("formula");
+  public static final IntField<java.lang.@Nullable Long> formulaVars =
+      optional(intField("formula.vars"));
+  public static final IntField<java.lang.@Nullable Long> formulaN = optional(intField("formula.n"));
+  public static final BigIntField<@Nullable BigInteger> formulaTop =
+      optional(bigintField("formula.top"));
   public static final RecordField<List<Value.RecordValue>> formulaClauses =
       record1("formula.clauses");
   public static final BigIntField<@Nullable List<@Nullable BigInteger>> formulaClausesWeight =

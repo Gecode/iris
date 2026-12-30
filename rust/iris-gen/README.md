@@ -481,9 +481,10 @@ the spec's origin in upper camel case, so `dimacs-cnf.iris` gives `DimacsCnf`,
 without a package line, which the user adds after the first comment. It has one
 `public static final` handle per field, such as
 `public static final IntField<List<long[]>> jobsStepsMachine = int2("jobs.steps.machine");`,
-with the factories of `dev.gecode.iris.build.Iris`. Those of an optional field
-have a prefix, `optionalInt2`, and JSpecify's `@Nullable` at each level that may
-be null. Factories fix depths 0 to 3; from 4 to 8, `intN("v", 4)` and its kin
+with the factories of `dev.gecode.iris.build.Iris`. A field that is absent only
+as a whole has `optional` around its factory, as in `optional(int2("v"))`, and
+one whose elements can be absent has the factory `optionalInt2`, with JSpecify's
+`@Nullable` at each level that may be null. Factories fix depths 0 to 3; from 4 to 8, `intN("v", 4)` and its kin
 read `Values`, and deeper fields have a `DynField`. The types of `java.lang` are
 qualified, as in `IntField<java.lang.Long>`, so that a class of the same simple
 name in the user's package cannot take their place; google-java-format would

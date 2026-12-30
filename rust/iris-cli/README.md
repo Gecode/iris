@@ -453,7 +453,7 @@ import dev.gecode.iris.build.RecordField;
 import java.util.List;
 
 public final class Jobshop {
-  public static final IntField<java.lang.Long> n = int0("n");
+  public static final IntField<java.lang.Long> n = intField("n");
   public static final RecordField<List<Value.RecordValue>> jobs = record1("jobs");
   public static final IntField<long[]> jobsM = int1("jobs.m");
   public static final RecordField<List<List<Value.RecordValue>>> jobsSteps = record2("jobs.steps");
@@ -483,7 +483,7 @@ every spec in `conformance/cases/1.0` and read each case through them; see
 import dev.gecode.iris.Value.RecordValue
 import dev.gecode.iris.build.IntField
 import dev.gecode.iris.build.RecordField
-import dev.gecode.iris.kotlin.build.int0
+import dev.gecode.iris.kotlin.build.intField
 import dev.gecode.iris.kotlin.build.int1
 import dev.gecode.iris.kotlin.build.int2
 import dev.gecode.iris.kotlin.build.record1
@@ -493,7 +493,7 @@ import kotlin.LongArray
 import kotlin.collections.List
 
 public object Jobshop {
-    public val n: IntField<Long> = int0("n")
+    public val n: IntField<Long> = intField("n")
     public val jobs: RecordField<List<RecordValue>> = record1("jobs")
     public val jobsM: IntField<LongArray> = int1("jobs.m")
     public val jobsSteps: RecordField<List<List<RecordValue>>> = record2("jobs.steps")

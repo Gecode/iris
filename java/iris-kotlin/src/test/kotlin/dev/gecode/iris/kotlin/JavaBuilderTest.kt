@@ -10,15 +10,15 @@ import dev.gecode.iris.build.Iris.block
 import dev.gecode.iris.build.Iris.builder
 import dev.gecode.iris.build.Iris.check
 import dev.gecode.iris.build.Iris.distinct
-import dev.gecode.iris.build.Iris.int0
 import dev.gecode.iris.build.Iris.int2
+import dev.gecode.iris.build.Iris.intField
 import dev.gecode.iris.build.Iris.line
 import dev.gecode.iris.build.Iris.optional
-import dev.gecode.iris.build.Iris.optionalString0
 import dev.gecode.iris.build.Iris.read
 import dev.gecode.iris.build.Iris.record1
 import dev.gecode.iris.build.Iris.record2
 import dev.gecode.iris.build.Iris.sections
+import dev.gecode.iris.build.Iris.stringField
 import dev.gecode.iris.build.Iris.until
 import dev.gecode.iris.build.Iris.word
 import dev.gecode.iris.build.StringField
@@ -31,8 +31,8 @@ import org.junit.jupiter.api.assertThrows
  * Builds and reads a reader spec from Kotlin through the Java builder, whose handles have types.
  */
 class JavaBuilderTest {
-    private val name: StringField<String?> = optionalString0("name")
-    private val n: IntField<Long> = int0("n")
+    private val name: StringField<String?> = optional(stringField("name"))
+    private val n: IntField<Long> = intField("n")
     private val machine: IntField<List<LongArray>> = int2("jobs.steps.machine")
 
     private val shop: Builder = builder {

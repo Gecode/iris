@@ -48,21 +48,21 @@ class CallSitesTest {
     @Test
     fun aMissingInputNamesTheStatementThatRead() {
         val spec = irisSpec {
-            read(int0("n"), int())
+            read(intField("n"), int())
             next()
-            read(int1("xs"), array(int0("n"), int()))
+            read(int1("xs"), array(intField("n"), int()))
         }
         readFails(spec, "3 1 2", ErrorCode.E_INPUT_MISSING)
     }
 
     private fun StatementScope.positive(name: String) {
         next()
-        read(int0(path(name)), atLeast(1))
+        read(intField(path(name)), atLeast(1))
     }
 
     @Test
     fun aHelperRecordsItsOwnLine() {
-        val spec = irisSpec { read(record0("r")) { positive("x") } }
+        val spec = irisSpec { read(recordField("r")) { positive("x") } }
         readFails(spec, "0", ErrorCode.E_INPUT_BOUNDS)
     }
 
@@ -75,8 +75,8 @@ class CallSitesTest {
     @Test
     fun everyReadAndDefinitionNamesItsLine() {
         val nowhere = name("nowhere")
-        val x = int0("x")
-        val r = record0("r")
+        val x = intField("x")
+        val r = recordField("r")
         rejects {
             next()
             read(x, atLeast(nowhere))
@@ -119,7 +119,7 @@ class CallSitesTest {
     @Test
     fun checksPatternsAndSettingsNameTheirLine() {
         val nowhere = name("nowhere")
-        val x = int0("x")
+        val x = intField("x")
         rejects {
             next()
             check(nowhere gt 0, "message")
@@ -150,7 +150,7 @@ class CallSitesTest {
     @Test
     fun everyArmNamesItsLine() {
         val nowhere = name("nowhere")
-        val x = int0("x")
+        val x = intField("x")
         rejects {
             sections(untilEof()) {
                 next()
@@ -170,14 +170,14 @@ class CallSitesTest {
             }
         }
         rejects {
-            read(variant0("t"), choice()) {
+            read(variantField("t"), choice()) {
                 whenToken("a", "a") {}
                 next()
                 whenLine("a", "a") {}
             }
         }
         rejects {
-            read(variant0("t"), choice()) {
+            read(variantField("t"), choice()) {
                 next()
                 otherwise("not a name") {}
             }
@@ -190,7 +190,7 @@ class CallSitesTest {
         rejects {
             listOf("x", "x").forEach { name ->
                 next()
-                read(int0(name), int())
+                read(intField(name), int())
             }
         }
     }

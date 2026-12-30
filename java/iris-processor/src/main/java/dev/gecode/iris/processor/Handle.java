@@ -22,8 +22,16 @@ import org.jspecify.annotations.Nullable;
  * @param type the type, such as {@code IntField<List<long[]>>}
  * @param factory the factory, such as {@code int2}
  * @param arguments the factory's arguments
+ * @param whole whether the field can be absent as a whole, so that the call of the factory is the
+ *     argument of {@code optional}
  */
-record Handle(String identifier, String path, String type, String factory, List<String> arguments) {
+record Handle(
+    String identifier,
+    String path,
+    String type,
+    String factory,
+    List<String> arguments,
+    boolean whole) {
   /** The deepest handle with a depth; deeper ones are dynamic. */
   private static final int DEEPEST_STATIC = 8;
 
@@ -101,8 +109,9 @@ record Handle(String identifier, String path, String type, String factory, List<
    * @param leaves the schemas below arrays and optional wrappers
    * @param arrays the arrays above them
    * @param maybe whether a wrapper is optional
+   * @param maybeBelow whether one below an array is
    */
-  private record Shape(List<Schema> leaves, int arrays, boolean maybe) {
+  private record Shape(List<Schema> leaves, int arrays, boolean maybe, boolean maybeBelow) {
     /** {@return what the values are, or null if some are records and some variants} */
     @Nullable Kind kind() {
       List<Kind> kinds = leaves.stream().map(Kind::of).distinct().toList();
@@ -110,8 +119,15 @@ record Handle(String identifier, String path, String type, String factory, List<
     }
   }
 
-  /** Records that one path reaches, whose fields still need handles. */
-  private record Pending(List<Schema> records, String path, int arrays, boolean maybe) {}
+  /**
+   * Records that one path reaches, whose fields still need handles.
+   *
+   * @param arrays the arrays above them
+   * @param maybe whether they can be absent
+   * @param maybeBelow whether they can be absent below one of the arrays
+   */
+  private record Pending(
+      List<Schema> records, String path, int arrays, boolean maybe, boolean maybeBelow) {}
 
   /**
    * {@return a handle for each field of the results that {@code root} describes: the fields of a
@@ -123,7 +139,7 @@ record Handle(String identifier, String path, String type, String factory, List<
     List<Handle> handles = new ArrayList<>();
     Map<String, String> owners = new HashMap<>();
     Deque<Pending> pending = new ArrayDeque<>();
-    pending.push(new Pending(List.of(root), "", 0, false));
+    pending.push(new Pending(List.of(root), "", 0, false, false));
     while (!pending.isEmpty()) {
       Pending current = pending.pop();
       List<Schema.RecordSchema> records = records(current.records());
@@ -142,14 +158,17 @@ record Handle(String identifier, String path, String type, String factory, List<
           continue;
         }
         int depth = current.arrays() + shape.arrays();
-        boolean maybe = current.maybe() || schemas.size() < records.size() || shape.maybe();
+        boolean absent = schemas.size() < records.size() || shape.maybe();
+        boolean maybe = current.maybe() || absent;
+        boolean maybeBelow =
+            current.maybeBelow() || shape.maybeBelow() || (current.arrays() > 0 && absent);
         Kind kind = shape.kind();
         handles.add(
             kind == null || depth > DEEPEST_STATIC
                 ? dynamic(identifier, path)
-                : typed(identifier, path, kind, depth, maybe));
+                : typed(identifier, path, kind, depth, maybe, maybeBelow));
         if (kind == null || kind.hasFields()) {
-          children.add(new Pending(shape.leaves(), path + ".", depth, maybe));
+          children.add(new Pending(shape.leaves(), path + ".", depth, maybe, maybeBelow));
         }
       }
       children.reversed().forEach(pending::push);
@@ -191,12 +210,14 @@ record Handle(String identifier, String path, String type, String factory, List<
     List<Schema> leaves = new ArrayList<>();
     int arrays = 0;
     boolean maybe = false;
+    boolean maybeBelow = false;
     for (Schema schema : schemas) {
       Schema leaf = schema;
       int depth = 0;
       while (true) {
         if (leaf instanceof Schema.OptionalSchema(Schema present)) {
           maybe = true;
+          maybeBelow |= depth > 0;
           leaf = present;
         } else if (leaf instanceof Schema.ArraySchema(Schema element)) {
           depth++;
@@ -217,15 +238,16 @@ record Handle(String identifier, String path, String type, String factory, List<
       }
       leaves.add(leaf);
     }
-    return new Shape(leaves, arrays, maybe);
+    return new Shape(leaves, arrays, maybe, maybeBelow);
   }
 
   private static Handle dynamic(String identifier, String path) {
-    return new Handle(identifier, path, "DynField", "dynamic", List.of(Literals.quoted(path)));
+    return new Handle(
+        identifier, path, "DynField", "dynamic", List.of(Literals.quoted(path)), false);
   }
 
   private static Handle typed(
-      String identifier, String path, Kind kind, int depth, boolean optional) {
+      String identifier, String path, Kind kind, int depth, boolean maybe, boolean maybeBelow) {
     String literal = Literals.quoted(path);
     if (depth > DEEPEST_PLAIN) {
       return new Handle(
@@ -233,23 +255,33 @@ record Handle(String identifier, String path, String type, String factory, List<
           path,
           kind.field + "<Values>",
           kind.prefix + "N",
-          List.of(literal, String.valueOf(depth)));
+          List.of(literal, String.valueOf(depth)),
+          false);
     }
-    String factory =
-        optional ? "optional" + Names.capitalized(kind.prefix) + depth : kind.prefix + depth;
+    boolean whole = maybe && !maybeBelow;
+    String factory;
+    if (depth == 0) {
+      factory = kind.prefix + "Field";
+    } else if (maybeBelow) {
+      factory = "optional" + Names.capitalized(kind.prefix) + depth;
+    } else {
+      factory = kind.prefix + depth;
+    }
     String type;
     int lists = depth;
-    if (optional) {
-      type = kind.scope + "@Nullable " + kind.element;
-    } else if (kind.array != null && depth > 0) {
-      type = kind.array;
+    if (kind.array != null && depth > 0 && !maybeBelow) {
+      type = whole && depth == 1 ? kind.array.replace("[]", " @Nullable []") : kind.array;
       lists--;
+    } else if (maybeBelow || (whole && depth == 0)) {
+      type = kind.scope + "@Nullable " + kind.element;
     } else {
       type = kind.scope + kind.element;
     }
-    for (int level = 0; level < lists; level++) {
-      type = (optional ? "@Nullable " : "") + "List<" + type + ">";
+    for (int level = 1; level <= lists; level++) {
+      boolean nullable = maybeBelow || (whole && level == lists);
+      type = (nullable ? "@Nullable " : "") + "List<" + type + ">";
     }
-    return new Handle(identifier, path, kind.field + "<" + type + ">", factory, List.of(literal));
+    return new Handle(
+        identifier, path, kind.field + "<" + type + ">", factory, List.of(literal), whole);
   }
 }

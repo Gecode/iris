@@ -25,23 +25,24 @@ import org.jspecify.annotations.Nullable;
  * has a machine seed and machine orders, and the two kinds store durations transposed.
  */
 public final class BuildTaillard {
-  public static final RecordField<Value.VariantValue> shop = variant0("shop");
+  public static final RecordField<Value.VariantValue> shop = variantField("shop");
 
   // Both kinds have these fields, so one handle reads either.
-  public static final IntField<Long> jobs = int0("shop.jobs");
-  public static final IntField<Long> machines = int0("shop.machines");
-  public static final IntField<Long> seed = int0("shop.seed");
-  public static final IntField<Long> upper = int0("shop.upper");
-  public static final IntField<Long> lower = int0("shop.lower");
+  public static final IntField<Long> jobs = intField("shop.jobs");
+  public static final IntField<Long> machines = intField("shop.machines");
+  public static final IntField<Long> seed = intField("shop.seed");
+  public static final IntField<Long> upper = intField("shop.upper");
+  public static final IntField<Long> lower = intField("shop.lower");
 
   public static final IntMatrixField<Value.@Nullable MatrixValue> durationByMachine =
-      optionalIntMatrix0("shop.duration_by_machine");
+      optional(intMatrixField("shop.duration_by_machine"));
 
-  public static final IntField<@Nullable Long> machineSeed = optionalInt0("shop.machine_seed");
+  public static final IntField<@Nullable Long> machineSeed =
+      optional(intField("shop.machine_seed"));
   public static final IntMatrixField<Value.@Nullable MatrixValue> durationByJob =
-      optionalIntMatrix0("shop.duration_by_job");
+      optional(intMatrixField("shop.duration_by_job"));
   public static final IntMatrixField<Value.@Nullable MatrixValue> order =
-      optionalIntMatrix0("shop.order");
+      optional(intMatrixField("shop.order"));
 
   private static final String FLOW_SHOP =
       "number of jobs, number of machines, initial seed, upper bound and lower bound :";

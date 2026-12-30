@@ -6,14 +6,15 @@ import dev.gecode.iris.build.BigIntField
 import dev.gecode.iris.build.BoolField
 import dev.gecode.iris.build.IntField
 import dev.gecode.iris.build.RecordField
+import dev.gecode.iris.kotlin.build.bigintField
 import dev.gecode.iris.kotlin.build.int2
-import dev.gecode.iris.kotlin.build.optionalBigint0
+import dev.gecode.iris.kotlin.build.intField
+import dev.gecode.iris.kotlin.build.optional
 import dev.gecode.iris.kotlin.build.optionalBigint1
 import dev.gecode.iris.kotlin.build.optionalBool1
-import dev.gecode.iris.kotlin.build.optionalInt0
 import dev.gecode.iris.kotlin.build.optionalVariant1
 import dev.gecode.iris.kotlin.build.record1
-import dev.gecode.iris.kotlin.build.variant0
+import dev.gecode.iris.kotlin.build.variantField
 import java.math.BigInteger
 import kotlin.Boolean
 import kotlin.Long
@@ -21,10 +22,10 @@ import kotlin.LongArray
 import kotlin.collections.List
 
 public object Wcnf {
-    public val formula: RecordField<VariantValue> = variant0("formula")
-    public val formulaVars: IntField<Long?> = optionalInt0("formula.vars")
-    public val formulaN: IntField<Long?> = optionalInt0("formula.n")
-    public val formulaTop: BigIntField<BigInteger?> = optionalBigint0("formula.top")
+    public val formula: RecordField<VariantValue> = variantField("formula")
+    public val formulaVars: IntField<Long?> = optional(intField("formula.vars"))
+    public val formulaN: IntField<Long?> = optional(intField("formula.n"))
+    public val formulaTop: BigIntField<BigInteger?> = optional(bigintField("formula.top"))
     public val formulaClauses: RecordField<List<RecordValue>> = record1("formula.clauses")
     public val formulaClausesWeight: BigIntField<List<BigInteger?>?> =
         optionalBigint1("formula.clauses.weight")
