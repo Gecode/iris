@@ -5,7 +5,7 @@ use std::{path::PathBuf, time::Duration};
 
 /// The draft cases: the extracted examples, the two opening failures, the
 /// cases carried from 0.1 and the cases in `rules/`.
-const DRAFT_CASES: usize = 849;
+const DRAFT_CASES: usize = 851;
 
 /// The cases of the format library in `formats/`, which `format_library`
 /// checks format by format.

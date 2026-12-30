@@ -1,0 +1,4 @@
+# Derivation: The tag test is the right operand of &&, and neither goes on with an arithmetic operator.
+operation = "parse"
+section = "spec/1.0/values.md#expressions-and-checks"
+source = "spec:spec/1.0/grammar.lark"

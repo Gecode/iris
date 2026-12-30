@@ -1,0 +1,4 @@
+# Derivation: A tag test ends with its tag and is no operand of a sum, so the + is unexpected.
+operation = "parse"
+section = "spec/1.0/values.md#expressions-and-checks"
+source = "spec:spec/1.0/grammar.lark"

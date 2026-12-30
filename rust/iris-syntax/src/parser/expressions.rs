@@ -49,13 +49,16 @@ impl Parser<'_> {
         let checkpoint = self.builder.checkpoint();
         let mut left = self.unary()?;
         let mut compared = false;
+        // An operator cannot bind tighter than the one before it, whose right
+        // operand has taken every such operator, unless that is a tag.
+        let mut maximum = u8::MAX;
         loop {
             let tag_test = minimum <= COMPARISON && self.at("is");
             let level = if tag_test {
                 COMPARISON
             } else {
                 match self.binary_precedence() {
-                    Some(level) if level >= minimum => level,
+                    Some(level) if (minimum..=maximum).contains(&level) => level,
                     _ => break,
                 }
             };
@@ -65,6 +68,7 @@ impl Parser<'_> {
                 }
                 compared = true;
             }
+            maximum = level;
             // The operator is a level around all that came before it.
             self.bound_nesting(left.height + 1)?;
             let form = if level <= COMPARISON {

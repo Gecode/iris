@@ -6,7 +6,7 @@ exercise it. Each section below matches one heading of
 [Values](../spec/1.0/values.md), [Reading](../spec/1.0/reading.md),
 [Operations](../spec/1.0/operations.md), [Data](../spec/1.0/data.md) and
 [Errors](../spec/1.0/errors.md). A row names one rule and some of the cases
-that test it, not every one. It has 283 rule rows in 37 sections.
+that test it, not every one. It has 284 rule rows in 37 sections.
 
 The kind of a case says where it comes from:
 
@@ -88,6 +88,7 @@ keeps its own [coverage map](COVERAGE.md).
 | Rule | Cases | Kind |
 |---|---|---|
 | Precedence, left-to-right evaluation and short circuits | [expressions-1](cases/1.0/carried/expressions/expressions-1), [failure-locations-9](cases/1.0/carried/expressions/failure-locations-9) | Carried |
+| A tag test ends with its tag and is no operand of an arithmetic operator | [tag-test-operand](cases/1.0/rules/values/tag-test-operand), [tag-test-operand-after-and](cases/1.0/rules/values/tag-test-operand-after-and) | New |
 | A comparison takes a single operator; comparisons do not chain | [comparison-chain](cases/1.0/rules/values/comparison-chain) | New |
 | Fields and indices follow only a path, which starts with a name | [index-after-parentheses](cases/1.0/rules/values/index-after-parentheses) | New |
 | `true` and `false` are literals where an expression can start: neither can be called, indexed or bound | [literal-called](cases/1.0/rules/values/literal-called), [literal-subscript](cases/1.0/rules/values/literal-subscript), [literal-binder](cases/1.0/rules/values/literal-binder) | New |

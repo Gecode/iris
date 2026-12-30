@@ -1,0 +1,2 @@
+v: choice { "cap" => cap { limit: int }, "free" => free {} }
+check v is cap + 1 > 0
