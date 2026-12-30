@@ -1,53 +1,49 @@
 package examples
 
-import dev.gecode.iris.build.Gecode
-import dev.gecode.iris.build.IntField
-import dev.gecode.iris.kotlin.build.IrisSpec
-import dev.gecode.iris.kotlin.build.eq
-import dev.gecode.iris.kotlin.build.int2
-import dev.gecode.iris.kotlin.build.irisSpec
-import dev.gecode.iris.kotlin.build.le
-import dev.gecode.iris.kotlin.build.range
-import dev.gecode.iris.kotlin.build.recordName
-import java.nio.file.Path
+import dev.gecode.iris.IrisException
+import dev.gecode.iris.PathElement
+import dev.gecode.iris.Spec
+import dev.gecode.iris.kotlin.build.*
+import kotlin.io.path.Path
 
-private const val MAX_NODES = 1000L
-
-/** The handles of a time-window problem: distances and a time window for each node. */
-class TimeWindows(
-    val n: IntField<Long>,
-    val dist: IntField<List<LongArray>>,
-    val ready: IntField<LongArray>,
-    val due: IntField<LongArray>,
-)
+private val n = int0("n")
+private val dist = intMatrix0("dist")
+private val nodes = record1("nodes")
+private val ready = int1("nodes.ready")
+private val due = int1("nodes.due")
 
 /**
- * A reader for the travelling salesman problem with time windows: a distance matrix and a time
- * window for each node, with the depot as node 0.
+ * Reads travelling salesman problems with time windows: the number of nodes, the distance matrix,
+ * then one line per node with the times when it opens and closes. The depot comes first.
  */
-val tsptw: IrisSpec<TimeWindows> =
-    irisSpec("tsptw") {
-        comment("#")
-        val n = read("n", range(2).to(MAX_NODES))
-        val dist = int2("dist")
-        read(dist, range(0).to(Gecode.intMax / 2 / n).dim(n).dim(n))
-
-        val time = defineType("time", range(0).to(Gecode.intMax / 2))
-        val nodes = recordName("node", "nodes")
-        val (ready, due) = repeat(n, nodes) { read("ready", time) to read("due", time) }
-
-        check(nodes[ready] le nodes[due], "the time window of a node is invalid")
-        check(nodes.list().at(0)[ready] eq 0, "the depot (node 0) must open at time 0")
-        TimeWindows(n, dist, ready, due)
+val tsptw: Spec = irisSpec {
+    comment("#")
+    read(n, range(2, 1000))
+    read(dist, matrix(n, n, atLeast(0)))
+    val time = defineType("Time", atLeast(0))
+    read(nodes, array(n).line()) {
+        read(ready, time)
+        read(due, time)
+        checkAt(ready le due, at = due, "window closes before it opens")
     }
+    check(nodes.at(0)[ready] eq 0, "depot must open at zero")
+}
 
 fun main() {
-    val (spec, windows) = tsptw
-    val data = spec.read(Path.of("formats/tsptw/cases/three-nodes/input.txt"))
-    println("${data[windows.n]} nodes")
-    val opens = data[windows.ready]
-    val closes = data[windows.due]
-    for ((k, distances) in data[windows.dist].withIndex()) {
-        println("node $k: open ${opens[k]}..${closes[k]}, distances ${distances.contentToString()}")
+    val data = tsptw.read(Path("formats/tsptw/cases/three-nodes/input.txt"))
+    println("${data[n]} nodes")
+    val opens = data[ready]
+    val closes = data[due]
+    for ((node, distances) in data[dist].withIndex()) {
+        val row = distances.toLongArray().contentToString()
+        println("node $node: open ${opens[node]}..${closes[node]}, distances $row")
+    }
+
+    try {
+        tsptw.read(Path("formats/tsptw/cases/reversed-window/input.txt"))
+    } catch (e: IrisException) {
+        val path = PathElement.text(checkNotNull(e.error().path))
+        println("\n${e.code()} at line ${e.line()}, path $path")
+        println(e.error().message)
     }
 }

@@ -1,3 +1,4 @@
-E-EXPECTED-VALUE
-1:1
-the input does not match
+E-INPUT-BOUNDS at 2:3
+the input does not match at clauses[0][1]: 4 is out of range
+a check failed at jobs[0].steps[1].machine: a job uses a machine twice
+the read exceeded its maximum of work, 1 units

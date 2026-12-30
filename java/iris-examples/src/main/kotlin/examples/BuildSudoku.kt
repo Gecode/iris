@@ -1,49 +1,41 @@
 package examples
 
-import dev.gecode.iris.build.IntField
-import dev.gecode.iris.kotlin.build.IrisSpec
-import dev.gecode.iris.kotlin.build.alphabet
-import dev.gecode.iris.kotlin.build.atLeast
-import dev.gecode.iris.kotlin.build.eq
-import dev.gecode.iris.kotlin.build.int2
-import dev.gecode.iris.kotlin.build.irisSpec
-import dev.gecode.iris.kotlin.build.le
-import dev.gecode.iris.kotlin.build.max
-import java.nio.file.Path
+import dev.gecode.iris.Spec
+import dev.gecode.iris.kotlin.build.*
+import kotlin.io.path.Path
 
-/** Cell values from 1 to 36, so `1` reads as 1 and `0` as 36. */
-private const val SYMBOLS = "123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ0"
+/** An empty cell, the digits 1 to 35 and the digit 36, by their value. */
+private const val DIGITS = ".123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ0"
 
-/** The handles of a Sudoku: the grid size, the box size, and the cells, with 0 for a blank. */
-class Grid(
-    val n: IntField<Long>,
-    val boxWidth: IntField<Long>,
-    val boxHeight: IntField<Long>,
-    val cells: IntField<List<LongArray>>,
-)
+private val n = int0("n")
+private val width = int0("width")
+private val height = int0("height")
+private val cells = int2("cells")
 
-/** A Sudoku reader: the grid size, the box size, and the cells, with 0 for a blank. */
-val sudoku: IrisSpec<Grid> =
-    irisSpec("sudoku") {
-        instances {
-            val n by capture(atLeast(1))
-            val boxWidth by capture(atLeast(1), name = "box_width")
-            val boxHeight by capture(atLeast(1), name = "box_height")
-            line("# size=", n, " box=", boxWidth, "x", boxHeight)
-            val cells = int2("cells")
-            read(cells, alphabet(SYMBOLS).blank(".").dim(n).dim(n))
-            check(boxWidth * boxHeight eq n, "boxes must tile the grid")
-            check(max(cells) le n, "a value is larger than the size of the grid")
-            Grid(n, boxWidth, boxHeight, cells)
-        }
+/**
+ * Reads Sudoku grids, one or more to a file: a header line with the size of the grid and its boxes,
+ * then one line of characters per row. A cell is a digit, or 0 for an empty cell.
+ */
+val sudoku: Spec = irisSpec {
+    val size = defineType("Size", range(1, 36))
+    instances {
+        readLine(
+            "# size={} box={}x{}",
+            capture(n, size),
+            capture(width, size),
+            capture(height, size),
+        )
+        check(width * height eq n, "wrong box area")
+        read(cells, array(n, line(chars(DIGITS).asIndicesFrom(0))))
+        check(over(cells).all { size(it) eq n }, "wrong row width")
+        check(over(cells).all { row -> over(row).all { it le n } }, "digit too large")
     }
+}
 
 fun main() {
-    val (spec, grid) = sudoku
-    val data = spec.read(Path.of("formats/sudoku/cases/four-by-four/input.txt"))
-    val size = data[grid.n]
-    println("${size}x$size grid with ${data[grid.boxWidth]}x${data[grid.boxHeight]} boxes")
-    for (row in data[grid.cells]) {
-        println(row.contentToString())
+    val data = sudoku.read(Path("formats/sudoku/cases/four-by-four/input.txt"))
+    println("${data[n]}x${data[n]} grid with ${data[width]}x${data[height]} boxes")
+    for (row in data[cells]) {
+        println(row.joinToString(" ", "  ") { if (it == 0L) "." else "$it" })
     }
 }

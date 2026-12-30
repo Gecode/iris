@@ -1,90 +1,117 @@
 package examples
 
-import dev.gecode.iris.Params
-import dev.gecode.iris.build.Gecode
-import dev.gecode.iris.build.IntField
-import dev.gecode.iris.kotlin.build.IrisSpec
-import dev.gecode.iris.kotlin.build.atLeast
-import dev.gecode.iris.kotlin.build.eq
-import dev.gecode.iris.kotlin.build.int1
-import dev.gecode.iris.kotlin.build.int2
-import dev.gecode.iris.kotlin.build.irisSpec
-import dev.gecode.iris.kotlin.build.lit
-import dev.gecode.iris.kotlin.build.lt
-import dev.gecode.iris.kotlin.build.over
-import dev.gecode.iris.kotlin.build.rangeTo
-import dev.gecode.iris.kotlin.build.sum
-import dev.gecode.iris.kotlin.build.unaryMinus
-import dev.gecode.iris.kotlin.build.word
-import java.nio.file.Path
+import dev.gecode.iris.Data
+import dev.gecode.iris.Spec
+import dev.gecode.iris.Value.RecordValue
+import dev.gecode.iris.build.Scalar
+import dev.gecode.iris.build.ValueKind
+import dev.gecode.iris.kotlin.asBigInteger
+import dev.gecode.iris.kotlin.asBoolean
+import dev.gecode.iris.kotlin.asVariant
+import dev.gecode.iris.kotlin.build.*
+import dev.gecode.iris.kotlin.get
+import dev.gecode.iris.kotlin.tagAs
+import dev.gecode.iris.kotlin.toLongArray
+import java.math.BigInteger
+import kotlin.io.path.Path
 
-/** The literal that ends a clause. */
-private const val END_OF_CLAUSE = 0L
+private val formula = variant0("formula")
 
-/** The handles of a weighted CNF formula. */
-class WeightedCnf(
-    val clause: IntField<List<LongArray>?>,
-    val hard: IntField<LongArray?>,
-    val weight: IntField<LongArray?>,
-)
+// Both forms have clauses with literals, so these handles read either.
+private val clauses = record1("formula.clauses")
+private val literals = int2("formula.clauses.literals")
+
+// The legacy form, absent from the current one.
+private val vars = optionalInt0("formula.vars")
+private val n = optionalInt0("formula.n")
+private val top = optionalBigint0("formula.top")
+private val weight = optionalBigint1("formula.clauses.weight")
+private val hard = optionalBool1("formula.clauses.hard")
+
+// The current form, where a hard clause has no weight.
+private val cost = optionalVariant1("formula.clauses.cost")
+private val softWeight = optionalBigint1("formula.clauses.cost.weight")
+
+/** A weight stays below 2^63, and the weights of a formula together below 2^64 - 1. */
+private val WEIGHT_BOUND = BigInteger.TWO.pow(63)
+private val TOTAL_BOUND = BigInteger.TWO.pow(64) - BigInteger.ONE
 
 /**
- * A weighted CNF reader for MaxSAT: one row of literals per clause, and whether each clause is
- * hard. The parameter `variant` selects the file format of the MaxSAT Evaluations.
+ * Reads weighted CNF files for MaxSAT, in both forms of the MaxSAT Evaluations: the legacy form,
+ * with a `p wcnf` line whose top weight marks the hard clauses, and the current form, which marks a
+ * hard clause with `h`. The tag of `formula` names the form. Weights and their sums are exact
+ * integers of any size.
  */
-val wcnf: IrisSpec<WeightedCnf> =
-    irisSpec("wcnf") {
-        comment("c")
-        // The MaxSAT Evaluations use two variants: since 2022 a hard clause starts with "h" and
-        // there is no p line; until 2021 a "p wcnf" line gives top, the weight of a hard clause.
-        val variant = param("variant", lit("2022"))
-        // Both variants define these; an exhaustive if/else does not make them required.
-        val clause = int2("clause").optional()
-        val hard = int1("hard").optional()
-        ifThen(variant eq "2022") {
-            repeatUntilEof {
-                // "h" or a soft clause's weight, which 0.1 cannot check
-                val weightText = read("weight_text", word())
-                list(clause, (-Gecode.intMax..Gecode.intMax).until(END_OF_CLAUSE))
-                let(hard, weightText eq "h")
-            }
-        }
-        val weight = otherwise {
-            check(variant eq "2021", "variant must be 2022 or 2021")
-            val vars by capture(0..Gecode.intMax)
-            val clauses by capture(atLeast(0))
-            val top by capture(atLeast(1))
-            line("p wcnf ", vars, " ", clauses, " ", top)
-            val weight =
-                repeat(clauses) {
-                    val weight = read("weight", 1..top)
-                    list(clause, (-vars..vars).until(END_OF_CLAUSE))
-                    let(hard, weight eq top)
-                    weight
-                }
-            check(
-                sum(over(weight).named("w")) { (it lt top) * it } lt top,
-                "top must exceed the sum of the soft weights",
-            )
-            weight
-        }
-        WeightedCnf(clause, hard, weight)
-    }
-
-fun main() {
-    val (spec, cnf) = wcnf
-    for ((example, variant) in listOf("hard-and-soft" to "2022", "p-line-top" to "2021")) {
-        val data =
-            spec.read(
-                Path.of("formats/wcnf/cases/$example/input.txt"),
-                Params.of("variant", variant),
-            )
-        println("variant $variant:")
-        // Both variants read the clauses and whether each is hard.
-        val hard = checkNotNull(data[cnf.hard])
-        for ((c, literals) in checkNotNull(data[cnf.clause]).withIndex()) {
-            println("  ${if (hard[c] != 0L) "hard" else "soft"} ${literals.contentToString()}")
-        }
-        data[cnf.weight]?.let { println("  weights ${it.contentToString()}") }
+val wcnf: Spec = irisSpec {
+    comment("c")
+    val weights = defineType("Weight", bigintAtLeast(1).below(WEIGHT_BOUND))
+    read(formula, choice()) {
+        whenToken("p", "legacy") { legacy(weights) }
+        otherwise("current") { current(weights) }
     }
 }
+
+private fun StatementScope.legacy(weights: Scalar<ValueKind.BigInt>) {
+    expect("wcnf")
+    read(vars, atLeast(0))
+    read(n, atLeast(0))
+    read(top, bigintAtLeast(1))
+    read(clauses, array(n)) {
+        read(weight, weights)
+        read(literals, arrayUntil(0, -vars..vars))
+        compute(hard, weight eq top)
+        check(weight le top, "weight above top")
+    }
+    val soft = over(clauses).filter { !it[hard] }
+    check(soft.sum { it[weight] } lt top, "soft weights reach top")
+    check(sum(weight) lt TOTAL_BOUND, "total weight too large")
+}
+
+private fun StatementScope.current(weights: Scalar<ValueKind.BigInt>) {
+    read(clauses, openArray()) {
+        read(cost, choice()) {
+            whenToken("h", "hard") {}
+            otherwise("soft") { read(softWeight, weights) }
+        }
+        read(literals, arrayUntil(0, int()))
+    }
+    val soft = over(clauses).filter { it[cost] isTag "soft" }
+    check(soft.sum { it[cost][softWeight] } lt TOTAL_BOUND, "total weight too large")
+}
+
+private enum class Form {
+    LEGACY,
+    CURRENT,
+}
+
+private enum class Cost {
+    HARD,
+    SOFT,
+}
+
+fun main() {
+    printFormula(wcnf.read(Path("formats/wcnf/cases/top-beyond-64-bits/input.txt")))
+    printFormula(wcnf.read(Path("formats/wcnf/cases/hard-and-soft/input.txt")))
+}
+
+private fun printFormula(data: Data) {
+    println("${data[formula].tag()} form, top ${data[top] ?: "absent"}")
+    val form = data[formula].tagAs<Form>()
+    for (clause in data[clauses]) {
+        println("  ${label(form, clause)} ${clause["literals"].toLongArray().contentToString()}")
+    }
+}
+
+/** Whether a clause is hard, and its exact weight. A hard clause of the current form has none. */
+private fun label(form: Form, clause: RecordValue): String =
+    when (form) {
+        Form.LEGACY -> {
+            val kind = if (clause["hard"].asBoolean()) "hard" else "soft"
+            "$kind ${clause["weight"].asBigInteger()}"
+        }
+        Form.CURRENT ->
+            when (clause["cost"].asVariant().tagAs<Cost>()) {
+                Cost.HARD -> "hard"
+                Cost.SOFT -> "soft ${clause["cost"]["weight"].asBigInteger()}"
+            }
+    }

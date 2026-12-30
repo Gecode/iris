@@ -7,8 +7,6 @@ import dev.gecode.iris.IrisError;
 import dev.gecode.iris.IrisException;
 import dev.gecode.iris.Selector;
 import dev.gecode.iris.Spec;
-import dev.gecode.iris.build.Builder;
-import dev.gecode.iris.build.Iris;
 import dev.gecode.iris.driver.Driver;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -74,9 +72,8 @@ final class FormatBuilderDriver {
       return MISUSE;
     }
 
-    Builder builder = Iris.builder(format.body());
+    Spec spec = format.spec().get();
     List<IrisException> errors = new ArrayList<>();
-    List<Spec> specs = new ArrayList<>();
     var built = new ByteArrayOutputStream();
     int status =
         Driver.run(
@@ -84,13 +81,14 @@ final class FormatBuilderDriver {
             built,
             err,
             (_, libraries) -> {
-              Spec spec = builder.build(libraries);
-              specs.add(spec);
+              if (!libraries.isEmpty()) {
+                throw new IllegalArgumentException("the builders of the formats use no library");
+              }
               return spec;
             },
             errors::add);
     if (status == 0 && request[0].equals("catalog")) {
-      errors.addAll(rejections(specs.getFirst(), Path.of(request[2])));
+      errors.addAll(rejections(spec, Path.of(request[2])));
     }
     for (IrisException error : errors) {
       Optional<String> stray = strayCallSite(error, format.file());
@@ -111,7 +109,7 @@ final class FormatBuilderDriver {
       Translation translation =
           translate(
               answer,
-              builder.source().getBytes(UTF_8),
+              spec.source().getBytes(UTF_8),
               reference.toString(UTF_8),
               Files.readAllBytes(caseSpec));
       if (translation.mismatch() != null) {

@@ -1,16 +1,23 @@
-plugins { id("iris.java-conventions") }
+import org.jetbrains.kotlin.gradle.dsl.ExplicitApiMode
 
-// The hand-written Java builders of the formats in formats/ and the example programs of the Java
-// guide, each with the output that it prints in a .out file beside it. The programs in
-// src/main/kotlin are Iris 0.1, so this build leaves them out until task v1-061 ports them.
+plugins { id("iris.kotlin-conventions") }
+
+// The hand-written Java and Kotlin builders of the formats in formats/ and the example programs of
+// the Java guide, each with the output that it prints in a .out file beside it.
 dependencies {
     implementation(project(":iris"))
+    implementation(project(":iris-kotlin"))
     // Jobshop.java names its reader spec with @IrisSpec, and the processor writes its handles.
     compileOnly(project(":iris-processor"))
     annotationProcessor(project(":iris-processor"))
     // The format builders answer the conformance runner through the driver.
     testImplementation(project(":iris-driver"))
 }
+
+// The examples are what a user writes: a visibility modifier on each function would only add noise.
+kotlin { explicitApi = ExplicitApiMode.Disabled }
+
+detekt { config.from(file("detekt.yml")) }
 
 val repository = rootDir.parentFile
 
@@ -42,8 +49,6 @@ tasks.test {
     // FormatBuildersTest runs the conformance runner from the Rust workspace, which compares the
     // built specs with the grammar of the Specification, and ExamplesTest the iris command.
     for (directory in listOf("rust/iris-conformance", "rust/iris-gen", "spec/1.0")) {
-        inputs
-            .dir(repository.resolve(directory))
-            .withPathSensitivity(PathSensitivity.RELATIVE)
+        inputs.dir(repository.resolve(directory)).withPathSensitivity(PathSensitivity.RELATIVE)
     }
 }

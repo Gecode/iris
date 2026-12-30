@@ -1,147 +1,118 @@
 package examples
 
-import dev.gecode.iris.build.FloatField
-import dev.gecode.iris.build.Gecode
-import dev.gecode.iris.build.IntExpr
-import dev.gecode.iris.build.IntField
-import dev.gecode.iris.build.RecordName
-import dev.gecode.iris.build.StringField
-import dev.gecode.iris.build.TextualExpr
-import dev.gecode.iris.kotlin.build.IrisSpec
-import dev.gecode.iris.kotlin.build.OptionalScope0
-import dev.gecode.iris.kotlin.build.Scope0
-import dev.gecode.iris.kotlin.build.Sections
-import dev.gecode.iris.kotlin.build.and
-import dev.gecode.iris.kotlin.build.defined
-import dev.gecode.iris.kotlin.build.eq
-import dev.gecode.iris.kotlin.build.float
-import dev.gecode.iris.kotlin.build.ge
-import dev.gecode.iris.kotlin.build.int
-import dev.gecode.iris.kotlin.build.int2
-import dev.gecode.iris.kotlin.build.irisSpec
-import dev.gecode.iris.kotlin.build.le
-import dev.gecode.iris.kotlin.build.or
-import dev.gecode.iris.kotlin.build.range
-import dev.gecode.iris.kotlin.build.recordName
-import dev.gecode.iris.kotlin.build.rest
-import dev.gecode.iris.kotlin.build.size
-import dev.gecode.iris.kotlin.build.until
-import dev.gecode.iris.kotlin.build.word
-import java.nio.file.Path
+import dev.gecode.iris.IrisException
+import dev.gecode.iris.PathElement
+import dev.gecode.iris.Spec
+import dev.gecode.iris.build.Layout.Packing
+import dev.gecode.iris.build.Scalar
+import dev.gecode.iris.build.ValueKind
+import dev.gecode.iris.kotlin.build.*
+import kotlin.io.path.Path
 
-private const val MAX_DIMENSION = 46_340L
-private const val COORDINATE_BOUND = 1e9
+/** The layouts of an explicit weight matrix, by their TSPLIB names. */
+private val layoutNames =
+    layouts(
+        layout("FULL_MATRIX", Packing.FULL),
+        layout("LOWER_ROW", Packing.LOWER_BY_ROWS),
+        layout("UPPER_ROW", Packing.UPPER_BY_ROWS),
+        layout("LOWER_COL", Packing.LOWER_BY_COLUMNS),
+        layout("UPPER_COL", Packing.UPPER_BY_COLUMNS),
+        layout("LOWER_DIAG_ROW", Packing.LOWER_DIAGONAL_BY_ROWS),
+        layout("UPPER_DIAG_ROW", Packing.UPPER_DIAGONAL_BY_ROWS),
+        layout("LOWER_DIAG_COL", Packing.LOWER_DIAGONAL_BY_COLUMNS),
+        layout("UPPER_DIAG_COL", Packing.UPPER_DIAGONAL_BY_COLUMNS),
+    )
 
-/** The handles of one section of numbered coordinates. */
-class Coordinates(
-    val node: IntField<LongArray?>,
-    val x: FloatField<DoubleArray?>,
-    val y: FloatField<DoubleArray?>,
-)
+/** The handles of an optional section at [path] with the coordinates of each node. */
+private class Points(path: String) {
+    val all = optionalRecord1(path)
+    val id = optionalInt1("$path.id")
+    val x = optionalFloat1("$path.x")
+    val y = optionalFloat1("$path.y")
+}
 
-/** The handles of a TSPLIB file. */
-class Tsp(
-    val name: StringField<String?>,
-    val n: IntField<Long>,
-    val edgeWeightType: StringField<String?>,
-    val coordinates: Coordinates,
-    val weight: IntField<List<LongArray>?>,
-    val display: Coordinates,
-)
+private val name = optionalString0("name")
+private val comments = string1("comments")
+private val kind = optionalString0("kind")
+private val n = int0("n")
+private val metric = string0("metric")
+private val packing = string0("packing")
+private val coordType = optionalString0("coord_type")
+private val displayType = optionalString0("display_type")
+private val nodes = Points("nodes")
+private val weights = optionalIntMatrix0("weights")
+private val display = Points("display")
 
 /**
- * A TSPLIB reader. A file gives either an explicit distance matrix or node coordinates, from which
- * the distances follow.
+ * Reads TSPLIB files of symmetric travelling salesman problems: `KEY : value` lines in any order,
+ * then node coordinates or an explicit weight matrix in any of its nine layouts, and optional
+ * display coordinates, up to `EOF`. Nodes are numbered from 1 in the file and from 0 in the arrays.
  */
-val tsplib: IrisSpec<Tsp> =
-    irisSpec("tsplib") {
-        comment("COMMENT")
-        val name by optionalCapture(rest())
-        val type by optionalCapture(word())
-        val n by capture(range(2).to(MAX_DIMENSION))
-        val edgeWeightType by optionalCapture(word(), name = "edge_weight_type")
-        val edgeWeightFormat by optionalCapture(word(), name = "edge_weight_format")
-        val nodeCoordType by optionalCapture(word(), name = "node_coord_type")
-        val displayDataType by optionalCapture(word(), name = "display_data_type")
-        val weight = int2("weight").optional()
-        val nodes = recordName("_", "nodes")
-        val (coordinates, display) =
-            sections(until("EOF")) {
-                arm("NAME : ", name, optional = true)
-                arm("TYPE : ", type, optional = true)
-                arm("DIMENSION : ", n)
-                arm("EDGE_WEIGHT_TYPE : ", edgeWeightType, optional = true)
-                arm("EDGE_WEIGHT_FORMAT : ", edgeWeightFormat, optional = true)
-                arm("NODE_COORD_TYPE : ", nodeCoordType, optional = true)
-                arm("DISPLAY_DATA_TYPE : ", displayDataType, optional = true)
-                val coordinates = coordinateSection("NODE_COORD_SECTION", n, "", nodes)
-                optionalArm("EDGE_WEIGHT_SECTION") {
-                    ifThen(!defined(edgeWeightFormat)) { set(edgeWeightFormat, "FULL_MATRIX") }
-                    val bound = Gecode.intMax / n
-                    read(weight, range(0).to(bound).dim(n).dim(n).layout(edgeWeightFormat))
-                }
-                val display = coordinateSection("DISPLAY_DATA_SECTION", n, "display_")
-                coordinates to display
-            }
-        ifThen(!defined(edgeWeightType)) { set(edgeWeightType, "EXPLICIT") }
-
-        val (x, y) = coordinates.x to coordinates.y
-        ifThen(edgeWeightType eq "EXPLICIT") {
-            check(defined(weight), "no EDGE_WEIGHT_SECTION")
-            check(size(weight) eq n, "edge weights do not match DIMENSION")
+val tsplib: Spec = irisSpec {
+    val metrics = defineType("Metric", oneOf("EXPLICIT", "EUC_2D", "CEIL_2D", "ATT", "GEO"))
+    val coordinate = defineType("Coord", floatRange(-1e9, 1e9))
+    val packings = defineType("Packing", layoutNames)
+    sections(until("EOF")) {
+        arm(name, "NAME :", rest(), optional())
+        arm(comments, "COMMENT :", rest(), many())
+        arm(kind, "TYPE :", word(), optional())
+        arm(n, "DIMENSION :", atLeast(2))
+        arm(metric, "EDGE_WEIGHT_TYPE :", metrics.withDefault("EXPLICIT"))
+        arm(packing, "EDGE_WEIGHT_FORMAT :", packings.withDefault("FULL_MATRIX"))
+        arm(coordType, "NODE_COORD_TYPE :", word(), optional())
+        arm(displayType, "DISPLAY_DATA_TYPE :", word(), optional())
+        arm(
+            nodes.all,
+            "NODE_COORD_SECTION",
+            after(keyed(n, by = nodes.id, from = 1)),
+            requiredWhen(metric ne "EXPLICIT"),
+        ) {
+            point(nodes, coordinate)
         }
-        otherwise {
-            check(
-                edgeWeightType.oneOf("EUC_2D", "CEIL_2D", "ATT", "GEO"),
-                "EDGE_WEIGHT_TYPE must be EXPLICIT, EUC_2D, CEIL_2D, ATT, or GEO",
-            )
-            check(defined(x), "no NODE_COORD_SECTION")
-            check(size(nodes.list()) eq n, "coordinates do not match DIMENSION")
-            check(
-                (x ge -COORDINATE_BOUND) and
-                    (x le COORDINATE_BOUND) and
-                    (y ge -COORDINATE_BOUND) and
-                    (y le COORDINATE_BOUND),
-                "coordinates must be between -1e9 and 1e9",
-            )
-        }
-        Tsp(name, n, edgeWeightType, coordinates, weight, display)
-    }
-
-/** Adds the optional section [title] of [n] lines `node x y`, with entry names after [prefix]. */
-private fun Sections<Scope0, OptionalScope0>.coordinateSection(
-    title: String,
-    n: IntField<Long>,
-    prefix: String,
-    lines: RecordName = recordName(),
-): Coordinates =
-    optionalArm(title) {
-        repeat(n, lines) {
-            Coordinates(
-                read("${prefix}node", int()),
-                read("${prefix}x", float()),
-                read("${prefix}y", float()),
-            )
+        arm(
+            weights,
+            "EDGE_WEIGHT_SECTION",
+            after(matrix(n, n, atLeast(0)).layout(packing)),
+            requiredWhen(metric eq "EXPLICIT"),
+        )
+        arm(
+            display.all,
+            "DISPLAY_DATA_SECTION",
+            after(keyed(n, by = display.id, from = 1)),
+            optional(),
+        ) {
+            point(display, float())
         }
     }
+}
 
-/** Whether this is one of [values]: `this == "A" || this == "B"`. */
-private fun TextualExpr.oneOf(vararg values: String): IntExpr =
-    values.map { this eq it }.reduce { any, next -> any or next }
+/** The line of a node: its number and its coordinates. */
+private fun StatementScope.point(points: Points, coordinate: Scalar<ValueKind.Float>) {
+    read(points.id, int())
+    read(points.x, coordinate)
+    read(points.y, coordinate)
+}
 
 fun main() {
-    val (spec, tsp) = tsplib
     for (example in listOf("explicit-five", "euc-2d-five")) {
-        val data = spec.read(Path.of("formats/tsplib/cases/$example/input.txt"))
+        val data = tsplib.read(Path("formats/tsplib/cases/$example/input.txt"))
+        // A missing EDGE_WEIGHT_FORMAT line leaves the default packing.
         println(
-            "${data[tsp.name] ?: "unnamed"}: ${data[tsp.n]} cities, ${data[tsp.edgeWeightType]}"
+            "${data[name] ?: "unnamed"}: ${data[n]} cities, ${data[metric]}, " +
+                "packing ${data[packing]}"
         )
-        data[tsp.weight]?.forEach { println("  ${it.contentToString()}") }
-        val x = data[tsp.coordinates.x]
-        val y = data[tsp.coordinates.y]
-        if (x != null && y != null) {
-            println("  x ${x.contentToString()}")
-            println("  y ${y.contentToString()}")
-        }
+        // Only one of the coordinates and the weights is required.
+        val matrix = data[weights]
+        if (matrix == null) println("  weights absent")
+        matrix?.forEach { println("  ${it.toLongArray().contentToString()}") }
+        val points = data[nodes.x]?.zip(data[nodes.y].orEmpty())
+        println("  points ${points ?: "absent"}")
+    }
+
+    try {
+        tsplib.read(Path("formats/tsplib/cases/missing-weights/input.txt"))
+    } catch (e: IrisException) {
+        println("\n${e.code()}, path ${PathElement.text(checkNotNull(e.error().path))}")
+        println(e.error().message)
     }
 }

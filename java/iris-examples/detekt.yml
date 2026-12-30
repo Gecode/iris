@@ -1,0 +1,6 @@
+# What the examples do differently, on top of java/detekt.yml.
+style:
+  # A builder uses many names of the spec builder, and iris-kotlin's README imports them this way.
+  # ktfmt would also remove an explicit import of rangeUntil, the function behind `..<`.
+  WildcardImport:
+    excludeImports: ['java.util.*', 'dev.gecode.iris.kotlin.build.*']

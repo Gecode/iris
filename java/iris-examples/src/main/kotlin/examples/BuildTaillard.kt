@@ -1,142 +1,107 @@
 package examples
 
-import dev.gecode.iris.Params
-import dev.gecode.iris.build.Gecode
-import dev.gecode.iris.build.IntField
-import dev.gecode.iris.kotlin.build.IrisSpec
-import dev.gecode.iris.kotlin.build.atLeast
-import dev.gecode.iris.kotlin.build.capture
-import dev.gecode.iris.kotlin.build.distinct
-import dev.gecode.iris.kotlin.build.int
-import dev.gecode.iris.kotlin.build.int0
-import dev.gecode.iris.kotlin.build.int2
-import dev.gecode.iris.kotlin.build.irisSpec
-import dev.gecode.iris.kotlin.build.le
-import dev.gecode.iris.kotlin.build.range
-import dev.gecode.iris.kotlin.build.recordName
-import dev.gecode.iris.kotlin.build.sum
-import java.nio.file.Path
+import dev.gecode.iris.Selector
+import dev.gecode.iris.Spec
+import dev.gecode.iris.Value.MatrixValue
+import dev.gecode.iris.build.Scalar
+import dev.gecode.iris.build.ValueKind
+import dev.gecode.iris.kotlin.build.*
+import dev.gecode.iris.kotlin.component1
+import dev.gecode.iris.kotlin.component2
+import dev.gecode.iris.kotlin.component3
+import kotlin.io.path.Path
 
-/** The label line before the counts of a flow shop instance. */
 private const val FLOW_SHOP =
     "number of jobs, number of machines, initial seed, upper bound and lower bound :"
-
-/** The label line before the counts of a job shop instance. */
 private const val JOB_SHOP =
     "Nb of jobs, Nb of Machines, Time seed, Machine seed, Upper bound, Lower bound"
 
-/** The handles of the bounds on the optimal makespan. */
-class MakespanBounds(val lower: IntField<Long?>, val upper: IntField<Long?>)
+private val shop = variant0("shop")
+
+// Both kinds have these fields, so one handle reads either.
+private val jobs = int0("shop.jobs")
+private val machines = int0("shop.machines")
+private val seed = int0("shop.seed")
+private val upper = int0("shop.upper")
+private val lower = int0("shop.lower")
+
+private val durationByMachine = optionalIntMatrix0("shop.duration_by_machine")
+
+private val machineSeed = optionalInt0("shop.machine_seed")
+private val durationByJob = optionalIntMatrix0("shop.duration_by_job")
+private val order = optionalIntMatrix0("shop.order")
 
 /**
- * The handles of one of Taillard's instances. Each kind defines them in its own optional arm, so
- * they may be absent; a flow shop instance has no machine orders.
+ * Reads Taillard's flow shop and job shop instances. A file holds several instances, each keyed by
+ * its (time) seed, and the label line before the counts tells the two kinds apart. Only a job shop
+ * has a machine seed and machine orders, and the two kinds store durations transposed.
  */
-class TaillardInstance(
-    val name: IntField<Long?>,
-    val nJobs: IntField<Long?>,
-    val nMachines: IntField<Long?>,
-    val bounds: MakespanBounds,
-    val duration: IntField<List<LongArray>?>,
-    val machine: IntField<List<LongArray>?>,
-)
-
-/**
- * A reader for Taillard's flow shop and job shop instances. A file holds several instances, each
- * named by its (time) seed; the label line before the counts tells the two kinds apart.
- */
-val taillard: IrisSpec<TaillardInstance> =
-    irisSpec("taillard") {
-        instances {
-            // Both kinds of instance define these entries, each in its own arm.
-            val name = int0("name").optional()
-            val nJobs = int0("n_jobs").optional()
-            val nMachines = int0("n_machines").optional()
-            val upperBound = int0("upper_bound").optional()
-            val lowerBound = int0("lower_bound").optional()
-            val duration = int2("duration").optional()
-            val machine = sections {
-                optionalArm(FLOW_SHOP, last = true) {
-                    val seed by capture(int())
-                    line(
-                        capture(nJobs, atLeast(1)),
-                        " ",
-                        capture(nMachines, atLeast(1)),
-                        " ",
-                        seed,
-                        " ",
-                        capture(upperBound, int()),
-                        " ",
-                        capture(lowerBound, int()),
-                    )
-                    let(name, seed)
-                    line("processing times :")
-                    // One row per machine, one column per job
-                    read(duration, atLeast(0).dim(nMachines).dim(nJobs))
-                }
-                optionalArm(JOB_SHOP, last = true) {
-                    val timeSeed by capture(int(), name = "time_seed")
-                    val machineSeed by capture(int(), name = "machine_seed")
-                    line(
-                        capture(nJobs, atLeast(1)),
-                        " ",
-                        capture(nMachines, atLeast(1)),
-                        " ",
-                        timeSeed,
-                        " ",
-                        machineSeed,
-                        " ",
-                        capture(upperBound, int()),
-                        " ",
-                        capture(lowerBound, int()),
-                    )
-                    let(name, timeSeed)
-                    line("Times")
-                    read(duration, atLeast(0).dim(nJobs).dim(nMachines))
-                    line("Machines")
-                    val jobs = recordName("job", "jobs")
-                    val machine = int2("machine").optional()
-                    repeat(nJobs, jobs) {
-                        read(machine, range(1).to(nMachines).dim(nMachines).offset(-1))
-                    }
-                    check(
-                        distinct(jobs[machine]),
-                        "a job uses a machine twice; each job must use every machine once",
-                    )
-                    machine
-                }
-            }
-
-            check(lowerBound le upperBound, "the lower bound exceeds the upper bound")
-            check(sum(duration) le Gecode.intMax, "the total duration is too large")
-            TaillardInstance(
-                name,
-                nJobs,
-                nMachines,
-                MakespanBounds(lowerBound, upperBound),
-                duration,
-                machine,
-            )
+val taillard: Spec = irisSpec {
+    val count = defineType("Count", atLeast(1))
+    instances(key = seed) {
+        read(shop, choice()) {
+            whenLine(FLOW_SHOP, "flow") { flowShop(count) }
+            whenLine(JOB_SHOP, "job") { jobShop(count) }
         }
+        check(lower le upper, "bounds reversed")
     }
+}
+
+private fun StatementScope.flowShop(count: Scalar<ValueKind.Int>) {
+    readLine(
+        "{} {} {} {} {}",
+        capture(jobs, count),
+        capture(machines, count),
+        capture(seed, int()),
+        capture(upper, int()),
+        capture(lower, int()),
+    )
+    readLine("processing times :")
+    read(durationByMachine, matrix(machines, jobs, atLeast(0)).strict())
+}
+
+private fun StatementScope.jobShop(count: Scalar<ValueKind.Int>) {
+    readLine(
+        "{} {} {} {} {} {}",
+        capture(jobs, count),
+        capture(machines, count),
+        capture(seed, int()),
+        capture(machineSeed, int()),
+        capture(upper, int()),
+        capture(lower, int()),
+    )
+    readLine("Times")
+    read(durationByJob, matrix(jobs, machines, atLeast(0)).strict())
+    readLine("Machines")
+    // The file numbers the machines from 1, and the data from 0.
+    read(order, matrix(jobs, machines, (1..machines).subtract(1)).strict())
+    check(over(order).all { distinct(it) }, "machine repeated")
+}
 
 fun main() {
-    val (spec, instance) = taillard
-    val bounds = instance.bounds
-    // A number selects an instance by its position, so a seed is no selector.
-    val examples =
-        listOf("flow-shop-second" to Params.of("instance", "2"), "job-shop" to Params.of())
-    for ((example, params) in examples) {
-        val data = spec.read(Path.of("formats/taillard/cases/$example/input.txt"), params)
+    // A seed is an int key. Selector.index(1) selects the same, second, instance.
+    val flowShops = Path("formats/taillard/cases/flow-shop-second/input.txt")
+    val second = taillard.read(flowShops, Selector.key(5678))
+    val jobShop = taillard.read(Path("formats/taillard/cases/job-shop/input.txt"))
+    for (data in listOf(second, jobShop)) {
+        val size = "${data[jobs]} jobs on ${data[machines]} machines"
         println(
-            "instance ${data[instance.name]}: ${data[instance.nJobs]} jobs on " +
-                "${data[instance.nMachines]} machines, " +
-                "bounds ${data[bounds.lower]}..${data[bounds.upper]}"
+            "${data[shop].tag()} shop ${data[seed]}: $size, bounds ${data[lower]}..${data[upper]}"
         )
-        // Each kind of instance reads the durations.
-        for (row in checkNotNull(data[instance.duration])) {
-            println("  durations ${row.contentToString()}")
-        }
-        data[instance.machine]?.forEach { println("  machines ${it.contentToString()}") }
+        println("  machine seed ${data[machineSeed] ?: "absent"}")
+        printMatrix("durations by machine", data[durationByMachine])
+        printMatrix("durations by job", data[durationByJob])
+        printMatrix("machine order", data[order])
     }
+
+    println("catalog")
+    val catalog = taillard.catalog(Path("formats/taillard/cases/job-shop-catalog/input.txt"))
+    for ((index, key, rejection) in catalog) {
+        println("  $index seed $key: ${rejection?.message ?: "ok"}")
+    }
+}
+
+private fun printMatrix(name: String, matrix: MatrixValue?) {
+    println(if (matrix == null) "  $name absent" else "  $name")
+    matrix?.forEach { println("    ${it.toLongArray().contentToString()}") }
 }

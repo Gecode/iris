@@ -10,13 +10,23 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.gecode.iris.IrisException;
 import dev.gecode.iris.PathElement;
 import dev.gecode.iris.Selector;
+import dev.gecode.iris.Spec;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.FieldSource;
 
 /** The span translation and the call site check of {@link FormatBuilderDriver}. */
 class FormatBuilderDriverTest {
+  static final List<String> LANGUAGES = FormatBuilder.LANGUAGES;
+
+  private static final Path DUPLICATE_MACHINE =
+      Path.of(System.getProperty("iris.repository", ""))
+          .resolve("formats/jobshop/cases/duplicate-machine/input.txt");
+
   private static final byte[] BUILT = "n: int\ncheck n > 0 \"no } work\"\n".getBytes(UTF_8);
   private static final byte[] READER = "n: int\n\n  check n > 0 \"no } work\"\n".getBytes(UTF_8);
 
@@ -56,35 +66,34 @@ class FormatBuilderDriverTest {
     assertEquals(answer, translation.answer());
   }
 
-  @Test
-  void aLocatedErrorNeedsACallSiteInTheBuilder() {
-    Path input =
-        Path.of(System.getProperty("iris.repository", ""))
-            .resolve("formats/jobshop/cases/duplicate-machine/input.txt");
+  @ParameterizedTest
+  @FieldSource("LANGUAGES")
+  void aLocatedErrorNeedsACallSiteInTheBuilder(String language) {
+    FormatBuilder jobshop = FormatBuilder.of(language, "jobshop");
+    Spec spec = jobshop.spec().get();
     var located =
         assertThrows(
             IrisException.class,
-            () -> BuildJobshop.spec.read(input, Selector.key("handmade-invalid")));
-    assertEquals(Optional.empty(), FormatBuilderDriver.strayCallSite(located, "BuildJobshop.java"));
-    assertTrue(FormatBuilderDriver.strayCallSite(located, "BuildWcnf.java").isPresent());
+            () -> spec.read(DUPLICATE_MACHINE, Selector.key("handmade-invalid")));
+    assertEquals(Optional.empty(), FormatBuilderDriver.strayCallSite(located, jobshop.file()));
+    String other = FormatBuilder.of(language, "wcnf").file();
+    assertTrue(FormatBuilderDriver.strayCallSite(located, other).isPresent());
 
     var unlocated =
         assertThrows(
-            IrisException.class, () -> BuildJobshop.spec.read(input, Selector.key("another")));
+            IrisException.class, () -> spec.read(DUPLICATE_MACHINE, Selector.key("another")));
     assertNull(unlocated.error().specSpan());
-    assertEquals(
-        Optional.empty(), FormatBuilderDriver.strayCallSite(unlocated, "BuildJobshop.java"));
+    assertEquals(Optional.empty(), FormatBuilderDriver.strayCallSite(unlocated, jobshop.file()));
   }
 
-  @Test
-  void anErrorKeepsItsTokenAndPath() {
-    Path input =
-        Path.of(System.getProperty("iris.repository", ""))
-            .resolve("formats/jobshop/cases/duplicate-machine/input.txt");
+  @ParameterizedTest
+  @FieldSource("LANGUAGES")
+  void anErrorKeepsItsTokenAndPath(String language) {
+    Spec spec = FormatBuilder.of(language, "jobshop").spec().get();
     var e =
         assertThrows(
             IrisException.class,
-            () -> BuildJobshop.spec.read(input, Selector.key("handmade-invalid")));
+            () -> spec.read(DUPLICATE_MACHINE, Selector.key("handmade-invalid")));
     var span = Objects.requireNonNull(e.error().inputSpan());
     assertEquals(3, span.line());
     assertEquals(5, span.column());

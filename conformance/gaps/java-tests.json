@@ -1,11 +1,6 @@
 {
   "revision": "e32d9f308c9593116505843ef1f3cb432250cd56",
   "families": {
-    "java/iris-examples/src/main/kotlin": {
-      "task": "v1-061",
-      "reason": "The saved Kotlin format builders and guide examples use the 0.1 API. They stay in the tree, and java/iris-examples/build.gradle.kts leaves them out of its build. The historical job runs them at the saved revision. The owning task ports them to 1.0 beside the Java ones.",
-      "replacement": "java/iris-examples/src/test/java/examples/FormatBuildersTest.java"
-    },
     "java/iris-examples/src/test/java/examples/ExamplesTest.java#theGuideShowsEveryExample": {
       "task": "v1-074",
       "reason": "The saved test checks that the site's Java guide shows exactly the examples of java/iris-examples. The guide still shows the 0.1 examples of the saved revision. The historical job runs the test there. The owning task ports the guide and brings the test back.",

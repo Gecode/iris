@@ -1,164 +1,178 @@
 package examples
 
-import dev.gecode.iris.build.Gecode
+import dev.gecode.iris.IrisException
+import dev.gecode.iris.PathElement
+import dev.gecode.iris.Spec
+import dev.gecode.iris.build.IntExpr
 import dev.gecode.iris.build.IntField
-import dev.gecode.iris.kotlin.build.IrisSpec
-import dev.gecode.iris.kotlin.build.Scope0
-import dev.gecode.iris.kotlin.build.and
-import dev.gecode.iris.kotlin.build.atLeast
-import dev.gecode.iris.kotlin.build.discard
-import dev.gecode.iris.kotlin.build.distinct
-import dev.gecode.iris.kotlin.build.eq
-import dev.gecode.iris.kotlin.build.int
-import dev.gecode.iris.kotlin.build.int1
-import dev.gecode.iris.kotlin.build.int2
-import dev.gecode.iris.kotlin.build.irisSpec
-import dev.gecode.iris.kotlin.build.le
-import dev.gecode.iris.kotlin.build.over
-import dev.gecode.iris.kotlin.build.range
-import dev.gecode.iris.kotlin.build.recordName
-import dev.gecode.iris.kotlin.build.restOfLine
-import dev.gecode.iris.kotlin.build.sum
-import dev.gecode.iris.kotlin.build.validate
-import dev.gecode.iris.kotlin.build.word
-import java.nio.file.Path
+import dev.gecode.iris.build.IntOperand
+import dev.gecode.iris.build.Scalar
+import dev.gecode.iris.build.ValueKind
+import dev.gecode.iris.kotlin.build.*
+import kotlin.io.path.Path
 
-/** The fewest jobs of a project: the supersource, one job and the supersink. */
-private const val MIN_JOBS = 3L
+/** The supersource, a job and the supersink. */
+private const val FEWEST_JOBS = 3L
 
-/** The handles of the resources: how many there are, and the capacity of each. */
-class Resources(val count: IntField<Long>, val capacity: IntField<LongArray>)
+private val basedata = string0("basedata")
+private val seed = int0("seed")
+private val jobs = int0("jobs")
+private val horizon = int0("horizon")
+private val renewable = int0("renewable")
+private val nonrenewable = int0("nonrenewable")
+private val doubly = int0("doubly")
+private val actual = int0("actual")
+private val release = int0("release")
+private val due = int0("due")
+private val cost = int0("cost")
+private val mpm = int0("mpm")
+private val precedence = record1("precedence")
+private val precedenceId = int1("precedence.id")
+private val successors = int2("precedence.successors")
+private val requests = record1("requests")
+private val requestId = int1("requests.id")
+private val duration = int1("requests.duration")
+private val demand = int2("requests.demand")
+private val capacity = int1("capacity")
 
-/** The handles of a project: each job's successors, duration and resource requests. */
-class Project(
-    val nJobs: IntField<Long>,
-    val horizon: IntField<Long>,
-    val successor: IntField<List<LongArray>>,
-    val duration: IntField<LongArray>,
-    val request: IntField<List<LongArray>>,
-    val resources: Resources,
-)
+/** The number of a resource in a label, which the data does not have. */
+private val label = int0("k")
 
 /**
- * A PSPLIB reader for single-mode resource-constrained project scheduling: each job's successors,
- * duration and resource requests, and the capacity of each resource. Jobs are numbered from 1; the
- * first is the supersource and the last the supersink.
+ * Reads the single-mode files (.sm) of PSPLIB: a fixed header, the project's line, the successors
+ * of each job, the duration and resource demands of each job, and the capacity of each resource.
+ * Jobs are numbered from 1. The first is the supersource, and the last the supersink.
  */
-val psplib: IrisSpec<Project> =
-    irisSpec("psplib") {
-        stars()
-        val basedata by capture(word())
-        line("file with basedata : ", basedata)
-        val seed by capture(int())
-        line("initial value random generator : ", seed)
-        stars()
-        val projectOne = validate(range(1).to(1)) // a file holds one project, number 1
-        line("projects : ", projectOne)
-        val nJobs by capture(atLeast(MIN_JOBS), name = "n_jobs")
-        line("jobs (incl. supersource/sink ) : ", nJobs)
-        val horizon by capture(atLeast(0))
-        line("horizon : ", horizon)
-        line("RESOURCES")
-        val nRenewable by capture(atLeast(0), name = "n_renewable")
-        line("- renewable : ", nRenewable, " R")
-        val nNonrenewable by capture(atLeast(0), name = "n_nonrenewable")
-        line("- nonrenewable : ", nNonrenewable, " N")
-        val nDoubly by capture(atLeast(0), name = "n_doubly")
-        line("- doubly constrained : ", nDoubly, " D")
-        stars()
-
-        line("PROJECT INFORMATION:")
-        line("pronr. #jobs rel.date duedate tardcost MPM-Time")
-        val nProjectJobs by capture(int(), name = "n_project_jobs")
-        val releaseDate by capture(atLeast(0), name = "release_date")
-        val dueDate by capture(atLeast(0), name = "due_date")
-        val tardinessCost by capture(atLeast(0), name = "tardiness_cost")
-        val mpmTime by capture(atLeast(0), name = "mpm_time")
-        line(
-            projectOne,
-            " ",
-            nProjectJobs,
-            " ",
-            releaseDate,
-            " ",
-            dueDate,
-            " ",
-            tardinessCost,
-            " ",
-            mpmTime,
-        )
-        check(
-            nProjectJobs eq nJobs - 2,
-            "#jobs must be the number of jobs without the supersource and the supersink",
-        )
-
-        stars()
-        line("PRECEDENCE RELATIONS:")
-        line("jobnr. #modes #successors successors")
-        val jobs = recordName("job", "jobs")
-        val successor = int2("successor")
-        val nSuccessors =
-            repeat(nJobs, jobs) {
-                index(1)
-                read(discard(), range(1).to(1)) // the number of modes
-                val nSuccessors = read("n_successors", range(0).to(nJobs - 1))
-                read(successor, range(2).to(nJobs).dim(nSuccessors))
-                nSuccessors
-            }
-        check(distinct(jobs[successor]), "a job lists a successor twice")
-        check(jobs.at(nJobs - 1)[nSuccessors] eq 0, "the supersink must have no successors")
-
-        stars()
-        line("REQUESTS/DURATIONS:")
-        line("jobnr. mode duration ", restOfLine())
-        line("-", restOfLine())
-        val nResources = let("n_resources", nRenewable + nNonrenewable + nDoubly)
-        val requests = recordName("_", "requests")
-        val request = int2("request")
-        val duration =
-            repeat(nJobs, requests) {
-                index(1)
-                read(discard(), range(1).to(1)) // the mode
-                val duration = read("duration", atLeast(0))
-                read(request, atLeast(0).dim(nResources))
-                duration
-            }
-        check(
-            (requests.at(0)[duration] eq 0) and (requests.at(nJobs - 1)[duration] eq 0),
-            "the supersource and the supersink must have duration 0",
-        )
-        check(
-            sum(over(duration).named("d")) { it } le Gecode.intMax,
-            "the total duration is too large",
-        )
-
-        stars()
-        line("RESOURCEAVAILABILITIES:")
-        line(restOfLine())
-        val capacity = int1("capacity")
-        read(capacity, atLeast(0).dim(nResources))
-        stars()
-        Project(nJobs, horizon, successor, duration, request, Resources(nResources, capacity))
+val psplib: Spec = irisSpec {
+    val count = defineType("Count", atLeast(0))
+    header(count)
+    val resources = let("resources", renewable + nonrenewable + doubly)
+    lineOf("*")
+    project(count)
+    lineOf("*")
+    precedences()
+    lineOf("*")
+    val labels =
+        defineType("ResourceLabels") {
+            resourceLabels("R", renewable)
+            resourceLabels("N", nonrenewable)
+            resourceLabels("D", doubly)
+        }
+    readLine("REQUESTS/DURATIONS:")
+    readLine {
+        expect("jobnr.")
+        expect("mode")
+        expect("duration")
+        discard(labels)
     }
+    lineOf("-")
+    read(
+        requests,
+        array(jobs) { i ->
+            line(
+                block {
+                    jobNumber(requestId, i)
+                    read(duration, count)
+                    read(demand, array(resources, count))
+                }
+            )
+        },
+    )
+    val sink = requests.at(jobs - 1)
+    check((requests.at(0)[duration] eq 0) and (sink[duration] eq 0), "nonzero endpoint")
+    lineOf("*")
+    readLine("RESOURCEAVAILABILITIES:")
+    discard(line(labels))
+    read(capacity, line(array(resources, count)))
+    lineOf("*")
+}
 
-/** Reads a line of asterisks, which separates the parts of a file. */
-private fun Scope0.stars() = line("*", restOfLine())
+private fun StatementScope.header(count: Scalar<ValueKind.Int>) {
+    lineOf("*")
+    readLine("file with basedata : {}", capture(basedata, word()))
+    readLine("initial value random generator : {}", capture(seed, int()))
+    lineOf("*")
+    readLine("projects : {}", ignored(range(1, 1)))
+    readLine("jobs (incl. supersource/sink ) : {}", capture(jobs, count))
+    check(jobs ge FEWEST_JOBS, "project needs a job")
+    readLine("horizon : {}", capture(horizon, count))
+    readLine("RESOURCES")
+    readLine("- renewable : {} R", capture(renewable, count))
+    readLine("- nonrenewable : {} N", capture(nonrenewable, count))
+    readLine("- doubly constrained : {} D", capture(doubly, count))
+}
+
+private fun StatementScope.project(count: Scalar<ValueKind.Int>) {
+    readLine("PROJECT INFORMATION:")
+    readLine("pronr. #jobs rel.date duedate tardcost MPM-Time")
+    readLine(
+        "{} {} {} {} {} {}",
+        ignored(range(1, 1)),
+        capture(actual, count),
+        capture(release, count),
+        capture(due, count),
+        capture(cost, count),
+        capture(mpm, count),
+    )
+    check(actual eq jobs - 2, "wrong job count")
+}
+
+private fun StatementScope.precedences() {
+    readLine("PRECEDENCE RELATIONS:")
+    readLine("jobnr. #modes #successors successors")
+    read(
+        precedence,
+        array(jobs) { i ->
+            line(
+                block {
+                    jobNumber(precedenceId, i)
+                    read(successors, array(0..<jobs, 2..jobs))
+                    check(distinct(successors), "duplicate successor")
+                }
+            )
+        },
+    )
+    check(size(precedence.at(jobs - 1)[successors]) eq 0, "sink has successors")
+}
+
+/** Reads the number of the job at index [i] and its number of modes, 1. */
+private fun StatementScope.jobNumber(id: IntField<LongArray>, i: IntExpr) {
+    read(id, int())
+    check(id eq i + 1, "wrong job number")
+    discard(range(1, 1))
+}
+
+/** Reads the labels of one kind of resource, such as `R 1 R 2`. */
+private fun StatementScope.resourceLabels(letter: String, count: IntOperand) {
+    discard(
+        array(count) { i ->
+            block {
+                expect(letter)
+                read(label, int())
+                check(label eq i + 1, "wrong $letter")
+            }
+        }
+    )
+}
 
 fun main() {
-    val (spec, project) = psplib
-    val data = spec.read(Path.of("formats/psplib/cases/four-jobs/input.txt"))
-    val resources = project.resources
-    println("${data[project.nJobs]} jobs, horizon ${data[project.horizon]}")
+    val data = psplib.read(Path("formats/psplib/cases/nonrenewable/input.txt"))
+    println("${data[basedata]}: ${data[jobs]} jobs, horizon ${data[horizon]}")
     println(
-        "${data[resources.count]} resources with capacities " +
-            data[resources.capacity].contentToString()
+        "${data[renewable]} renewable and ${data[nonrenewable]} nonrenewable resources, " +
+            "capacities ${data[capacity].contentToString()}"
     )
-    val successors = data[project.successor]
-    val requests = data[project.request]
-    for ((j, duration) in data[project.duration].withIndex()) {
-        println(
-            "job ${j + 1}: duration $duration, requests ${requests[j].contentToString()}, " +
-                "successors ${successors[j].contentToString()}"
-        )
+    for ((job, time) in data[duration].withIndex()) {
+        val demands = data[demand][job].contentToString()
+        val after = data[successors][job].contentToString()
+        println("job ${job + 1}: duration $time, demand $demands, successors $after")
+    }
+
+    try {
+        psplib.read(Path("formats/psplib/cases/unknown-successor/input.txt"))
+    } catch (e: IrisException) {
+        val path = PathElement.text(checkNotNull(e.error().path))
+        println("\n${e.code()} at line ${e.line()}, path $path")
+        println(e.error().message)
     }
 }

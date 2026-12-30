@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import dev.gecode.iris.build.Iris;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -80,7 +79,7 @@ class FormatBuildersTest {
     for (FormatBuilder builder : builders) {
       String file = builder.format() + ".iris";
       Path built = scratch.resolve(file);
-      Files.writeString(built, Iris.builder(builder.body()).source());
+      Files.writeString(built, builder.spec().get().source());
       Path original = REPOSITORY.resolve("formats").resolve(builder.format()).resolve(file);
       manifest.append(original).append('\t').append(built).append('\n');
     }

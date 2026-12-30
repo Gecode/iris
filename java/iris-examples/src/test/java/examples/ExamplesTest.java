@@ -14,9 +14,10 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DynamicTest;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Runs each example from the repository root, as a reader of the guide does, in a JVM of its own.
@@ -39,14 +40,16 @@ class ExamplesTest {
 
   @TestFactory
   Stream<DynamicTest> everyExamplePrintsItsRecording() throws IOException {
-    return examplesIn("java", ".java", "").stream()
+    return Stream.concat(
+            examplesIn("java", ".java", "").stream(), examplesIn("kotlin", ".kt", "Kt").stream())
         .map(example -> DynamicTest.dynamicTest(example.mainClass(), () -> check(example)));
   }
 
   /** The command of view.sh prints the checked-in view of the job shop reader spec. */
-  @Test
-  void theViewIsWhatTheCommandPrints() throws IOException, InterruptedException {
-    Path directory = SOURCES.resolve("java/examples");
+  @ParameterizedTest
+  @ValueSource(strings = {"java", "kotlin"})
+  void theViewIsWhatTheCommandPrints(String language) throws IOException, InterruptedException {
+    Path directory = SOURCES.resolve(language).resolve("examples");
     List<String> words = List.of(read(directory.resolve("view.sh")).strip().split(" "));
     assertEquals("iris", words.getFirst());
     List<String> command =

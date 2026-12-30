@@ -1,74 +1,44 @@
 package examples
 
-import dev.gecode.iris.build.IntField
-import dev.gecode.iris.kotlin.build.IrisSpec
-import dev.gecode.iris.kotlin.build.atLeast
-import dev.gecode.iris.kotlin.build.distinct
-import dev.gecode.iris.kotlin.build.eq
-import dev.gecode.iris.kotlin.build.irisSpec
-import dev.gecode.iris.kotlin.build.lit
-import dev.gecode.iris.kotlin.build.or
-import dev.gecode.iris.kotlin.build.rangeTo
-import dev.gecode.iris.kotlin.build.string0
-import java.nio.file.Path
+import dev.gecode.iris.Spec
+import dev.gecode.iris.kotlin.asLong
+import dev.gecode.iris.kotlin.build.*
+import dev.gecode.iris.kotlin.get
+import kotlin.io.path.Path
+
+private val nodes = int0("nodes")
+private val n = int0("n")
+private val edges = record1("edges")
+private val u = int1("edges.u")
+private val v = int1("edges.v")
+private val weights = int1("weights")
 
 /**
- * A DIMACS graph coloring reader: the numbers of nodes and edges, the edges, and the weights of the
- * multicoloring node lines.
+ * Reads DIMACS graph colouring files: the problem line, then edges and node weights in any order. A
+ * node without a weight line has weight 1. Nodes are numbered from 1 in the edges, and the weight
+ * of node 1 is the first.
  */
-val dimacsCol: IrisSpec<Graph> =
-    irisSpec("dimacs-col") {
-        comment("c") // comment lines may come anywhere, also among the edges
-        val problemFormat = string0("format")
-        val nodes by capture(atLeast(0))
-        val edges by capture(atLeast(0))
-        line("p ", problemFormat, " ", nodes, " ", edges)
-        check(
-            (problemFormat eq "edge") or (problemFormat eq "edges"),
-            "the problem line must be p edge or p edges",
-        )
-        // One line per edge; files that list each edge in both directions count both lines, and
-        // self-loops and repeated edges are kept as read.
-        val (u, v) =
-            repeat(edges) {
-                val u by capture(1..nodes)
-                val v by capture(1..nodes)
-                line("e ", u, " ", v)
-                u to v
-            }
-        // Multicoloring files end with node lines: node needs weight colors, and a node without a
-        // line needs one.
-        val (node, weight) =
-            repeatUntilEof {
-                val node by capture(1..nodes)
-                val weight by capture(atLeast(1))
-                line("n ", node, " ", weight)
-                node to weight
-            }
-        // A check would lift node to one record, where distinct always holds, so the whole column
-        // is tested outside the check.
-        ifThen(!distinct(node)) { check(lit(0), "a node has two n lines") }
-        Graph(nodes, u, v, node, weight)
+val dimacsCol: Spec = irisSpec {
+    comment("c")
+    ignoreBlankLines()
+    val kind = defineType("Kind", oneOf("edge", "edges"))
+    readLine("p {} {} {}", ignored(kind), capture(nodes, atLeast(0)), capture(n, atLeast(0)))
+    val node = defineType("Node", 1..nodes)
+    sections(untilEof()) {
+        arm(edges, "e", many()) {
+            read(u, node)
+            read(v, node)
+        }
+        arm(weights, "n", keyed(1..nodes, atLeast(1).withDefault(1)))
     }
-
-/** The handles of a graph: its edges, and the weights of the multicoloring node lines. */
-class Graph(
-    val nodes: IntField<Long>,
-    val u: IntField<LongArray>,
-    val v: IntField<LongArray>,
-    val node: IntField<LongArray>,
-    val weight: IntField<LongArray>,
-)
+    check(size(edges) eq n, "wrong number of edges")
+}
 
 fun main() {
-    val (spec, graph) = dimacsCol
-    val data = spec.read(Path.of("formats/dimacs-col/cases/both-directions-weights/input.txt"))
-    val edges = data[graph.u].zip(data[graph.v])
-    println("${data[graph.nodes]} nodes, ${edges.size} edge lines")
-    println("edges: $edges")
-    val weights = data[graph.node].zip(data[graph.weight]).toMap()
-    for (node in 1..data[graph.nodes]) {
-        // A node without an n line needs one color.
-        println("node $node: weight ${weights[node] ?: 1}")
+    val data = dimacsCol.read(Path("formats/dimacs-col/cases/both-directions-weights/input.txt"))
+    println("${data[nodes]} nodes, ${data[n]} edge lines")
+    println(data[edges].joinToString(" ", "edges ") { "${it["u"].asLong()}-${it["v"].asLong()}" })
+    for ((index, weight) in data[weights].withIndex()) {
+        println("node ${index + 1}: weight $weight")
     }
 }

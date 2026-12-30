@@ -1,70 +1,55 @@
 package examples
 
-import dev.gecode.iris.Params
-import dev.gecode.iris.build.IntField
-import dev.gecode.iris.build.NumField
-import dev.gecode.iris.build.StringField
-import dev.gecode.iris.kotlin.build.IrisSpec
-import dev.gecode.iris.kotlin.build.and
-import dev.gecode.iris.kotlin.build.atLeast
-import dev.gecode.iris.kotlin.build.gt
-import dev.gecode.iris.kotlin.build.irisSpec
-import dev.gecode.iris.kotlin.build.le
-import dev.gecode.iris.kotlin.build.num
-import dev.gecode.iris.kotlin.build.rangeTo
-import dev.gecode.iris.kotlin.build.string0
-import java.nio.file.Path
+import dev.gecode.iris.Selector
+import dev.gecode.iris.Spec
+import dev.gecode.iris.kotlin.build.*
+import dev.gecode.iris.kotlin.component1
+import dev.gecode.iris.kotlin.component2
+import dev.gecode.iris.kotlin.component3
+import dev.gecode.iris.kotlin.getValue
+import java.math.BigDecimal
+import kotlin.io.path.Path
+
+private val problems = int0("problems")
+private val name = string0("name")
+private val capacity = int0("capacity")
+private val n = int0("n")
+private val bestBins = int0("best_bins")
+private val sizes = int1("sizes")
 
 /**
- * An OR-Library bin packing reader. A file holds several problems, and each is an instance named by
- * its identifier, such as `u120_00`.
+ * Reads OR-Library bin packing files. A file counts its problems, and each is an instance named by
+ * its identifier, such as `u120_00`. Capacities and sizes are exact decimals, read as ints in
+ * tenths.
  */
-val binpack: IrisSpec<BinPacking> =
-    irisSpec("binpack") {
-        // A file starts with the number of problems; each problem is an instance.
-        val problems by capture(atLeast(1))
-        line(problems)
-        instances {
-            // The identifier, such as u120_00, is the instance's name.
-            val name = string0("name")
-            line(name)
-            // The triplet files write the capacity and the sizes with one decimal, so both are
-            // num: int in the uniform files and float in the triplet files.
-            val capacity by capture(num())
-            val nItems by capture(atLeast(1), name = "n_items")
-            val bestBins by capture(1..nItems, name = "best_bins")
-            line(capacity, " ", nItems, " ", bestBins)
-            val size =
-                repeat(nItems) {
-                    val size by capture(num())
-                    line(size)
-                    check(
-                        (size gt 0) and (size le capacity),
-                        "an item must be larger than 0 and fit in a bin",
-                    )
-                    size
-                }
-            BinPacking(name, capacity, nItems, bestBins, size)
-        }
+val binpack: Spec = irisSpec {
+    val count = defineType("Count", atLeast(1))
+    val tenths = defineType("Tenths", decimal(1).gt(0))
+    read(problems, line(count))
+    instances(problems, key = name) {
+        read(name, line(word()))
+        readLine("{} {} {}", capture(capacity, tenths), capture(n, count), capture(bestBins, count))
+        check(bestBins le n, "more bins than items")
+        read(sizes, array(n, line(tenths)))
+        check(over(sizes).all { it le capacity }, "item does not fit")
+        check(sum(sizes) le bestBins * capacity, "too much for the stated bins")
     }
-
-/** The handles of a bin packing problem: the bin capacity and the size of each item. */
-class BinPacking(
-    val name: StringField<String>,
-    val capacity: NumField<Number>,
-    val nItems: IntField<Long>,
-    val bestBins: IntField<Long>,
-    val size: NumField<List<Number>>,
-)
+}
 
 fun main() {
-    val (spec, packing) = binpack
-    val examples =
-        listOf("uniform-by-name" to Params.of("instance", "u8_01"), "triplets" to Params.of())
-    for ((example, params) in examples) {
-        val data = spec.read(Path.of("formats/binpack/cases/$example/input.txt"), params)
-        println("${data[packing.name]}: ${data[packing.nItems]} items")
-        println("  capacity ${data[packing.capacity]}, at best ${data[packing.bestBins]} bins")
-        println("  sizes ${data[packing.size]}")
+    val uniform = Path("formats/binpack/cases/uniform-by-name/input.txt")
+    val triplets = Path("formats/binpack/cases/triplets/input.txt")
+    for (data in listOf(binpack.read(uniform, Selector.key("u8_01")), binpack.read(triplets))) {
+        println("${data[name]}: ${data[n]} items")
+        // The property takes the places of the decimal from the spec: 150.0, not 1500.
+        val capacity: BigDecimal by data
+        println("  capacity $capacity, at best ${data[bestBins]} bins")
+        println("  sizes " + data[sizes].joinToString { BigDecimal.valueOf(it, 1).toString() })
+    }
+
+    println("catalog")
+    val catalog = binpack.catalog(Path("formats/binpack/cases/catalog/input.txt"))
+    for ((index, key, rejection) in catalog) {
+        println("  $index $key: ${rejection?.message ?: "ok"}")
     }
 }
