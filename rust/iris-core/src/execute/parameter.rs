@@ -27,6 +27,13 @@ impl<'a> Execution<'a> {
                 return Err(self.parameter_error(parameter, "the parameter needs an argument"));
             }
         };
+        if let (R::OneOf { words, .. }, Scalar::String(word)) = (&reader.kind, &value)
+            && !words.contains(word.as_str())
+        {
+            return Err(
+                self.parameter_error(parameter, "the value is not in the declared vocabulary")
+            );
+        }
         if !self.limits(reader)?.admits(&value) {
             return Err(self.parameter_error(parameter, "the value is outside the declared range"));
         }
@@ -58,10 +65,7 @@ impl<'a> Execution<'a> {
                 .ok()
                 .filter(|value| value.is_finite())
                 .map(Scalar::Float),
-            R::Word => Some(Scalar::String(text.into())),
-            R::OneOf { words, base: None } if words.contains(text) => {
-                Some(Scalar::String(text.into()))
-            }
+            R::Word | R::OneOf { base: None, .. } => Some(Scalar::String(text.into())),
             _ => None,
         }
     }

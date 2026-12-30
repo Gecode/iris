@@ -6,7 +6,7 @@ exercise it. Each section below matches one heading of
 [Values](../spec/1.0/values.md), [Reading](../spec/1.0/reading.md),
 [Operations](../spec/1.0/operations.md), [Data](../spec/1.0/data.md) and
 [Errors](../spec/1.0/errors.md). A row names one rule and some of the cases
-that test it, not every one. It has 282 rule rows in 37 sections.
+that test it, not every one. It has 283 rule rows in 37 sections.
 
 The kind of a case says where it comes from:
 
@@ -313,6 +313,7 @@ keeps its own [coverage map](COVERAGE.md).
 | A parameter takes a scalar reader | [param-array](cases/1.0/rules/reading/param-array) | New |
 | Unknown, invalid or missing arguments are caller errors | [unknown-parameter](cases/1.0/carried/smoke/unknown-parameter), [cases--supplied-negative-count](cases/1.0/spec-examples/cases--supplied-negative-count), [errors--error-call-parameter](cases/1.0/spec-examples/errors--error-call-parameter) | Example, Carried |
 | A word of another reader is an unexpected token where a parameter needs a scalar reader, another reserved word a name error, and `rest` a context error | [param-line](cases/1.0/rules/reading/param-line), [param-reserved-word](cases/1.0/rules/reading/param-reserved-word), [param-rest](cases/1.0/rules/reading/param-rest) | New |
+| The bounds and vocabulary of a parameter hold for its argument and for its default | [param-argument-word](cases/1.0/rules/operations/param-argument-word), [param-default-word](cases/1.0/rules/operations/param-default-word), [param-default-bounds](cases/1.0/rules/operations/param-default-bounds) | New |
 | A lone CR is part of a textual argument; a line break is not | [param-lone-cr](cases/1.0/rules/operations/param-lone-cr), [param-line-break](cases/1.0/rules/operations/param-line-break) | New |
 
 ## [One file, several instances](../spec/1.0/operations.md#one-file-several-instances)

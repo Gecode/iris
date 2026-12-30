@@ -1,0 +1,4 @@
+# Derivation: Defaults see earlier parameters; the bounds of the second parameter reject its default at its own name.
+operation = "read"
+section = "spec/1.0/operations.md#prepare-once"
+source = "spec:spec/1.0/operations.md#prepare-once"

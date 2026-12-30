@@ -1,0 +1,4 @@
+# Derivation: An argument outside the vocabulary fails, though the default is in it.
+operation = "read"
+section = "spec/1.0/operations.md#prepare-once"
+source = "spec:spec/1.0/operations.md#prepare-once"

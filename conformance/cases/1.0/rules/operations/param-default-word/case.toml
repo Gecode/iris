@@ -1,0 +1,4 @@
+# Derivation: A default is validated against the vocabulary too, before any input is read.
+operation = "read"
+section = "spec/1.0/operations.md#prepare-once"
+source = "spec:spec/1.0/operations.md#prepare-once"
