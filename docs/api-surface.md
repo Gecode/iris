@@ -390,8 +390,8 @@ The module `dev.gecode.iris` exports `dev.gecode.iris` and
 `dev.gecode.iris.build` (`java/iris/src/main/java/module-info.java:8`–`9`);
 `ApiTest` asserts that every other package is under
 `dev.gecode.iris.internal.` and that no export is qualified. The exported
-package `dev.gecode.iris` has 24 public top-level types; `dev.gecode.iris.build`
-has 61 public types in 77 files. Under `internal` are 52 files.
+package `dev.gecode.iris` has 26 public top-level types; `dev.gecode.iris.build`
+has 60 public types in 77 files. Under `internal` are 52 files.
 
 - `CanonicalJson` is internal (`java/iris/src/main/java/dev/gecode/iris/internal/read/CanonicalJson.java:10`),
   but the exported API offers canonical JSON through `Data.toJson()`
@@ -416,16 +416,15 @@ limit throws `ResourceStopException`, which is no `IrisException`
 root. `Entry`, `ValueType` and `Location` are gone. `Field` is a typed handle
 that `Data.get` reads, `Spec.reader` makes a `RecordReader` into nested records,
 whose components `@FieldPath` names, and `Param` is a typed parameter that
-`Params.with` binds. `dev.gecode.iris.build` holds the handle classes, which
-generated views name, beside the builder's statements, so the views need that
-package even if the builder gets a weaker tier; [section 6.5](#65-java)
-recommends to end that first. [The README](../java/README.md) describes the API.
+`Params.with` binds. `Fields` makes the handles that generated views declare, so
+no view names the builder's package; the builder has handle classes of its own,
+which are also expressions. [The README](../java/README.md) describes the API.
 
 | Item | Where | Used by | Proposed tier | Marker or mechanism | Reason | Change needed before 1.0 (candidate) |
 |---|---|---|---|---|---|---|
 | `Spec`, `Data`, `Entry`, `Value`, `ValueType`, `Params` | `dev/gecode/iris/Spec.java:36`, `Data.java:42`, `Params.java:23` | hosts | Stable | module export | The data API | Language version per design-019 |
 | `IrisException`, `IrisError`, `ErrorCode`, `Location` | `IrisException.java:23`, `IrisError.java:9`, `ErrorCode.java:8` | hosts | Stable | — | Errors | none; `ErrorCode` can gain constants, and its Javadoc asks for a `default` branch |
-| `Field`, `RecordReader` | `Field.java:17`, `RecordReader.java:35` | views, processor | Stable | — | Typed access and records | none found |
+| `Field`, `Fields`, `Values`, `RecordReader` | `Field.java:17`, `Fields.java:43`, `Values.java:13`, `RecordReader.java:35` | views, processor | Stable | — | Typed access and records | none found |
 | `dev.gecode.iris.internal.*` | 52 files | the library | Internal | not exported (already) | — | none; the README says that class-path access is unsupported |
 | `dev.gecode.iris.build` | 77 files | hosts, Kotlin DSL | See [section 5](#5-builders-and-generated-code) | separate exported package | Builder choice | — |
 
@@ -444,8 +443,8 @@ and functions in `Expressions.kt` (110), openings of blocks in `Openings.kt`
 (16), the receivers of blocks in `Scopes.kt` (6), and `irisBuilder`,
 `irisSpec` and parameters in `Spec.kt` (7). It has no handle or reader class of
 its own: signatures name those of `dev.gecode.iris.build`, so Kotlin's builder
-cannot be more stable than Java's. Views need `Handles.kt` alone, whose factories
-must therefore be as stable as views are, whatever the builder's tier. The
+cannot be more stable than Java's. Views take their factories from Java's
+`Fields` and need nothing of the builder. The
 design is in [builders.md](builders.md#kotlin).
 
 The data extensions are 33 declarations in six files: access and
@@ -462,7 +461,7 @@ The first row of the table below is of 0.1.
 | Item | Where | Used by | Proposed tier | Marker or mechanism | Reason | Change needed before 1.0 (candidate) |
 |---|---|---|---|---|---|---|
 | Data extensions: `Value.get`, `toIntArray`, `toLongArray`, `toDoubleArray`, `asSequence`, `leaves`, `Data.asSequence`, `Map.toParams` | `Extensions.kt:16`–`80` | hosts | Stable | — | Thin and follows the Java data API | none found |
-| `dev.gecode.iris.kotlin.build` | 6 files | hosts, views (`Handles.kt`) | Decide after Kotlin trials, see [section 5](#5-builders-and-generated-code) | `@RequiresOptIn` if unstable | It sits on the Java builder | — |
+| `dev.gecode.iris.kotlin.build` | 6 files | hosts | Decide after Kotlin trials, see [section 5](#5-builders-and-generated-code) | `@RequiresOptIn` if unstable | It sits on the Java builder | — |
 
 ### 3.7 The annotation processor
 
@@ -702,8 +701,7 @@ to each builder after its trial.
   `iris::experimental` namespace or a documented exclusion of
   `iris/build.hpp`; an `@Experimental` annotation in `dev.gecode.iris` or a
   separate artifact for `dev.gecode.iris.build`; a `@RequiresOptIn`
-  annotation on the public declarations of the Kotlin DSL other than the
-  factories of handles, which views use. Moving
+  annotation on the public declarations of the Kotlin DSL. Moving
   Python's `Field` into the data API comes first in any case.
 - Dropping a released builder: users of the Rust, Python, TypeScript and
   C++ 0.1.0 builders keep the text their builder prints as a `.iris` file
@@ -1196,7 +1194,7 @@ decided here.
 | 6. Builder trial | Done, recorded below; tier open | this section |
 
 **API added.** Each closes a gap that the format builders found, and none
-belongs to the builder. No public type was renamed or moved.
+belongs to the builder.
 
 | Addition | Counterparts |
 |---|---|
@@ -1206,25 +1204,18 @@ belongs to the builder. No public type was renamed or moved.
 | `IrisError.callSite`, also of a catalog's rejection | Rust's `Error` of a rejection and its `call_site()` |
 | A null handle is refused with a message that names the usual cause, a static field declared below the spec | A handle cannot be null in Rust and C++ |
 
-**Handle boundary.** The views and the annotation processor import
-`IntField`, `RecordField` and their kin from `dev.gecode.iris.build` and
-statically the factories of `Iris`. These classes are builder expressions as
-well: `IntField<V>` implements `IntExpr`, with `plus` and `lt`. ADR 0025 makes
-the types of generated handles part of the contract, so today a stable view
-names ten handle classes, `Values` and `Iris` of a package without a tier, and
-an unstable builder could not change them.
-
-*Recommendation:* before the builder gets a tier, let the views and the
-processor declare their constants as `dev.gecode.iris.Field<V>`, made by
-factories in `dev.gecode.iris`, such as
-`Field<List<long[]>> jobsStepsMachine = Fields.int2("jobs.steps.machine")`.
-`Data.get` takes any `Field<V>`, so reading needs no subclass, and the builder
-keeps its handle classes and factories. This is the split that Python made
-([section 6.1](#61-python)) with fewer types. A view's handle then no longer
-serves as a builder expression. No example uses one so, and the round trip,
-which requires the two to be equal, would compare their paths and types. The change is not mechanical: `Field` needs concrete
-implementations beside the builder's, and `iris-gen`, the processor,
-`iris-views`, the round trips and the Kotlin views all name the present classes. It was therefore not made in v1-005.
+**Handle boundary.** ADR 0025 makes the types of generated handles part of the
+contract, so views must not name a package without a tier. The views and the
+annotation processor declare their constants as `dev.gecode.iris.Field<V>`, made
+by the factories of `dev.gecode.iris.Fields`, as in
+`Field<List<long[]>> jobsStepsMachine = int2("jobs.steps.machine")`. The
+builder keeps its handle classes, which are expressions as well, and `Iris` has
+factories of the same names for them; `FieldsTest` compares the two lists. This
+is the split that Python made ([section 6.1](#61-python)) with fewer types: a
+view's handle reads data, and no statement of the builder accepts it. The round
+trips compare the handles of a program and of its view by path, type of the
+values and presence. `Fields` calls the builder's factories today, which a
+caller cannot see and a later release can change.
 
 **The client check.** `java/release-check` finds `dev.gecode` only in a local
 Maven repository. Its Java client is a named module that lists the exported
@@ -1275,8 +1266,7 @@ switch off; and a module that exports views needs
   every handle meets them.
 
 **Proposed opt-in.** Document a provisional status of the package
-`dev.gecode.iris.build`, in its Javadoc and the README, with no other marker,
-once the views no longer name it. javac has no opt-in of its own, so an
+`dev.gecode.iris.build`, in its Javadoc and the README, with no other marker. javac has no opt-in of its own, so an
 `@Experimental` annotation would tell a program nothing that the package name
 does not. A separate artifact and module would make the choice visible in a
 build file, but the builder shares call sites and handle internals with
@@ -1309,13 +1299,11 @@ validation of the Kotlin Gradle plugin was the alternative. It is still
 experimental, and its dump of the JVM's signatures leaves out nullability, which
 is much of what the Kotlin layer adds.
 
-**Handle boundary.** A Kotlin view imports `IntField` and its kin from
-`dev.gecode.iris.build` and calls `int2` and its kin from
-`dev.gecode.iris.kotlin.build`. A stable view thus rests on two packages without
-a tier. The recommendation of [section 6.5](#65-java) covers both: views that
-declare `Field<List<LongArray>>`, made by factories of the data API, name no
-builder package. In Kotlin the factories would move to
-`dev.gecode.iris.kotlin`, so that `optional(intField("n"))` keeps its `Long?`.
+**Handle boundary.** A Kotlin view declares `Field<List<LongArray>>` and calls
+the factories of Java's `Fields`, as [section 6.5](#65-java) describes, so it
+names no builder package and needs only `dev.gecode:iris`. Factories in
+`dev.gecode.iris.kotlin` would add nothing: Kotlin reads the JSpecify
+annotations of `Fields`, so `optional(intField("n"))` is a `Field<Long?>`.
 
 **The client check.** The Kotlin client is a named module of its own. It lists
 each extension and each handle of the views of four reader specs, and compares
@@ -1372,8 +1360,8 @@ scope classes with it, eight declarations with the overload of `irisSpec`. Every
 builder program calls one of them or names a scope in a helper, so each needs
 `@OptIn(ExperimentalIrisBuilder::class)` or the compiler option `optIn`, and the
 readers, operators and functions need no marker. A scratch program confirmed that the
-compiler refuses both uses without it. The factories of handles stay unmarked,
-so views and their users see nothing. `iris gen builder --lang kotlin` would
+compiler refuses both uses without it. Views name nothing of the builder, so
+their users see nothing. `iris gen builder --lang kotlin` would
 print `@file:OptIn(...)`. Dropping the markers later breaks no program while the
 annotation class stays. Nothing of this is in the module yet.
 

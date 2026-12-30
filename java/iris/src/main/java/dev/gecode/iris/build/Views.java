@@ -31,7 +31,7 @@ final class Views {
     }
     List<String> path = handle.path();
     if (handle.open()) {
-      return new Values(walk(data.root(), path, 0), path);
+      return new PathValues(walk(data.root(), path, 0), path);
     }
     int depth = Objects.requireNonNull(handle.depth());
     if (Fit.direct(data.schema(), path)) {

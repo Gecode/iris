@@ -19,6 +19,14 @@
 - A tag of a choice cannot be `_`.
 - A name that denotes no scalar reader is the span of the type error where a
   matrix element or a parameter needs one.
+- `Fields` in `dev.gecode.iris` has the factories of the handles that read data.
+  Generated Java and Kotlin views and the classes of `@IrisSpec` declare their
+  handles with it, as in
+  `Field<List<long[]>> jobsStepsMachine = int2("jobs.steps.machine")`, and name
+  nothing of `dev.gecode.iris.build`. The builder keeps its handle classes and
+  its factories of the same names. `Values`, which the handles of any depth
+  read, moved from `dev.gecode.iris.build` to `dev.gecode.iris` and is an
+  interface.
 - The factories of handles for single values have plain names, `intField("n")`
   and `stringField("name")`, and digits count arrays only, as in `int2`.
   `optional(handle)` makes a handle of a field that is absent only as a whole:

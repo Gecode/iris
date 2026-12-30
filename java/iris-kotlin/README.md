@@ -162,11 +162,9 @@ these additions:
   Kotlin module, and the second to a program with a `module-info.java`.
 - The builder, `dev.gecode.iris.kotlin.build`, has no stability tier yet. The
   maintainer decides it after the trial recorded in
-  [the API inventory](../../docs/api-surface.md#66-kotlin). Generated views call
-  the factories of handles in that package, such as `int2` and
-  `optionalRecord1`, and name the handle classes of `dev.gecode.iris.build`.
-  Those are part of the generated contract above, whatever the tier of the
-  statements beside them.
+  [the API inventory](../../docs/api-surface.md#66-kotlin). Generated views name
+  nothing of that package: they declare handles as `dev.gecode.iris.Field`, made
+  by the factories of Java's `Fields`.
 - Copies: `data[name]`, `value[i]`, `project`, `asSequence`, `fields` and
   `leaves` copy nothing. `toIntArray`, `toLongArray`, `toDoubleArray` and
   `toBigIntegerArray` return a new array on each call, and `data[handle]` makes

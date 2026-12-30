@@ -9,7 +9,7 @@ pub(crate) use builder::builder_program;
 pub(crate) use names::handle_names;
 pub(crate) use view::view_class;
 
-use crate::jvm::{self, DEEPEST_PLAIN, HandleType};
+use crate::jvm::{self, DEEPEST_PLAIN, HandleType, Purpose};
 use crate::program::Value;
 use layout::Node;
 use std::collections::BTreeSet;
@@ -36,16 +36,16 @@ fn element(handle: HandleType) -> (&'static str, &'static str) {
 
 /// The Java type of a handle. The types of `java.lang` are qualified in a
 /// view, whose package may have a class with such a name.
-fn java_type(handle: HandleType, qualified: bool) -> String {
-    let (_, class) = handle.names();
-    if handle.value == Value::Dyn {
+fn java_type(handle: HandleType, purpose: Purpose) -> String {
+    let class = handle.class(purpose);
+    if handle.value == Value::Dyn && purpose == Purpose::Builder {
         return class.to_owned();
     }
-    if handle.depth > DEEPEST_PLAIN {
+    if handle.value == Value::Dyn || handle.depth > DEEPEST_PLAIN {
         return format!("{class}<Values>");
     }
     let (scope, name) = element(handle);
-    let scope = if scope == "java.lang." && !qualified {
+    let scope = if scope == "java.lang." && purpose == Purpose::Builder {
         ""
     } else {
         scope
@@ -92,7 +92,7 @@ fn factory(handle: HandleType, path: &[String]) -> Node {
 
 /// The classes that generated code can name, with their packages.
 const CLASSES: &[(&str, &[&str])] = &[
-    ("dev.gecode.iris", &["Value"]),
+    ("dev.gecode.iris", &["Field", "Value", "Values"]),
     (
         "dev.gecode.iris.build",
         &[
@@ -122,7 +122,6 @@ const CLASSES: &[(&str, &[&str])] = &[
             "StringField",
             "StringParam",
             "ValueKind",
-            "Values",
         ],
     ),
     ("java.math", &["BigInteger"]),
@@ -131,8 +130,8 @@ const CLASSES: &[(&str, &[&str])] = &[
 ];
 
 /// The imports of the classes that `code` names outside its strings, after
-/// the static import of the builder's methods.
-fn imports(code: &str) -> String {
+/// the static import of the methods that it calls.
+fn imports(code: &str, purpose: Purpose) -> String {
     let mut words = BTreeSet::new();
     let bytes = code.as_bytes();
     let mut at = 0;
@@ -155,7 +154,11 @@ fn imports(code: &str) -> String {
             at += 1;
         }
     }
-    let mut text = String::from("import static dev.gecode.iris.build.Iris.*;\n\n");
+    let methods = match purpose {
+        Purpose::View => "Fields",
+        Purpose::Builder => "build.Iris",
+    };
+    let mut text = format!("import static dev.gecode.iris.{methods}.*;\n\n");
     for (package, classes) in CLASSES {
         for class in classes.iter().filter(|class| words.contains(**class)) {
             text.push_str(&format!("import {package}.{class};\n"));

@@ -17,12 +17,6 @@ import dev.gecode.iris.Value.ArrayValue
 import dev.gecode.iris.Value.MatrixValue
 import dev.gecode.iris.Value.RecordValue
 import dev.gecode.iris.Value.VariantValue
-import dev.gecode.iris.build.BigIntField
-import dev.gecode.iris.build.BoolField
-import dev.gecode.iris.build.IntField
-import dev.gecode.iris.build.IntMatrixField
-import dev.gecode.iris.build.RecordField
-import dev.gecode.iris.build.StringField
 import dev.gecode.iris.kotlin.asArray
 import dev.gecode.iris.kotlin.asBigInteger
 import dev.gecode.iris.kotlin.asBoolean
@@ -64,51 +58,51 @@ private fun <F : Field<*>> handle(property: KProperty0<F>, path: String) = Handl
 
 val JOB_SHOP: List<Handle> =
     listOf(
-        handle<IntField<Long>>(Jobshop::n, "n"),
-        handle<RecordField<List<RecordValue>>>(Jobshop::jobs, "jobs"),
-        handle<IntField<LongArray>>(Jobshop::jobsM, "jobs.m"),
-        handle<RecordField<List<List<RecordValue>>>>(Jobshop::jobsSteps, "jobs.steps"),
-        handle<IntField<List<LongArray>>>(Jobshop::jobsStepsMachine, "jobs.steps.machine"),
-        handle<IntField<List<LongArray>>>(Jobshop::jobsStepsDuration, "jobs.steps.duration"),
+        handle<Field<Long>>(Jobshop::n, "n"),
+        handle<Field<List<RecordValue>>>(Jobshop::jobs, "jobs"),
+        handle<Field<LongArray>>(Jobshop::jobsM, "jobs.m"),
+        handle<Field<List<List<RecordValue>>>>(Jobshop::jobsSteps, "jobs.steps"),
+        handle<Field<List<LongArray>>>(Jobshop::jobsStepsMachine, "jobs.steps.machine"),
+        handle<Field<List<LongArray>>>(Jobshop::jobsStepsDuration, "jobs.steps.duration"),
     )
 
 val SUITE: List<Handle> =
     listOf(
-        handle<IntField<Long>>(Suite::count, "count"),
-        handle<StringField<String>>(Suite::name, "name"),
-        handle<IntField<Long>>(Suite::n, "n"),
-        handle<RecordField<List<RecordValue>>>(Suite::jobs, "jobs"),
-        handle<IntField<LongArray>>(Suite::jobsM, "jobs.m"),
-        handle<RecordField<List<List<RecordValue>>>>(Suite::jobsSteps, "jobs.steps"),
-        handle<IntField<List<LongArray>>>(Suite::jobsStepsMachine, "jobs.steps.machine"),
-        handle<IntField<List<LongArray>>>(Suite::jobsStepsDuration, "jobs.steps.duration"),
+        handle<Field<Long>>(Suite::count, "count"),
+        handle<Field<String>>(Suite::name, "name"),
+        handle<Field<Long>>(Suite::n, "n"),
+        handle<Field<List<RecordValue>>>(Suite::jobs, "jobs"),
+        handle<Field<LongArray>>(Suite::jobsM, "jobs.m"),
+        handle<Field<List<List<RecordValue>>>>(Suite::jobsSteps, "jobs.steps"),
+        handle<Field<List<LongArray>>>(Suite::jobsStepsMachine, "jobs.steps.machine"),
+        handle<Field<List<LongArray>>>(Suite::jobsStepsDuration, "jobs.steps.duration"),
     )
 
 val QAPLIB: List<Handle> =
     listOf(
-        handle<IntField<Long>>(Qaplib::n, "n"),
-        handle<IntMatrixField<MatrixValue>>(Qaplib::a, "a"),
-        handle<IntMatrixField<MatrixValue>>(Qaplib::b, "b"),
+        handle<Field<Long>>(Qaplib::n, "n"),
+        handle<Field<MatrixValue>>(Qaplib::a, "a"),
+        handle<Field<MatrixValue>>(Qaplib::b, "b"),
     )
 
 val WCNF: List<Handle> =
     listOf(
-        handle<RecordField<VariantValue>>(Wcnf::formula, "formula"),
-        handle<IntField<Long?>>(Wcnf::formulaVars, "formula.vars"),
-        handle<IntField<Long?>>(Wcnf::formulaN, "formula.n"),
-        handle<BigIntField<BigInteger?>>(Wcnf::formulaTop, "formula.top"),
-        handle<RecordField<List<RecordValue>>>(Wcnf::formulaClauses, "formula.clauses"),
-        handle<BigIntField<List<BigInteger?>?>>(
+        handle<Field<VariantValue>>(Wcnf::formula, "formula"),
+        handle<Field<Long?>>(Wcnf::formulaVars, "formula.vars"),
+        handle<Field<Long?>>(Wcnf::formulaN, "formula.n"),
+        handle<Field<BigInteger?>>(Wcnf::formulaTop, "formula.top"),
+        handle<Field<List<RecordValue>>>(Wcnf::formulaClauses, "formula.clauses"),
+        handle<Field<List<BigInteger?>?>>(
             Wcnf::formulaClausesWeight,
             "formula.clauses.weight",
         ),
-        handle<IntField<List<LongArray>>>(Wcnf::formulaClausesLiterals, "formula.clauses.literals"),
-        handle<BoolField<List<Boolean?>?>>(Wcnf::formulaClausesHard, "formula.clauses.hard"),
-        handle<RecordField<List<VariantValue?>?>>(
+        handle<Field<List<LongArray>>>(Wcnf::formulaClausesLiterals, "formula.clauses.literals"),
+        handle<Field<List<Boolean?>?>>(Wcnf::formulaClausesHard, "formula.clauses.hard"),
+        handle<Field<List<VariantValue?>?>>(
             Wcnf::formulaClausesCost,
             "formula.clauses.cost",
         ),
-        handle<BigIntField<List<BigInteger?>?>>(
+        handle<Field<List<BigInteger?>?>>(
             Wcnf::formulaClausesCostWeight,
             "formula.clauses.cost.weight",
         ),
@@ -198,7 +192,7 @@ fun checkExtensions() {
     val longs: (Value) -> LongArray = Value::toLongArray
     val doubles: (Value) -> DoubleArray = Value::toDoubleArray
     val bigints: (Value) -> Array<BigInteger> = Value::toBigIntegerArray
-    val narrowed: (Data, IntField<Long>) -> Int = Data::getInt
+    val narrowed: (Data, Field<Long>) -> Int = Data::getInt
     val bulk = listOf(elements, leaves, ints, longs, doubles, bigints, narrowed)
 
     val long: (Value) -> Long = Value::asLong

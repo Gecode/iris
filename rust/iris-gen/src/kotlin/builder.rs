@@ -12,7 +12,9 @@ use super::layout::{
 use super::names::WORDS;
 use super::{Imports, factory, quoted};
 use crate::jvm::tree::{self, Body, ConstantValue, Literal, Scope, Step, Variable};
-use crate::jvm::{expression_class, float_literal, lower, packing_name, param_names, value_kind};
+use crate::jvm::{
+    Purpose, expression_class, float_literal, lower, packing_name, param_names, value_kind,
+};
 use crate::program::{Binary, Program};
 
 /// The builder program of `program`, whose handles have the names `names`.
@@ -63,7 +65,9 @@ struct Writer {
 impl Writer {
     fn constant(&mut self, constant: &tree::Constant) -> String {
         let value = match &constant.value {
-            ConstantValue::Handle { handle, path, .. } => factory(*handle, path, &mut self.imports),
+            ConstantValue::Handle { handle, path, .. } => {
+                factory(*handle, path, Purpose::Builder, &mut self.imports)
+            }
             ConstantValue::Param(param, value) => {
                 let (factory, _) = param_names(*value);
                 self.call(factory, vec![Node::Atom(quoted(param))])

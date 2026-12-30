@@ -18,6 +18,7 @@ import dev.gecode.iris.Params;
 import dev.gecode.iris.ReadOptions;
 import dev.gecode.iris.Spec;
 import dev.gecode.iris.Value;
+import dev.gecode.iris.Values;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Arrays;

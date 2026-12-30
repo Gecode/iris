@@ -12,6 +12,7 @@ package dev.gecode.iris.kotlin.build
 import dev.gecode.iris.Value.MatrixValue
 import dev.gecode.iris.Value.RecordValue
 import dev.gecode.iris.Value.VariantValue
+import dev.gecode.iris.Values
 import dev.gecode.iris.build.BigIntField
 import dev.gecode.iris.build.BigIntMatrixField
 import dev.gecode.iris.build.BoolField
@@ -24,7 +25,6 @@ import dev.gecode.iris.build.Iris
 import dev.gecode.iris.build.RecordField
 import dev.gecode.iris.build.StringField
 import dev.gecode.iris.build.TrackCaller
-import dev.gecode.iris.build.Values
 import java.math.BigInteger
 
 // Ints

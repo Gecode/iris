@@ -6,11 +6,10 @@ import org.jspecify.annotations.Nullable;
  * A typed handle: the path of a field in the result, and the Java type {@code V} that {@link
  * Data#get(Field)} returns for it.
  *
- * <p>The factories of {@code dev.gecode.iris.build.Iris} make handles, and so do the views that
- * {@code iris gen --lang java} generates. {@code int2("jobs.steps.machine")} is for the integers in
- * the field {@code machine} of the records in {@code jobs.steps}, two arrays deep, and gives a
- * {@code List<long[]>}. A handle of a field that a successful read can leave absent has a nullable
- * {@code V}.
+ * <p>The factories of {@link Fields} make handles, and so do the views that {@code iris gen --lang
+ * java} generates. {@code int2("jobs.steps.machine")} is for the integers in the field {@code
+ * machine} of the records in {@code jobs.steps}, two arrays deep, and gives a {@code List<long[]>}.
+ * A handle of a field that a successful read can leave absent has a nullable {@code V}.
  *
  * @param <V> the type of the values
  */
@@ -18,7 +17,7 @@ public abstract class Field<V extends @Nullable Object> {
   private final String path;
 
   /**
-   * Creates a handle. Only the handle classes of {@code dev.gecode.iris.build} extend this class.
+   * Creates a handle. Only the library extends this class; {@link Fields} makes handles.
    *
    * @param path the path of the field, with points between its names
    */

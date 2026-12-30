@@ -62,27 +62,14 @@ record Generator(
           Map.entry("BigInteger", "java.math.BigInteger"),
           Map.entry("List", "java.util.List"),
           Map.entry("Nullable", "org.jspecify.annotations.Nullable"),
+          Map.entry("Field", "dev.gecode.iris.Field"),
           Map.entry("Value", "dev.gecode.iris.Value"),
-          field("BigIntField"),
-          field("BigIntMatrixField"),
-          field("BoolField"),
-          field("DynField"),
-          field("FloatField"),
-          field("FloatMatrixField"),
-          field("IntField"),
-          field("IntMatrixField"),
-          field("RecordField"),
-          field("StringField"),
-          field("Values"));
+          Map.entry("Values", "dev.gecode.iris.Values"));
 
   private static final Pattern WORD = Pattern.compile("\\w+");
 
   /** The method that joins the literals of the spec's text. */
   private static final String JOIN = "java.lang.String.join";
-
-  private static Map.Entry<String, String> field(String name) {
-    return Map.entry(name, "dev.gecode.iris.build." + name);
-  }
 
   /** {@return the source of the handles class} */
   String handlesSource() {
@@ -158,7 +145,7 @@ record Generator(
     handles.forEach(handle -> addImports(handle.type(), HANDLE_IMPORTS, types));
     List<String> out = header();
     if (!handles.isEmpty()) {
-      out.add("import static dev.gecode.iris.build.Iris.*;");
+      out.add("import static dev.gecode.iris.Fields.*;");
       out.add("");
     }
     types.forEach(name -> out.add("import " + name + ";"));

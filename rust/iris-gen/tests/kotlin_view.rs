@@ -33,33 +33,27 @@ fn each_handle_type_gives_its_kotlin_type() {
                   d: [1] choice {\n  \"a\" => a { u: [1] int }\n  \"b\" => b { z: word }\n}\n";
     let expected = format!(
         "{HEADER}
+import dev.gecode.iris.Field
+import dev.gecode.iris.Fields.bigint1
+import dev.gecode.iris.Fields.boolField
+import dev.gecode.iris.Fields.dynamic
+import dev.gecode.iris.Fields.float1
+import dev.gecode.iris.Fields.int2
+import dev.gecode.iris.Fields.intField
+import dev.gecode.iris.Fields.intMatrixField
+import dev.gecode.iris.Fields.optional
+import dev.gecode.iris.Fields.optionalInt2
+import dev.gecode.iris.Fields.optionalString1
+import dev.gecode.iris.Fields.record1
+import dev.gecode.iris.Fields.recordField
+import dev.gecode.iris.Fields.string1
+import dev.gecode.iris.Fields.stringField
+import dev.gecode.iris.Fields.variant1
+import dev.gecode.iris.Fields.variantField
 import dev.gecode.iris.Value.MatrixValue
 import dev.gecode.iris.Value.RecordValue
 import dev.gecode.iris.Value.VariantValue
-import dev.gecode.iris.build.BigIntField
-import dev.gecode.iris.build.BoolField
-import dev.gecode.iris.build.DynField
-import dev.gecode.iris.build.FloatField
-import dev.gecode.iris.build.IntField
-import dev.gecode.iris.build.IntMatrixField
-import dev.gecode.iris.build.RecordField
-import dev.gecode.iris.build.StringField
-import dev.gecode.iris.kotlin.build.bigint1
-import dev.gecode.iris.kotlin.build.boolField
-import dev.gecode.iris.kotlin.build.dynamic
-import dev.gecode.iris.kotlin.build.float1
-import dev.gecode.iris.kotlin.build.int2
-import dev.gecode.iris.kotlin.build.intField
-import dev.gecode.iris.kotlin.build.intMatrixField
-import dev.gecode.iris.kotlin.build.optional
-import dev.gecode.iris.kotlin.build.optionalInt2
-import dev.gecode.iris.kotlin.build.optionalString1
-import dev.gecode.iris.kotlin.build.record1
-import dev.gecode.iris.kotlin.build.recordField
-import dev.gecode.iris.kotlin.build.string1
-import dev.gecode.iris.kotlin.build.stringField
-import dev.gecode.iris.kotlin.build.variant1
-import dev.gecode.iris.kotlin.build.variantField
+import dev.gecode.iris.Values
 import java.math.BigInteger
 import kotlin.Boolean
 import kotlin.DoubleArray
@@ -69,24 +63,24 @@ import kotlin.String
 import kotlin.collections.List
 
 public object Test {{
-    public val n: IntField<Long> = intField(\"n\")
-    public val a: FloatField<DoubleArray> = float1(\"a\")
-    public val k: IntField<List<LongArray>> = int2(\"k\")
-    public val m: IntMatrixField<MatrixValue> = intMatrixField(\"m\")
-    public val b: BigIntField<List<BigInteger>> = bigint1(\"b\")
-    public val xs: RecordField<List<RecordValue>> = record1(\"xs\")
-    public val c: RecordField<VariantValue> = variantField(\"c\")
-    public val s: StringField<String?> = optional(stringField(\"s\"))
-    public val o: RecordField<RecordValue?> = optional(recordField(\"o\"))
-    public val w: FloatField<DoubleArray?> = optional(float1(\"w\"))
-    public val t: BoolField<Boolean> = boolField(\"t\")
-    public val d: RecordField<List<VariantValue>> = variant1(\"d\")
-    public val xsP: StringField<List<String>> = string1(\"xs.p\")
-    public val cX: IntField<Long> = intField(\"c.x\")
-    public val cY: DynField = dynamic(\"c.y\")
-    public val oV: IntField<List<LongArray>?> = optional(int2(\"o.v\"))
-    public val dU: IntField<List<List<Long?>?>?> = optionalInt2(\"d.u\")
-    public val dZ: StringField<List<String?>?> = optionalString1(\"d.z\")
+    public val n: Field<Long> = intField(\"n\")
+    public val a: Field<DoubleArray> = float1(\"a\")
+    public val k: Field<List<LongArray>> = int2(\"k\")
+    public val m: Field<MatrixValue> = intMatrixField(\"m\")
+    public val b: Field<List<BigInteger>> = bigint1(\"b\")
+    public val xs: Field<List<RecordValue>> = record1(\"xs\")
+    public val c: Field<VariantValue> = variantField(\"c\")
+    public val s: Field<String?> = optional(stringField(\"s\"))
+    public val o: Field<RecordValue?> = optional(recordField(\"o\"))
+    public val w: Field<DoubleArray?> = optional(float1(\"w\"))
+    public val t: Field<Boolean> = boolField(\"t\")
+    public val d: Field<List<VariantValue>> = variant1(\"d\")
+    public val xsP: Field<List<String>> = string1(\"xs.p\")
+    public val cX: Field<Long> = intField(\"c.x\")
+    public val cY: Field<Values> = dynamic(\"c.y\")
+    public val oV: Field<List<LongArray>?> = optional(int2(\"o.v\"))
+    public val dU: Field<List<List<Long?>?>?> = optionalInt2(\"d.u\")
+    public val dZ: Field<List<String?>?> = optionalString1(\"d.z\")
 }}
 "
     );
@@ -97,10 +91,10 @@ public object Test {{
 fn a_deep_handle_reads_values_by_position() {
     let spec = |depth: usize| format!("v: {}int\n", "[1] ".repeat(depth));
     for (depth, declaration) in [
-        (3, "v: IntField<List<List<LongArray>>> = int3(\"v\")"),
-        (4, "v: IntField<Values> = intN(\"v\", 4)"),
-        (8, "v: IntField<Values> = intN(\"v\", 8)"),
-        (9, "v: DynField = dynamic(\"v\")"),
+        (3, "v: Field<List<List<LongArray>>> = int3(\"v\")"),
+        (4, "v: Field<Values> = intN(\"v\", 4)"),
+        (8, "v: Field<Values> = intN(\"v\", 8)"),
+        (9, "v: Field<Values> = dynamic(\"v\")"),
     ] {
         let text = code(&spec(depth));
         let line = format!("    public val {declaration}\n");
@@ -115,10 +109,10 @@ fn a_field_that_is_a_record_or_a_choice_is_dynamic() {
          \"b\" => b { v: choice { \"d\" => d { x: int } } }\n}\n",
     );
     assert!(
-        text.contains(" cV: DynField = dynamic(\"c.v\")\n"),
+        text.contains(" cV: Field<Values> = dynamic(\"c.v\")\n"),
         "{text}"
     );
-    let nested = " cVX: IntField<Long> = intField(\"c.v.x\")\n";
+    let nested = " cVX: Field<Long> = intField(\"c.v.x\")\n";
     assert!(text.contains(nested), "{text}");
 }
 
@@ -132,7 +126,8 @@ fn the_object_is_named_after_the_spec_file() {
         ("-", "Spec"),
         ("value.iris", "Value"),
         ("matrix-value.iris", "MatrixValue2"),
-        ("int-field.iris", "IntField2"),
+        ("field.iris", "Field2"),
+        ("fields.iris", "Fields2"),
         ("list.iris", "List2"),
     ] {
         let text = view("n: int\n", origin).unwrap();
@@ -163,7 +158,7 @@ fn names_are_camel_case_and_leave_reserved_names() {
         ("field", "Field"),
         ("httpPort", "HTTPPort"),
     ] {
-        let line = format!("    public val {identifier}: IntField<Long> = intField(\"{field}\")\n");
+        let line = format!("    public val {identifier}: Field<Long> = intField(\"{field}\")\n");
         assert!(text.contains(&line), "{line}in\n{text}");
     }
 }
@@ -186,24 +181,24 @@ fn paths_of_one_name_are_an_error_naming_both() {
 #[test]
 fn a_declaration_breaks_as_ktfmt_breaks_it() {
     // One line, as wide as it can be.
-    let name = "x".repeat(26);
-    let line = format!("    public val {name}: IntField<LongArray> = int1(\"{name}\")\n");
+    let name = "x".repeat(28);
+    let line = format!("    public val {name}: Field<Long> = intField(\"{name}\")\n");
     assert_eq!(line.len(), 100);
-    assert!(code(&format!("{name}: [1] int\n")).contains(&line));
+    assert!(code(&format!("{name}: int\n")).contains(&line));
 
     // A break after `=`.
     let name = "y".repeat(40);
     assert!(code(&format!("{name}: int\n")).contains(&format!(
-        "    public val {name}: IntField<Long> =\n        intField(\"{name}\")\n"
+        "    public val {name}: Field<Long> =\n        intField(\"{name}\")\n"
     )));
 
     // The arguments go one level in, and end in a comma if there are several.
     let name = format!("z{}", "_".repeat(90));
     assert!(code(&format!("{name}: int\n")).contains(&format!(
-        " z: IntField<Long> =\n        intField(\n            \"{name}\"\n        )\n"
+        " z: Field<Long> =\n        intField(\n            \"{name}\"\n        )\n"
     )));
     let source = format!("{name}: {}int\n", "[1] ".repeat(4));
     assert!(code(&source).contains(&format!(
-        " z: IntField<Values> =\n        intN(\n            \"{name}\",\n            4,\n        )\n"
+        " z: Field<Values> =\n        intN(\n            \"{name}\",\n            4,\n        )\n"
     )));
 }

@@ -41,8 +41,8 @@ compile. It runs once on the module path and once from the class path.
 - each handle of the views that `iris gen --lang kotlin` writes, with its name,
   path, type and nullability at every level, and no others.
 
-The types stand in the source, and the classes of handles are final and
-invariant, so another type or nullability does not compile. The other files
+The types stand in the source, and `Field` is invariant, so another type or
+nullability does not compile. The other files
 read the inputs of the Java client through the Kotlin views, the Java ones,
 delegated properties, the extensions and the Java API. For each handle of a
 view, `sameByName` compares what it reads with a walk along its path by name.

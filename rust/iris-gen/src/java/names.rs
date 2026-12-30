@@ -70,24 +70,15 @@ const VIEW_NAMES: &[&str] = &["java", "reader", "spec"];
 /// The simple names of the types that a view names, which its class may not
 /// take.
 const VIEW_TYPES: &[&str] = &[
-    "BigIntField",
-    "BigIntMatrixField",
     "BigInteger",
-    "BoolField",
     "Boolean",
     "Double",
-    "DynField",
-    "FloatField",
-    "FloatMatrixField",
-    "IntField",
-    "IntMatrixField",
-    "Iris",
+    "Field",
+    "Fields",
     "List",
     "Long",
     "Nullable",
-    "RecordField",
     "String",
-    "StringField",
     "Value",
     "Values",
 ];

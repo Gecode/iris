@@ -52,26 +52,18 @@ const FACTORIES: &[&str] = &[
 /// The simple names of the types that a view names, which its object may not
 /// take.
 const VIEW_TYPES: &[&str] = &[
-    "BigIntField",
-    "BigIntMatrixField",
     "BigInteger",
-    "BoolField",
     "Boolean",
     "Double",
     "DoubleArray",
-    "DynField",
-    "FloatField",
-    "FloatMatrixField",
-    "IntField",
-    "IntMatrixField",
+    "Field",
+    "Fields",
     "List",
     "Long",
     "LongArray",
     "MatrixValue",
-    "RecordField",
     "RecordValue",
     "String",
-    "StringField",
     "Values",
     "VariantValue",
 ];

@@ -6,9 +6,9 @@ import dev.gecode.iris.Params
 import dev.gecode.iris.ReadOptions
 import dev.gecode.iris.Spec
 import dev.gecode.iris.Value
+import dev.gecode.iris.Values
 import dev.gecode.iris.build.BuildException
 import dev.gecode.iris.build.IntField
-import dev.gecode.iris.build.Values
 import dev.gecode.iris.kotlin.get
 import dev.gecode.iris.kotlin.getInt
 import dev.gecode.iris.kotlin.getValue

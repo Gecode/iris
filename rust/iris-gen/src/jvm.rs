@@ -16,6 +16,16 @@ use crate::view::{HandleSpec, Records};
 /// `Values`.
 pub(crate) const DEEPEST_PLAIN: usize = 3;
 
+/// What a program's handles are for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Purpose {
+    /// Reading data: handles of the class `Field`, made by `Fields`.
+    View,
+    /// Building a reader spec: the handle classes of the builder, which are
+    /// expressions too.
+    Builder,
+}
+
 /// Where a successful read can leave a field absent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Presence {
@@ -88,8 +98,16 @@ impl HandleType {
         self.presence == Presence::Whole && self.value != Value::Dyn && self.depth <= DEEPEST_PLAIN
     }
 
+    /// The class of the handle in a program for `purpose`.
+    pub(crate) fn class(self, purpose: Purpose) -> &'static str {
+        match purpose {
+            Purpose::View => "Field",
+            Purpose::Builder => self.names().1,
+        }
+    }
+
     /// The name that a factory of the value type starts with, and the class
-    /// of its handles.
+    /// of the builder's handles.
     pub(crate) fn names(self) -> (&'static str, &'static str) {
         match self.value {
             Value::Int => ("int", "IntField"),

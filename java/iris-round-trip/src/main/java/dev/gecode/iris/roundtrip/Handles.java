@@ -3,7 +3,8 @@ package dev.gecode.iris.roundtrip;
 import dev.gecode.iris.Data;
 import dev.gecode.iris.Field;
 import dev.gecode.iris.Value;
-import dev.gecode.iris.build.Values;
+import dev.gecode.iris.Values;
+import dev.gecode.iris.build.DynField;
 import java.lang.reflect.AnnotatedParameterizedType;
 import java.lang.reflect.AnnotatedType;
 import java.lang.reflect.Modifier;
@@ -46,7 +47,10 @@ public final class Handles {
     return handles;
   }
 
-  /** The type that a property declares for a handle. */
+  /**
+   * The type that a property declares for a handle. Its text is that of the values, so that a
+   * builder's {@code IntField<Long>} and a view's {@code Field<Long>} are equal.
+   */
   public interface HandleType {
     /**
      * Throws unless a value has the type that the handle declares for it.
@@ -67,7 +71,10 @@ public final class Handles {
 
     @Override
     public String toString() {
-      return type.toString();
+      if (type instanceof AnnotatedParameterizedType declared) {
+        return declared.getAnnotatedActualTypeArguments()[0].toString();
+      }
+      return type.getType() == DynField.class ? Values.class.getName() : type.toString();
     }
   }
 

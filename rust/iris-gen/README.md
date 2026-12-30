@@ -480,13 +480,15 @@ character as `\uNNNN` escapes.
 the spec's origin in upper camel case, so `dimacs-cnf.iris` gives `DimacsCnf`,
 without a package line, which the user adds after the first comment. It has one
 `public static final` handle per field, such as
-`public static final IntField<List<long[]>> jobsStepsMachine = int2("jobs.steps.machine");`,
-with the factories of `dev.gecode.iris.build.Iris`. A field that is absent only
+`public static final Field<List<long[]>> jobsStepsMachine = int2("jobs.steps.machine");`,
+with the factories of `dev.gecode.iris.Fields`, and names nothing of the
+builder. A field that is absent only
 as a whole has `optional` around its factory, as in `optional(int2("v"))`, and
 one whose elements can be absent has the factory `optionalInt2`, with JSpecify's
-`@Nullable` at each level that may be null. Factories fix depths 0 to 3; from 4 to 8, `intN("v", 4)` and its kin
-read `Values`, and deeper fields have a `DynField`. The types of `java.lang` are
-qualified, as in `IntField<java.lang.Long>`, so that a class of the same simple
+`@Nullable` at each level that may be null. Factories fix depths 0 to 3. From 4
+to 8, `intN("v", 4)` and its kin read `Values`, as `dynamic("v")` does for
+deeper fields. The types of `java.lang` are
+qualified, as in `Field<java.lang.Long>`, so that a class of the same simple
 name in the user's package cannot take their place; google-java-format would
 remove an import of them.
 
@@ -499,7 +501,8 @@ own, and adds a type annotated with `@IrisSpec` for iris-processor. The
 `iris-round-trip` module of `java/` checks the programs, the views and the
 processor's classes with google-java-format through Spotless, compiles them
 with the build's flags, Error Prone and NullAway in one javac run, and runs
-them. The handles of the program, the view and the processor must be equal. The
+them. The handles of the program, the view and the processor must have the same
+paths, types of values and presence. The
 built spec reads every case, whose document the test judges, each handle must
 give what untyped access gives, with the type and presence that it declares, and
 so must the processor's record. The test also compares each printed spec with
@@ -558,8 +561,9 @@ literals escape `$` too.
 `view_code` with `Language::Kotlin` prints an `object` named as the Java class
 is, without a package line, which the user adds after the first comment. It has
 one public property per handle, such as
-`public val jobsStepsMachine: IntField<List<LongArray>> = int2("jobs.steps.machine")`,
-with its type written out, so that explicit API mode takes it. An optional
+`public val jobsStepsMachine: Field<List<LongArray>> = int2("jobs.steps.machine")`,
+with the factories of Java's `dev.gecode.iris.Fields` and its type written out,
+so that explicit API mode takes it. An optional
 field's type has `?` at each level that may be null. The object imports the
 standard library's types that it names, such as `kotlin.Long`, since a class of
 the same name in the user's package would take the place of a default import but

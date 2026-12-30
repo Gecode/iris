@@ -4,7 +4,7 @@
 use super::layout::{BLOCK, property};
 use super::names::WORDS;
 use super::{Imports, factory, handle_type};
-use crate::jvm::{HandleType, names};
+use crate::jvm::{HandleType, Purpose, names};
 use crate::view::HandleSpec;
 
 /// The object of `handles`, each a property with the name `names` gives it.
@@ -24,7 +24,7 @@ pub(crate) fn view_object(handles: &[HandleSpec], names: &[String], origin: &str
         .map(|(spec, name)| {
             let handle = HandleType::of(spec);
             let declared = handle_type(handle, &mut imports);
-            let value = factory(handle, &spec.path, &mut imports);
+            let value = factory(handle, &spec.path, Purpose::View, &mut imports);
             property(BLOCK, "public", name, Some(&declared), &value)
         })
         .collect();

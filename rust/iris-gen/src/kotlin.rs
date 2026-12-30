@@ -10,7 +10,7 @@ pub(crate) use builder::builder_program;
 pub(crate) use names::handle_names;
 pub(crate) use view::view_object;
 
-use crate::jvm::{self, DEEPEST_PLAIN, HandleType};
+use crate::jvm::{self, DEEPEST_PLAIN, HandleType, Purpose};
 use crate::program::Value;
 use layout::{Node, Type};
 use std::collections::BTreeSet;
@@ -63,21 +63,18 @@ fn element(handle: HandleType) -> (&'static str, &'static str) {
         Value::Record if handle.variant => ("dev.gecode.iris.Value", "VariantValue"),
         Value::Record => ("dev.gecode.iris.Value", "RecordValue"),
         Value::Matrix(_) => ("dev.gecode.iris.Value", "MatrixValue"),
-        Value::Dyn => (CLASSES, "Values"),
+        Value::Dyn => ("dev.gecode.iris", "Values"),
     }
 }
 
-/// The type of a handle, with its classes in `imports`: those of the standard
+/// The type of a view's handle, with its classes in `imports`: those of the standard
 /// library too, since a class of the same name in the package of the view
 /// would take the place of a default import but not of an explicit one.
 fn handle_type(handle: HandleType, imports: &mut Imports) -> Type {
-    let (_, class) = handle.names();
-    imports.class(class);
-    if handle.value == Value::Dyn {
-        return Type::of(class);
-    }
-    if handle.depth > DEEPEST_PLAIN {
-        imports.class("Values");
+    let class = handle.class(Purpose::View);
+    imports.add(&format!("dev.gecode.iris.{class}"));
+    if handle.value == Value::Dyn || handle.depth > DEEPEST_PLAIN {
+        imports.add("dev.gecode.iris.Values");
         return Type::with(class, Type::of("Values"));
     }
     let array = match handle.value {
@@ -114,14 +111,18 @@ fn handle_type(handle: HandleType, imports: &mut Imports) -> Type {
 }
 
 /// The call that makes the handle of `path`.
-fn factory(handle: HandleType, path: &[String], imports: &mut Imports) -> Node {
+fn factory(handle: HandleType, path: &[String], purpose: Purpose, imports: &mut Imports) -> Node {
+    let mut import = |name: &str| match purpose {
+        Purpose::View => imports.add(&format!("dev.gecode.iris.Fields.{name}")),
+        Purpose::Builder => imports.function(name),
+    };
     let (name, depth) = handle.factory();
-    imports.function(&name);
+    import(&name);
     let mut arguments = vec![Node::Atom(quoted(&path.join(".")))];
     arguments.extend(depth.map(|depth| Node::Atom(depth.to_string())));
     let call = Node::call(&name, arguments);
     if handle.wrapped() {
-        imports.function("optional");
+        import("optional");
         Node::call("optional", vec![call])
     } else {
         call

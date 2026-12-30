@@ -1,28 +1,39 @@
 package client.kotlin
 
-import client.kotlin.views.Jobshop
 import dev.gecode.iris.ErrorCode
 import dev.gecode.iris.kotlin.build.array
 import dev.gecode.iris.kotlin.build.atLeast
 import dev.gecode.iris.kotlin.build.below
 import dev.gecode.iris.kotlin.build.distinct
+import dev.gecode.iris.kotlin.build.int1
+import dev.gecode.iris.kotlin.build.int2
+import dev.gecode.iris.kotlin.build.intField
 import dev.gecode.iris.kotlin.build.irisSpec
 import dev.gecode.iris.kotlin.build.line
+import dev.gecode.iris.kotlin.build.record1
+import dev.gecode.iris.kotlin.build.record2
+
+private val n = intField("n")
+private val jobs = record1("jobs")
+private val m = int1("jobs.m")
+private val steps = record2("jobs.steps")
+private val machine = int2("jobs.steps.machine")
+private val duration = int2("jobs.steps.duration")
 
 /**
- * Builds the opening job shop with the handles of the view and compares its data with those of the
- * text. The builder has no stability tier, so this records a use and promises nothing.
+ * Builds the opening job shop and compares its data, read through the handles of the view, with
+ * those of the text. The builder has no stability tier, so this records a use and promises nothing.
  */
 fun checkBuilder(files: Files) {
     val spec = irisSpec {
-        read(Jobshop.n, atLeast(1))
-        read(Jobshop.jobs, array(Jobshop.n).line()) {
-            read(Jobshop.jobsM, atLeast(0))
-            read(Jobshop.jobsSteps, array(Jobshop.jobsM)) {
-                read(Jobshop.jobsStepsMachine, atLeast(0).below(Jobshop.jobsM))
-                read(Jobshop.jobsStepsDuration, atLeast(0))
+        read(n, atLeast(1))
+        read(jobs, array(n).line()) {
+            read(m, atLeast(0))
+            read(steps, array(m)) {
+                read(machine, atLeast(0).below(m))
+                read(duration, atLeast(0))
             }
-            check(distinct(Jobshop.jobsStepsMachine), "machine used twice")
+            check(distinct(machine), "machine used twice")
         }
     }
     val data = spec.read(files.path("jobs.txt"))

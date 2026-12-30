@@ -9,12 +9,6 @@ import client.views.Wcnf;
 import dev.gecode.iris.Field;
 import dev.gecode.iris.Spec;
 import dev.gecode.iris.Value;
-import dev.gecode.iris.build.BigIntField;
-import dev.gecode.iris.build.BoolField;
-import dev.gecode.iris.build.IntField;
-import dev.gecode.iris.build.IntMatrixField;
-import dev.gecode.iris.build.RecordField;
-import dev.gecode.iris.build.StringField;
 import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -52,6 +46,7 @@ final class Contract {
           "ErrorCode",
           "Field",
           "FieldPath",
+          "Fields",
           "InstanceKey",
           "InstanceKey.IntKey",
           "InstanceKey.StringKey",
@@ -97,73 +92,73 @@ final class Contract {
           "Value.MatrixValue",
           "Value.RecordValue",
           "Value.StringValue",
-          "Value.VariantValue");
+          "Value.VariantValue",
+          "Values");
 
   /** A handle of a generated class: its name in Java, its path in the data, and its type. */
   private record Handle(String name, String path, String type) {}
 
   private static final List<Handle> JOB_SHOP =
       List.of(
-          new Handle("n", "n", "IntField<Long>"),
-          new Handle("jobs", "jobs", "RecordField<List<Value.RecordValue>>"),
-          new Handle("jobsM", "jobs.m", "IntField<long[]>"),
-          new Handle("jobsSteps", "jobs.steps", "RecordField<List<List<Value.RecordValue>>>"),
-          new Handle("jobsStepsMachine", "jobs.steps.machine", "IntField<List<long[]>>"),
-          new Handle("jobsStepsDuration", "jobs.steps.duration", "IntField<List<long[]>>"));
+          new Handle("n", "n", "Field<Long>"),
+          new Handle("jobs", "jobs", "Field<List<Value.RecordValue>>"),
+          new Handle("jobsM", "jobs.m", "Field<long[]>"),
+          new Handle("jobsSteps", "jobs.steps", "Field<List<List<Value.RecordValue>>>"),
+          new Handle("jobsStepsMachine", "jobs.steps.machine", "Field<List<long[]>>"),
+          new Handle("jobsStepsDuration", "jobs.steps.duration", "Field<List<long[]>>"));
 
   private static final List<Handle> SUITE =
       List.of(
-          new Handle("count", "count", "IntField<Long>"),
-          new Handle("name", "name", "StringField<String>"),
-          new Handle("n", "n", "IntField<Long>"),
-          new Handle("jobs", "jobs", "RecordField<List<Value.RecordValue>>"),
-          new Handle("jobsM", "jobs.m", "IntField<long[]>"),
-          new Handle("jobsSteps", "jobs.steps", "RecordField<List<List<Value.RecordValue>>>"),
-          new Handle("jobsStepsMachine", "jobs.steps.machine", "IntField<List<long[]>>"),
-          new Handle("jobsStepsDuration", "jobs.steps.duration", "IntField<List<long[]>>"));
+          new Handle("count", "count", "Field<Long>"),
+          new Handle("name", "name", "Field<String>"),
+          new Handle("n", "n", "Field<Long>"),
+          new Handle("jobs", "jobs", "Field<List<Value.RecordValue>>"),
+          new Handle("jobsM", "jobs.m", "Field<long[]>"),
+          new Handle("jobsSteps", "jobs.steps", "Field<List<List<Value.RecordValue>>>"),
+          new Handle("jobsStepsMachine", "jobs.steps.machine", "Field<List<long[]>>"),
+          new Handle("jobsStepsDuration", "jobs.steps.duration", "Field<List<long[]>>"));
 
   private static final List<Handle> QAPLIB =
       List.of(
-          new Handle("n", "n", "IntField<Long>"),
-          new Handle("a", "a", "IntMatrixField<Value.MatrixValue>"),
-          new Handle("b", "b", "IntMatrixField<Value.MatrixValue>"));
+          new Handle("n", "n", "Field<Long>"),
+          new Handle("a", "a", "Field<Value.MatrixValue>"),
+          new Handle("b", "b", "Field<Value.MatrixValue>"));
 
   private static final List<Handle> WCNF =
       List.of(
-          new Handle("formula", "formula", "RecordField<Value.VariantValue>"),
-          new Handle("formulaVars", "formula.vars", "IntField<@Nullable Long>"),
-          new Handle("formulaN", "formula.n", "IntField<@Nullable Long>"),
-          new Handle("formulaTop", "formula.top", "BigIntField<@Nullable BigInteger>"),
-          new Handle("formulaClauses", "formula.clauses", "RecordField<List<Value.RecordValue>>"),
+          new Handle("formula", "formula", "Field<Value.VariantValue>"),
+          new Handle("formulaVars", "formula.vars", "Field<@Nullable Long>"),
+          new Handle("formulaN", "formula.n", "Field<@Nullable Long>"),
+          new Handle("formulaTop", "formula.top", "Field<@Nullable BigInteger>"),
+          new Handle("formulaClauses", "formula.clauses", "Field<List<Value.RecordValue>>"),
           new Handle(
               "formulaClausesWeight",
               "formula.clauses.weight",
-              "BigIntField<@Nullable List<@Nullable BigInteger>>"),
-          new Handle(
-              "formulaClausesLiterals", "formula.clauses.literals", "IntField<List<long[]>>"),
+              "Field<@Nullable List<@Nullable BigInteger>>"),
+          new Handle("formulaClausesLiterals", "formula.clauses.literals", "Field<List<long[]>>"),
           new Handle(
               "formulaClausesHard",
               "formula.clauses.hard",
-              "BoolField<@Nullable List<@Nullable Boolean>>"),
+              "Field<@Nullable List<@Nullable Boolean>>"),
           new Handle(
               "formulaClausesCost",
               "formula.clauses.cost",
-              "RecordField<@Nullable List<@Nullable Value.VariantValue>>"),
+              "Field<@Nullable List<@Nullable Value.VariantValue>>"),
           new Handle(
               "formulaClausesCostWeight",
               "formula.clauses.cost.weight",
-              "BigIntField<@Nullable List<@Nullable BigInteger>>"));
+              "Field<@Nullable List<@Nullable BigInteger>>"));
 
   /** The declarations that a program writes for some handles, which javac and NullAway check. */
-  private static final IntField<Long> SIZE = Jobshop.n;
+  private static final Field<Long> SIZE = Jobshop.n;
 
-  private static final IntField<List<long[]>> MACHINES = ShopHandles.jobsStepsMachine;
-  private static final RecordField<List<List<Value.RecordValue>>> STEPS = Jobshop.jobsSteps;
-  private static final StringField<String> NAME = SuiteHandles.name;
-  private static final IntMatrixField<Value.MatrixValue> FLOWS = Qaplib.a;
-  private static final IntField<@Nullable Long> VARIABLES = Wcnf.formulaVars;
-  private static final BigIntField<@Nullable BigInteger> TOP = MaxSatHandles.formulaTop;
-  private static final BoolField<@Nullable List<@Nullable Boolean>> HARD = Wcnf.formulaClausesHard;
+  private static final Field<List<long[]>> MACHINES = ShopHandles.jobsStepsMachine;
+  private static final Field<List<List<Value.RecordValue>>> STEPS = Jobshop.jobsSteps;
+  private static final Field<String> NAME = SuiteHandles.name;
+  private static final Field<Value.MatrixValue> FLOWS = Qaplib.a;
+  private static final Field<@Nullable Long> VARIABLES = Wcnf.formulaVars;
+  private static final Field<@Nullable BigInteger> TOP = MaxSatHandles.formulaTop;
+  private static final Field<@Nullable List<@Nullable Boolean>> HARD = Wcnf.formulaClausesHard;
 
   private Contract() {}
 
@@ -219,20 +214,6 @@ final class Contract {
     require(
         Field.class.getPackageName().equals(STABLE) && Modifier.isAbstract(modifiers(Field.class)),
         "the type of every handle");
-    for (Class<?> handle :
-        List.of(
-            BigIntField.class,
-            BoolField.class,
-            IntField.class,
-            IntMatrixField.class,
-            RecordField.class,
-            StringField.class)) {
-      require(
-          Field.class.isAssignableFrom(handle)
-              && Modifier.isFinal(modifiers(handle))
-              && handle.getConstructors().length == 0,
-          "a handle class that views name, " + handle.getName());
-    }
   }
 
   private static int modifiers(Class<?> type) {
@@ -343,7 +324,9 @@ final class Contract {
               + Arrays.stream(generic.getAnnotatedActualTypeArguments())
                   .map(Contract::text)
                   .collect(Collectors.joining(", ", "<", ">"));
-      case AnnotatedArrayType array -> text(array.getAnnotatedGenericComponentType()) + "[]";
+      case AnnotatedArrayType array ->
+          text(array.getAnnotatedGenericComponentType())
+              + (nullable.isEmpty() ? "[]" : " @Nullable []");
       default -> nullable + simple(type.getType());
     };
   }

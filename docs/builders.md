@@ -1184,9 +1184,12 @@ absence. That is enough to generate the same handles a builder returns:
   namespace named after the spec's file, read as
   `data.get(jobshop::jobs_steps_machine)`. Java prints a class of `public static
   final` handles named after the spec's file, with the path in lower camel case,
-  read as `data.get(Jobshop.jobsStepsMachine)`; above depth 3 its handles read
+  `Field<List<long[]>> jobsStepsMachine = int2("jobs.steps.machine")`, read as
+  `data.get(Jobshop.jobsStepsMachine)`; above depth 3 its handles read
   `Values`. Kotlin prints an `object` of the same names with Kotlin's types,
-  read as `data[Jobshop.jobsStepsMachine]`. TypeScript reads Iris 1.0 and prints a module of object
+  read as `data[Jobshop.jobsStepsMachine]`. Both take their factories from
+  `Fields` in the data package, and as in Python no builder accepts such a
+  handle. TypeScript reads Iris 1.0 and prints a module of object
   literals typed as `Handle`, named as the Rust view names them,
   `export const jobs_steps_machine: Handle<"int", 2, "required"> = {...}`,
   read as `data.get(jobshop.jobs_steps_machine)` after a namespace import;

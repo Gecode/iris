@@ -19,7 +19,7 @@ import org.jspecify.annotations.Nullable;
  *
  * @param identifier the Java identifier
  * @param path the field names from the root, joined with {@code .}
- * @param type the type, such as {@code IntField<List<long[]>>}
+ * @param type the type, such as {@code Field<List<long[]>>}
  * @param factory the factory, such as {@code int2}
  * @param arguments the factory's arguments
  * @param whole whether the field can be absent as a whole, so that the call of the factory is the
@@ -40,22 +40,19 @@ record Handle(
 
   /** What a handle's values are. */
   private enum Kind {
-    INT("int", "IntField", "java.lang.", "Long", "long[]"),
-    BIGINT("bigint", "BigIntField", "", "BigInteger", null),
-    FLOAT("float", "FloatField", "java.lang.", "Double", "double[]"),
-    BOOL("bool", "BoolField", "java.lang.", "Boolean", null),
-    STRING("string", "StringField", "java.lang.", "String", null),
-    RECORD("record", "RecordField", "Value.", "RecordValue", null),
-    VARIANT("variant", "RecordField", "Value.", "VariantValue", null),
-    INT_MATRIX("intMatrix", "IntMatrixField", "Value.", "MatrixValue", null),
-    FLOAT_MATRIX("floatMatrix", "FloatMatrixField", "Value.", "MatrixValue", null),
-    BIGINT_MATRIX("bigintMatrix", "BigIntMatrixField", "Value.", "MatrixValue", null);
+    INT("int", "java.lang.", "Long", "long[]"),
+    BIGINT("bigint", "", "BigInteger", null),
+    FLOAT("float", "java.lang.", "Double", "double[]"),
+    BOOL("bool", "java.lang.", "Boolean", null),
+    STRING("string", "java.lang.", "String", null),
+    RECORD("record", "Value.", "RecordValue", null),
+    VARIANT("variant", "Value.", "VariantValue", null),
+    INT_MATRIX("intMatrix", "Value.", "MatrixValue", null),
+    FLOAT_MATRIX("floatMatrix", "Value.", "MatrixValue", null),
+    BIGINT_MATRIX("bigintMatrix", "Value.", "MatrixValue", null);
 
     /** What a factory's name starts with. */
     final String prefix;
-
-    /** The class of the handles. */
-    final String field;
 
     /** The package or enclosing class of the type of one value. */
     final String scope;
@@ -66,9 +63,8 @@ record Handle(
     /** The array of required values, or null if their list is a {@code List}. */
     final @Nullable String array;
 
-    Kind(String prefix, String field, String scope, String element, @Nullable String array) {
+    Kind(String prefix, String scope, String element, @Nullable String array) {
       this.prefix = prefix;
-      this.field = field;
       this.scope = scope;
       this.element = element;
       this.array = array;
@@ -243,7 +239,7 @@ record Handle(
 
   private static Handle dynamic(String identifier, String path) {
     return new Handle(
-        identifier, path, "DynField", "dynamic", List.of(Literals.quoted(path)), false);
+        identifier, path, "Field<Values>", "dynamic", List.of(Literals.quoted(path)), false);
   }
 
   private static Handle typed(
@@ -253,7 +249,7 @@ record Handle(
       return new Handle(
           identifier,
           path,
-          kind.field + "<Values>",
+          "Field<Values>",
           kind.prefix + "N",
           List.of(literal, String.valueOf(depth)),
           false);
@@ -281,7 +277,6 @@ record Handle(
       boolean nullable = maybeBelow || (whole && level == lists);
       type = (nullable ? "@Nullable " : "") + "List<" + type + ">";
     }
-    return new Handle(
-        identifier, path, kind.field + "<" + type + ">", factory, List.of(literal), whole);
+    return new Handle(identifier, path, "Field<" + type + ">", factory, List.of(literal), whole);
   }
 }

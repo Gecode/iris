@@ -202,12 +202,18 @@ A handle names a field of the result by its path and reads it at a fixed type,
 which NullAway checks for absence too:
 
 ```java
-import static dev.gecode.iris.build.Iris.*;
+import static dev.gecode.iris.Fields.*;
 
-static final IntField<List<long[]>> machine = int2("jobs.steps.machine");
+static final Field<List<long[]>> machine = int2("jobs.steps.machine");
 
 List<long[]> machines = data.get(machine);
 ```
+
+`Fields` has a factory for each type of value: `intField("n")` for one integer,
+`int1` to `int3` for arrays of them, `intN(path, depth)` for more arrays, and
+the same for the other types. `optional(intField("best"))` is for a field that a
+read can leave out as a whole, `optionalInt1` for an array whose elements can be
+absent, and `dynamic(path)` for a field of any type.
 
 `iris gen --lang java SPEC` prints a class of handles for a reader spec, and the
 annotation `@IrisSpec` of [iris-processor](iris-processor/README.md) writes the
@@ -218,8 +224,9 @@ whose components it checks once against the schema.
 ### The spec builder
 
 `dev.gecode.iris.build` builds reader specs in Java. The statements are static
-methods of `Iris` and add to the block whose lambda is running; the handles that
-they define are those that read the data.
+methods of `Iris` and add to the block whose lambda is running. `Iris` has the
+factories of `Fields` too, whose handles are here also expressions, and the
+handles that the statements define are those that read the data.
 
 ```java
 import static dev.gecode.iris.build.Iris.*;
@@ -261,16 +268,14 @@ Until publication the API can change freely; from publication,
 - Not covered: the wording of messages, `toString()` where its Javadoc promises
   no text, the units of `ReadOptions.withMaxWork`, and the layout and private
   members of generated classes. Do not extend `Field` or `Param`; their
-  constructors are for `dev.gecode.iris.build`.
+  constructors are for the library.
 - Internal: every package below `dev.gecode.iris.internal`. The module does not
   export them. On the class path nothing stops a program from calling them,
   which is unsupported.
 - The builder, `dev.gecode.iris.build`, has no stability tier yet. The
   maintainer decides it after the trial recorded in
-  [the API inventory](../docs/api-surface.md#65-java). Generated views take
-  their handle classes, such as `IntField`, and the factories of `Iris` from
-  that package, so those are part of the generated contract above, whatever the
-  tier of the statements beside them.
+  [the API inventory](../docs/api-surface.md#65-java). Generated views and the
+  classes of `@IrisSpec` name nothing of that package.
 - Copies: a `Value` is a view of the columns of its result and copies nothing,
   and neither does `project`. `toLongArray`, `toIntArray`, `toDoubleArray` and
   `toBigIntegerArray` return a new array on each call, and `data.get(handle)`

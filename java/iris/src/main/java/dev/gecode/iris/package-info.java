@@ -8,6 +8,10 @@
  * <p>An int of the data is a {@code long}. Asked for as an {@code int} that it does not fit, it
  * throws {@link dev.gecode.iris.NarrowingException} with its path.
  *
+ * <p>A {@link dev.gecode.iris.Field} is a typed handle of a field, which {@link
+ * dev.gecode.iris.Data#get(Field)} reads. {@link dev.gecode.iris.Fields} makes handles, and
+ * generated views declare them.
+ *
  * <p>A {@link dev.gecode.iris.Library} gives a reader spec named constants, and {@link
  * dev.gecode.iris.ReadOptions} gives a read its parameters and a maximum of work, at which it
  * throws {@link dev.gecode.iris.ResourceStopException}.

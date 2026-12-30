@@ -3,6 +3,7 @@ package dev.gecode.iris.build;
 import dev.gecode.iris.Library;
 import dev.gecode.iris.Spec;
 import dev.gecode.iris.Value;
+import dev.gecode.iris.Values;
 import dev.gecode.iris.build.Block.Place;
 import dev.gecode.iris.build.Block.Takes;
 import dev.gecode.iris.build.BuildException.Kind;
@@ -26,8 +27,10 @@ import org.jspecify.annotations.Nullable;
  * block that is open in the running thread. A reader is a value: {@code array(n, line(block(() ->
  * {...})))} is {@code [n] line { ... }}, and the body of a block runs when a statement uses the
  * reader. A handle names a field by its path in the result, such as {@code jobs.steps.machine}, and
- * fixes the type of its values. The factories end in the number of arrays on the path, those of the
- * field itself included: {@link #int2 int2("jobs.steps.machine")} gives a {@code List<long[]>}.
+ * fixes the type of its values. {@link #intField intField("n")} is for one integer, and a digit
+ * counts the arrays on the path, those of the field itself included: {@link #int2
+ * int2("jobs.steps.machine")} gives a {@code List<long[]>}. {@link dev.gecode.iris.Fields} has the
+ * same factories for programs that only read data.
  *
  * {@snippet lang=java :
  * static final IntField<Long> JOBS = intField("job_count");

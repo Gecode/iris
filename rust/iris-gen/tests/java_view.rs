@@ -36,42 +36,35 @@ fn each_handle_type_gives_its_java_type() {
                   d: [1] choice {\n  \"a\" => a { u: [1] int }\n  \"b\" => b { z: word }\n}\n";
     let expected = format!(
         "{HEADER}
-import static dev.gecode.iris.build.Iris.*;
+import static dev.gecode.iris.Fields.*;
 
+import dev.gecode.iris.Field;
 import dev.gecode.iris.Value;
-import dev.gecode.iris.build.BigIntField;
-import dev.gecode.iris.build.BoolField;
-import dev.gecode.iris.build.DynField;
-import dev.gecode.iris.build.FloatField;
-import dev.gecode.iris.build.IntField;
-import dev.gecode.iris.build.IntMatrixField;
-import dev.gecode.iris.build.RecordField;
-import dev.gecode.iris.build.StringField;
+import dev.gecode.iris.Values;
 import java.math.BigInteger;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 public final class Test {{
-  public static final IntField<java.lang.Long> n = intField(\"n\");
-  public static final FloatField<double[]> a = float1(\"a\");
-  public static final IntField<List<long[]>> k = int2(\"k\");
-  public static final IntMatrixField<Value.MatrixValue> m = intMatrixField(\"m\");
-  public static final BigIntField<List<BigInteger>> b = bigint1(\"b\");
-  public static final RecordField<List<Value.RecordValue>> xs = record1(\"xs\");
-  public static final RecordField<Value.VariantValue> c = variantField(\"c\");
-  public static final StringField<java.lang.@Nullable String> s = optional(stringField(\"s\"));
-  public static final RecordField<Value.@Nullable RecordValue> o = optional(recordField(\"o\"));
-  public static final FloatField<double @Nullable []> w = optional(float1(\"w\"));
-  public static final BoolField<java.lang.Boolean> t = boolField(\"t\");
-  public static final RecordField<List<Value.VariantValue>> d = variant1(\"d\");
-  public static final StringField<List<java.lang.String>> xsP = string1(\"xs.p\");
-  public static final IntField<java.lang.Long> cX = intField(\"c.x\");
-  public static final DynField cY = dynamic(\"c.y\");
-  public static final IntField<@Nullable List<long[]>> oV = optional(int2(\"o.v\"));
-  public static final IntField<@Nullable List<@Nullable List<java.lang.@Nullable Long>>> dU =
+  public static final Field<java.lang.Long> n = intField(\"n\");
+  public static final Field<double[]> a = float1(\"a\");
+  public static final Field<List<long[]>> k = int2(\"k\");
+  public static final Field<Value.MatrixValue> m = intMatrixField(\"m\");
+  public static final Field<List<BigInteger>> b = bigint1(\"b\");
+  public static final Field<List<Value.RecordValue>> xs = record1(\"xs\");
+  public static final Field<Value.VariantValue> c = variantField(\"c\");
+  public static final Field<java.lang.@Nullable String> s = optional(stringField(\"s\"));
+  public static final Field<Value.@Nullable RecordValue> o = optional(recordField(\"o\"));
+  public static final Field<double @Nullable []> w = optional(float1(\"w\"));
+  public static final Field<java.lang.Boolean> t = boolField(\"t\");
+  public static final Field<List<Value.VariantValue>> d = variant1(\"d\");
+  public static final Field<List<java.lang.String>> xsP = string1(\"xs.p\");
+  public static final Field<java.lang.Long> cX = intField(\"c.x\");
+  public static final Field<Values> cY = dynamic(\"c.y\");
+  public static final Field<@Nullable List<long[]>> oV = optional(int2(\"o.v\"));
+  public static final Field<@Nullable List<@Nullable List<java.lang.@Nullable Long>>> dU =
       optionalInt2(\"d.u\");
-  public static final StringField<@Nullable List<java.lang.@Nullable String>> dZ =
-      optionalString1(\"d.z\");
+  public static final Field<@Nullable List<java.lang.@Nullable String>> dZ = optionalString1(\"d.z\");
 
   private Test() {{}}
 }}
@@ -83,20 +76,20 @@ public final class Test {{
 #[test]
 fn only_the_types_in_use_are_imported() {
     assert!(code("a: float\n").contains(
-        "import static dev.gecode.iris.build.Iris.*;\n\n\
-         import dev.gecode.iris.build.FloatField;\n\npublic"
+        "import static dev.gecode.iris.Fields.*;\n\n\
+         import dev.gecode.iris.Field;\n\npublic"
     ));
-    assert!(code("s: [1] word\n").contains("StringField;\nimport java.util.List;\n\npublic"));
+    assert!(code("s: [1] word\n").contains("Field;\nimport java.util.List;\n\npublic"));
 }
 
 #[test]
 fn a_deep_handle_reads_values_by_position() {
     let spec = |depth: usize| format!("v: {}int\n", "[1] ".repeat(depth));
     for (depth, declaration) in [
-        (3, "IntField<List<List<long[]>>> v = int3(\"v\");"),
-        (4, "IntField<Values> v = intN(\"v\", 4);"),
-        (8, "IntField<Values> v = intN(\"v\", 8);"),
-        (9, "DynField v = dynamic(\"v\");"),
+        (3, "Field<List<List<long[]>>> v = int3(\"v\");"),
+        (4, "Field<Values> v = intN(\"v\", 4);"),
+        (8, "Field<Values> v = intN(\"v\", 8);"),
+        (9, "Field<Values> v = dynamic(\"v\");"),
     ] {
         let text = code(&spec(depth));
         let line = format!("  public static final {declaration}\n");
@@ -111,10 +104,10 @@ fn a_field_that_is_a_record_or_a_choice_is_dynamic() {
          \"b\" => b { v: choice { \"d\" => d { x: int } } }\n}\n",
     );
     assert!(
-        text.contains(" DynField cV = dynamic(\"c.v\");\n"),
+        text.contains(" Field<Values> cV = dynamic(\"c.v\");\n"),
         "{text}"
     );
-    let nested = " IntField<java.lang.Long> cVX = intField(\"c.v.x\");\n";
+    let nested = " Field<java.lang.Long> cVX = intField(\"c.v.x\");\n";
     assert!(text.contains(nested), "{text}");
 }
 
@@ -127,7 +120,8 @@ fn the_class_is_named_after_the_spec_file() {
         ("9.iris", "Spec9"),
         ("-", "Spec"),
         ("value.iris", "Value2"),
-        ("int-field.iris", "IntField2"),
+        ("field.iris", "Field2"),
+        ("fields.iris", "Fields2"),
         ("list.iris", "List2"),
     ] {
         let text = view("n: int\n", origin).unwrap();
@@ -161,7 +155,7 @@ fn names_are_camel_case_and_leave_reserved_names() {
         ("httpPort", "HTTPPort"),
     ] {
         let line = format!(
-            "  public static final IntField<java.lang.Long> {identifier} = intField(\"{field}\");\n"
+            "  public static final Field<java.lang.Long> {identifier} = intField(\"{field}\");\n"
         );
         assert!(text.contains(&line), "{line}in\n{text}");
     }
@@ -185,15 +179,17 @@ fn paths_of_one_name_are_an_error_naming_both() {
 #[test]
 fn a_declaration_breaks_as_google_java_format_breaks_it() {
     // One line, up to the last column.
-    let name = "x".repeat(24);
-    let line = format!("  public static final IntField<long[]> {name} = int1(\"{name}\");\n");
+    let name = "x".repeat(16);
+    let line = format!(
+        "  public static final Field<List<java.lang.String>> {name} = string1(\"{name}\");\n"
+    );
     assert_eq!(line.len(), 100);
-    assert!(code(&format!("{name}: [1] int\n")).contains(&line));
+    assert!(code(&format!("{name}: [1] word\n")).contains(&line));
 
     // A break after `=`.
     let name = "y".repeat(40);
     assert!(code(&format!("{name}: int\n")).contains(&format!(
-        "  public static final IntField<java.lang.Long> {name} =\n      intField(\"{name}\");\n"
+        "  public static final Field<java.lang.Long> {name} =\n      intField(\"{name}\");\n"
     )));
 
     // The arguments go one level in, one on each line when they do not fit

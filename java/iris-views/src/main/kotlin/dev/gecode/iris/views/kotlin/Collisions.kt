@@ -10,7 +10,9 @@ internal class Double private constructor()
 
 internal class DoubleArray private constructor()
 
-internal class IntField private constructor()
+internal class Field private constructor()
+
+internal class Fields private constructor()
 
 internal class List private constructor()
 

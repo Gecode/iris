@@ -202,7 +202,7 @@ class CompileTest {
     expected.put("intField(\"a\")", "java.lang.Long");
     expected.put("int1(\"a\")", "long[]");
     expected.put("int3(\"a\")", "java.util.List<java.util.List<long[]>>");
-    expected.put("intN(\"a\", 5)", "dev.gecode.iris.build.Values");
+    expected.put("intN(\"a\", 5)", "dev.gecode.iris.Values");
     expected.put("optional(intField(\"a\"))", "java.lang.Long");
     expected.put(
         "optionalInt2(\"a\")",
@@ -211,7 +211,7 @@ class CompileTest {
     expected.put("bigint1(\"a\")", "java.util.List<java.math.BigInteger>");
     expected.put(
         "bigint3(\"a\")", "java.util.List<java.util.List<java.util.List<java.math.BigInteger>>>");
-    expected.put("bigintN(\"a\", 5)", "dev.gecode.iris.build.Values");
+    expected.put("bigintN(\"a\", 5)", "dev.gecode.iris.Values");
     expected.put("optional(bigintField(\"a\"))", "java.math.BigInteger");
     expected.put(
         "optionalBigint2(\"a\")",
@@ -219,7 +219,7 @@ class CompileTest {
     expected.put("floatField(\"a\")", "java.lang.Double");
     expected.put("float1(\"a\")", "double[]");
     expected.put("float3(\"a\")", "java.util.List<java.util.List<double[]>>");
-    expected.put("floatN(\"a\", 5)", "dev.gecode.iris.build.Values");
+    expected.put("floatN(\"a\", 5)", "dev.gecode.iris.Values");
     expected.put("optional(floatField(\"a\"))", "java.lang.Double");
     expected.put(
         "optionalFloat2(\"a\")",
@@ -228,7 +228,7 @@ class CompileTest {
     expected.put("bool1(\"a\")", "java.util.List<java.lang.Boolean>");
     expected.put(
         "bool3(\"a\")", "java.util.List<java.util.List<java.util.List<java.lang.Boolean>>>");
-    expected.put("boolN(\"a\", 5)", "dev.gecode.iris.build.Values");
+    expected.put("boolN(\"a\", 5)", "dev.gecode.iris.Values");
     expected.put("optional(boolField(\"a\"))", "java.lang.Boolean");
     expected.put(
         "optionalBool2(\"a\")",
@@ -237,7 +237,7 @@ class CompileTest {
     expected.put("string1(\"a\")", "java.util.List<java.lang.String>");
     expected.put(
         "string3(\"a\")", "java.util.List<java.util.List<java.util.List<java.lang.String>>>");
-    expected.put("stringN(\"a\", 5)", "dev.gecode.iris.build.Values");
+    expected.put("stringN(\"a\", 5)", "dev.gecode.iris.Values");
     expected.put("optional(stringField(\"a\"))", "java.lang.String");
     expected.put(
         "optionalString2(\"a\")",
@@ -247,7 +247,7 @@ class CompileTest {
     expected.put(
         "record3(\"a\")",
         "java.util.List<java.util.List<java.util.List<dev.gecode.iris.Value.RecordValue>>>");
-    expected.put("recordN(\"a\", 5)", "dev.gecode.iris.build.Values");
+    expected.put("recordN(\"a\", 5)", "dev.gecode.iris.Values");
     expected.put("optional(recordField(\"a\"))", "dev.gecode.iris.Value.RecordValue");
     expected.put(
         "optionalRecord2(\"a\")",
@@ -257,7 +257,7 @@ class CompileTest {
     expected.put(
         "variant3(\"a\")",
         "java.util.List<java.util.List<java.util.List<dev.gecode.iris.Value.VariantValue>>>");
-    expected.put("variantN(\"a\", 5)", "dev.gecode.iris.build.Values");
+    expected.put("variantN(\"a\", 5)", "dev.gecode.iris.Values");
     expected.put("optional(variantField(\"a\"))", "dev.gecode.iris.Value.VariantValue");
     expected.put(
         "optionalVariant2(\"a\")",
@@ -267,7 +267,7 @@ class CompileTest {
     expected.put(
         "intMatrix3(\"a\")",
         "java.util.List<java.util.List<java.util.List<dev.gecode.iris.Value.MatrixValue>>>");
-    expected.put("intMatrixN(\"a\", 5)", "dev.gecode.iris.build.Values");
+    expected.put("intMatrixN(\"a\", 5)", "dev.gecode.iris.Values");
     expected.put("optional(intMatrixField(\"a\"))", "dev.gecode.iris.Value.MatrixValue");
     expected.put(
         "optionalIntMatrix2(\"a\")",
@@ -277,7 +277,7 @@ class CompileTest {
     expected.put(
         "bigintMatrix3(\"a\")",
         "java.util.List<java.util.List<java.util.List<dev.gecode.iris.Value.MatrixValue>>>");
-    expected.put("bigintMatrixN(\"a\", 5)", "dev.gecode.iris.build.Values");
+    expected.put("bigintMatrixN(\"a\", 5)", "dev.gecode.iris.Values");
     expected.put("optional(bigintMatrixField(\"a\"))", "dev.gecode.iris.Value.MatrixValue");
     expected.put(
         "optionalBigintMatrix2(\"a\")",
@@ -287,12 +287,12 @@ class CompileTest {
     expected.put(
         "floatMatrix3(\"a\")",
         "java.util.List<java.util.List<java.util.List<dev.gecode.iris.Value.MatrixValue>>>");
-    expected.put("floatMatrixN(\"a\", 5)", "dev.gecode.iris.build.Values");
+    expected.put("floatMatrixN(\"a\", 5)", "dev.gecode.iris.Values");
     expected.put("optional(floatMatrixField(\"a\"))", "dev.gecode.iris.Value.MatrixValue");
     expected.put(
         "optionalFloatMatrix2(\"a\")",
         "java.util.List<java.util.@Nullable List<dev.gecode.iris.Value.@Nullable MatrixValue>>");
-    expected.put("dynamic(\"a\")", "dev.gecode.iris.build.Values");
+    expected.put("dynamic(\"a\")", "dev.gecode.iris.Values");
     expected.put("new Shop().machine", "java.util.List<long[]>");
     assertLinesMatch(lines(expected), lines(types));
   }

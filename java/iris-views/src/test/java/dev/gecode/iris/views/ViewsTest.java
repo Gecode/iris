@@ -188,6 +188,7 @@ final class ViewsTest {
     for (var field : view.getDeclaredFields()) {
       field.setAccessible(true);
       if (field.get(null) instanceof Field<?> handle) {
+        assertEquals(Field.class, field.getType(), "a view names no class of the builder");
         types.add(field.getGenericType().getTypeName() + " " + handle);
       }
     }

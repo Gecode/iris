@@ -6,7 +6,9 @@ use super::layout::{self, Node, Statement, field, method};
 use super::names::WORDS;
 use super::{factory, imports, java_type, quoted};
 use crate::jvm::tree::{self, Body, Constant, ConstantValue, Literal, Step, Variable};
-use crate::jvm::{expression_class, float_literal, lower, packing_name, param_names, value_kind};
+use crate::jvm::{
+    Purpose, expression_class, float_literal, lower, packing_name, param_names, value_kind,
+};
 use crate::program::{Binary, Program};
 
 /// The builder program of `program`, whose handles have the names `names`.
@@ -32,7 +34,7 @@ pub(crate) fn builder_program(program: &Program, names: Vec<String>) -> String {
             .into(),
     );
     let class = format!("final class SpecBuilder {{\n{}}}\n", members.join("\n"));
-    format!("{}\n{class}", imports(&class))
+    format!("{}\n{class}", imports(&class, Purpose::Builder))
 }
 
 fn constant(constant: &Constant) -> String {
@@ -48,7 +50,7 @@ fn constant(constant: &Constant) -> String {
             } else {
                 "private static final"
             };
-            let java_type = java_type(*handle, false);
+            let java_type = java_type(*handle, Purpose::Builder);
             field(modifiers, &java_type, name, &factory(*handle, path))
         }
         ConstantValue::Param(param, value) => {
