@@ -32,8 +32,8 @@ void check(bool condition, std::string_view what,
             << ": check failed: " << what << '\n';
 }
 
-/// `count` pieces, each `piece` with every `#` replaced by its number and
-/// followed by `end`
+/// `count` pieces, each `piece` with every `#` replaced by its number and every
+/// `@` by the next, and followed by `end`
 std::string repeat(std::size_t count, std::string_view piece,
                    std::string_view end = "\n") {
   std::string out;
@@ -41,6 +41,8 @@ std::string repeat(std::size_t count, std::string_view piece,
     for (const char c : piece) {
       if (c == '#')
         out += std::to_string(i);
+      else if (c == '@')
+        out += std::to_string(i + 1);
       else
         out += c;
     }
@@ -113,6 +115,51 @@ constexpr std::array prepared{
              return "k: int\nsections until eof {\n" +
                     repeat(n, "required when k > # a#: \"L#\" int") + "}\n" +
                     repeat(n, "check k > # \"m\"");
+           }},
+    Family{"fields that checks find present",
+           [](std::size_t n) {
+             return "sections until eof {\n" +
+                    repeat(n, "optional a#: \"L#\" int") +
+                    repeat(n, "required when present(a#) b#: \"M#\" int") +
+                    "}\n" + repeat(n, "check present(a#) \"m\"") +
+                    repeat(n, "c# = b#");
+           }},
+    Family{"arms that the arm before requires",
+           [](std::size_t n) {
+             return "sections until eof {\noptional a0: \"L\" int\n" +
+                    repeat(n, "required when present(a#) a@: \"L#\" int") +
+                    "}\ncheck present(a0) \"m\"\n";
+           }},
+    Family{"named tests of arms that they require",
+           [](std::size_t n) {
+             return "sections until \"E\" { optional a0: \"L\" int }\nlet t0 = "
+                    "present(a0)\n" +
+                    repeat(n, "sections until \"E\" { required when t# a@: "
+                              "\"L\" int }\nlet t@ = present(a@)") +
+                    "check t0 \"m\"\n";
+           }},
+    Family{"elements that a literal index selects",
+           [](std::size_t n) {
+             return "rows: [9] { sections until \".\" { optional x: \"x\" int "
+                    "} }\n" +
+                    repeat(n, "c# = rows[#].x") +
+                    repeat(n, "check present(rows[#].x) \"m\"") +
+                    "sections until eof {\n" +
+                    repeat(n,
+                           "required when present(rows[#].x) a#: \"L#\" int") +
+                    "}\n";
+           }},
+    Family{"copies of one element",
+           [](std::size_t n) {
+             return "rows: [9] { sections until \".\" { optional x: \"x\" int "
+                    "} }\n" +
+                    repeat(n, "c# = rows[0].x\ncheck present(rows[0].x) \"m\"");
+           }},
+    Family{"facts of inline lines",
+           [](std::size_t n) {
+             return repeat(n, "line { a#: int, check a# > 0 \"m\" }") +
+                    "sections until eof {\n" +
+                    repeat(n, "required when a# > 0 b#: \"L#\" int") + "}\n";
            }},
     Family{"comment prefixes",
            [](std::size_t n) {
@@ -498,9 +545,9 @@ sections until eof {
   };
   for (const Decided &decided : {
            Decided{"", "a b c d "},
-           // A decided arm is no fact, so it does not decide the next one
-           Decided{"check k == 1 \"m\"\n", "c d "},
-           Decided{"check first \"m\"\n", "c d "},
+           // That an arm is present is a fact, which decides the next one
+           Decided{"check k == 1 \"m\"\n", "d "},
+           Decided{"check first \"m\"\n", "d "},
            Decided{"check k == 2 \"m\"\n", "a c "},
            Decided{"check k == 3 \"m\"\n", "a b c d "},
            Decided{"check present(a) \"m\"\n", "b d "},

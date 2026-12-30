@@ -48,7 +48,7 @@ fn lines(count: usize, piece: impl Fn(usize) -> String) -> String {
 
 /// A reader spec of a form that grows with its argument.
 type Family = (&'static str, fn(usize) -> String);
-const FAMILIES: [Family; 13] = [
+const FAMILIES: [Family; 19] = [
     ("arms", |n| {
         let arms = lines(n, |i| format!("a{i}: \"L{i}\" int"));
         format!("sections until eof {{\n{arms}\n}}")
@@ -110,6 +110,56 @@ const FAMILIES: [Family; 13] = [
         format!(
             "k: int\nlet b0 = k == 1\n{tests}\nsections until eof {{\nrequired when b{n} a: \"L\" int\n}}"
         )
+    }),
+    ("fields that checks find present", |n| {
+        let first = lines(n, |i| format!("optional a{i}: \"L{i}\" int"));
+        let second = lines(n, |i| {
+            format!("required when present(a{i}) b{i}: \"M{i}\" int")
+        });
+        let third = lines(n, |i| format!("check present(a{i}) \"m\""));
+        let fourth = lines(n, |i| format!("c{i} = b{i}"));
+        format!("sections until eof {{\n{first}\n{second}\n}}\n{third}\n{fourth}\n")
+    }),
+    ("arms that the arm before requires", |n| {
+        let first = lines(n, |i| {
+            let next = i + 1;
+            format!("required when present(a{i}) a{next}: \"L{i}\" int")
+        });
+        format!(
+            "sections until eof {{\noptional a0: \"L\" int\n{first}\n}}\ncheck present(a0) \"m\"\n"
+        )
+    }),
+    ("named tests of arms that they require", |n| {
+        let first = lines(n, |i| {
+            let next = i + 1;
+            format!(
+                "sections until \"E\" {{ required when t{i} a{next}: \"L\" int }}\nlet t{next} = present(a{next})"
+            )
+        });
+        format!(
+            "sections until \"E\" {{ optional a0: \"L\" int }}\nlet t0 = present(a0)\n{first}\ncheck t0 \"m\"\n"
+        )
+    }),
+    ("elements that a literal index selects", |n| {
+        let first = lines(n, |i| format!("c{i} = rows[{i}].x"));
+        let second = lines(n, |i| format!("check present(rows[{i}].x) \"m\""));
+        let third = lines(n, |i| {
+            format!("required when present(rows[{i}].x) a{i}: \"L{i}\" int")
+        });
+        format!(
+            "rows: [9] {{ sections until \".\" {{ optional x: \"x\" int }} }}\n{first}\n{second}\nsections until eof {{\n{third}\n}}\n"
+        )
+    }),
+    ("copies of one element", |n| {
+        let first = lines(n, |i| {
+            format!("c{i} = rows[0].x\ncheck present(rows[0].x) \"m\"")
+        });
+        format!("rows: [9] {{ sections until \".\" {{ optional x: \"x\" int }} }}\n{first}\n")
+    }),
+    ("facts of inline lines", |n| {
+        let first = lines(n, |i| format!("line {{ a{i}: int, check a{i} > 0 \"m\" }}"));
+        let second = lines(n, |i| format!("required when a{i} > 0 b{i}: \"L{i}\" int"));
+        format!("{first}\nsections until eof {{\n{second}\n}}\n")
     }),
     ("comment prefixes", |n| {
         let prefixes: Vec<_> = (0..n).map(|i| format!("\"c{i}#\"")).collect();
@@ -209,9 +259,9 @@ fn facts_decide_the_arms_that_a_condition_requires() {
     };
     for (checks, expected) in [
         ("", &["a", "b", "c", "d"][..]),
-        // A decided arm is no fact, so it does not decide the next one.
-        ("check k == 1 \"m\"", &["c", "d"]),
-        ("check first \"m\"", &["c", "d"]),
+        // That an arm is present is a fact, which decides the next one.
+        ("check k == 1 \"m\"", &["d"]),
+        ("check first \"m\"", &["d"]),
         ("check k == 2 \"m\"", &["a", "c"]),
         ("check k == 3 \"m\"", &["a", "b", "c", "d"]),
         ("check present(a) \"m\"", &["b", "d"]),

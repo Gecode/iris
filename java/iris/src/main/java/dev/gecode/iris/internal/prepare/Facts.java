@@ -1,8 +1,10 @@
 package dev.gecode.iris.internal.prepare;
 
 import dev.gecode.iris.internal.syntax.Ast;
+import dev.gecode.iris.internal.syntax.Region;
 import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -11,6 +13,7 @@ import java.util.Map;
 import java.util.NavigableMap;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.stream.IntStream;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -18,10 +21,11 @@ import org.jspecify.annotations.Nullable;
  * equal or differ from a literal, and that integers and sizes lie within bounds.
  *
  * <p>A guaranteed value of the record that the check stands in is required in the result, as is the
- * field of a {@code required when} section whose condition the facts decide true, and a variant
- * there keeps only its known arm. Expressions keep the declared types, so {@code flatten} still
- * removes the declared layer and each use of an optional value still demands it, but the fields of
- * a variant with a known arm are those of that arm.
+ * field of a {@code required when} section whose condition the facts decide true, which is a fact
+ * too, and a variant there keeps only its known arm. The facts also decide later conditions.
+ * Expressions keep the declared types, so {@code flatten} still removes the declared layer and each
+ * use of an optional value still demands it, but the fields of a variant with a known arm are those
+ * of that arm.
  *
  * <p>A failed check rejects an instance without ending the read of the file, so the reads and
  * computed values after a check of an instance cannot rely on what it establishes. Its later checks
@@ -32,6 +36,9 @@ final class Facts {
   sealed interface Step {
     /** A field of a record, or of whichever arm of a variant has it. */
     record Member(String name) implements Step {}
+
+    /** The element of an array that a literal index selects. */
+    record Index(long index) implements Step {}
 
     /** Every element of an array. */
     record Each() implements Step {}
@@ -71,10 +78,10 @@ final class Facts {
   }
 
   /**
-   * A path from a field or slot through fields and whole arrays. As a fact, its value is present;
-   * if it ends in {@link Step.Tag}, that is known about its value as well. If it ends in another
-   * step that {@linkplain #tellsValue tells} what a value is, it says nothing of presence, which is
-   * a fact of its own.
+   * A path from a field or slot through fields, elements that a literal index selects and whole
+   * arrays. As a fact, its value is present; if it ends in {@link Step.Tag}, that is known about
+   * its value as well. If it ends in another step that {@linkplain #tellsValue tells} what a value
+   * is, it says nothing of presence, which is a fact of its own.
    *
    * @param place the depth of the record of the field, or the slot
    * @param field the field name, or null for a slot
@@ -101,6 +108,7 @@ final class Facts {
             case Step.AtLeast bound -> true;
             case Step.AtMost bound -> true;
             case Step.Member member -> false;
+            case Step.Index index -> false;
             case Step.Each each -> false;
             case Step.Size size -> false;
             case Known known -> false;
@@ -110,6 +118,26 @@ final class Facts {
     /** Returns whether the path as a fact tells that a value is present. */
     private boolean tellsPresence() {
       return !tellsValue() || steps.getLast() instanceof Step.Tag;
+    }
+
+    /** Returns the path of the first {@code kept} steps. */
+    private Path prefix(int kept) {
+      return new Path(place, field, steps.subList(0, kept));
+    }
+
+    /** Returns the facts that the value here is present, and so is each value on the way to it. */
+    private List<Path> presence() {
+      return IntStream.rangeClosed(0, steps.size()).mapToObj(this::prefix).toList();
+    }
+
+    /** Returns the number of steps up to the first literal index, that one included, or 0. */
+    private int firstElement() {
+      for (int k = 0; k < steps.size(); k++) {
+        if (steps.get(k) instanceof Step.Index) {
+          return k + 1;
+        }
+      }
+      return 0;
     }
 
     /** Returns the bound that the path as a fact gives, or null. */
@@ -164,7 +192,7 @@ final class Facts {
 
     /** Returns the path of the value that this path tells something about. */
     private Path value() {
-      return new Path(place, field, steps.subList(0, steps.size() - 1));
+      return prefix(steps.size() - 1);
     }
   }
 
@@ -243,6 +271,9 @@ final class Facts {
     Path path = path(value);
     if (path != null) {
       aliases.put(name, new Alias.Same(path));
+      if (name.field() != null && path.firstElement() > 0) {
+        scope.record().copies.add(path, name.field());
+      }
     }
   }
 
@@ -265,19 +296,23 @@ final class Facts {
       }
     }
     for (Path path : guaranteed) {
-      if (path.field() != null && path.place() == scope.depth() && path.tellsPresence()) {
-        scope.record().require(path.field(), path.steps());
+      if (path.tellsPresence()) {
+        if (path.field() != null && path.place() == scope.depth()) {
+          scope.record().require(path.field(), path.steps());
+        }
+        scope.record().copies.require(path, scope.record());
       }
     }
-    decide(guaranteed, known, scope);
+    decide(guaranteed, added, known, scope);
+    guaranteed.forEach(path -> establish(path, scope));
+  }
+
+  /** Notes that {@code fact} holds in {@code scope} after a check or sections that tell it. */
+  private void establish(Path fact, Scope scope) {
     // Outside an instance both lists of the scope hold the same facts.
-    for (Path path : guaranteed) {
-      if (path.tellsValue()) {
-        scope.add(path, /* accept= */ true);
-        if (!inInstance) {
-          scope.add(path, /* accept= */ false);
-        }
-      }
+    scope.add(fact, /* accept= */ true);
+    if (!inInstance) {
+      scope.add(fact, /* accept= */ false);
     }
   }
 
@@ -289,11 +324,9 @@ final class Facts {
     Outcomes outcomes = outcomes(condition);
     var none = new FactList();
     for (Path path : value ? outcomes.whenTrue() : outcomes.whenFalse()) {
-      if (path.tellsValue()) {
-        for (boolean accept : new boolean[] {false, true}) {
-          if (!contradicts(known(scope, accept, none), path)) {
-            scope.add(path, accept);
-          }
+      for (boolean accept : new boolean[] {false, true}) {
+        if (!contradicts(known(scope, accept, none), path)) {
+          scope.add(path, accept);
         }
       }
     }
@@ -327,7 +360,7 @@ final class Facts {
 
   /**
    * Returns whether {@code expression} has a value in every instance that the checks before it
-   * accept, by its type and the arms that they leave.
+   * accept, by its type and what they tell of the values on its path.
    */
   boolean certain(Plan.Expr expression, Scope scope) {
     if (!optional(expression)) {
@@ -336,17 +369,15 @@ final class Facts {
     if (!(expression instanceof Plan.Load load)) {
       return false;
     }
-    boolean present = certain.contains(name(load.root()));
+    boolean present = certain.contains(name(load.root())) || present(prefix(load, 0), scope);
     for (int k = 0; k < load.selectors().size(); k++) {
       if (!(load.selectors().get(k) instanceof Plan.Member(String name, Shape base, Shape at))) {
-        present = false;
+        present = present(prefix(load, k + 1), scope);
         continue;
       }
       if (present || !base.optional()) {
-        var variant =
-            new Plan.Load(load.root(), load.selectors().subList(0, k), base, load.region());
         Shape known = Shape.present(base);
-        Path path = path(variant);
+        Path path = path(prefix(load, k));
         String tag = path == null ? null : tag(path, scope, true);
         if (tag != null && known.content() instanceof Shape.VariantShape arms) {
           known = Shape.known(known, arms.arm(tag));
@@ -354,8 +385,21 @@ final class Facts {
         Shape selected = known.select(name);
         present = selected != null && !selected.optional();
       }
+      present = present || present(prefix(load, k + 1), scope);
     }
     return present;
+  }
+
+  /** Returns {@code load} without its selectors after the first {@code kept}. */
+  private static Plan.Load prefix(Plan.Load load, int kept) {
+    return new Plan.Load(
+        load.root(), load.selectors().subList(0, kept), load.type(), load.region());
+  }
+
+  /** Returns whether a fact tells that every accepted instance has the value of {@code load}. */
+  private boolean present(Plan.Load load, Scope scope) {
+    Path path = path(load);
+    return path != null && scope.fact(List.of(path), true) != null;
   }
 
   private static @Nullable String tag(Path variant, Scope scope, boolean accepted) {
@@ -373,13 +417,18 @@ final class Facts {
 
   /**
    * Requires each field that {@link #require} noted for the record of {@code scope} after the first
-   * {@code earlier} ones, if its condition holds wherever the facts of {@code scope} do.
+   * {@code earlier} ones, if its condition holds wherever the facts of {@code scope} do. That the
+   * field is present is a fact for those after it.
    */
   void decideFrom(int earlier, Scope scope) {
     Requirements requirements = scope.record().requirements;
     if (requirements.size() > earlier) {
       var decider = new Decision.Decider(known(scope, true, new FactList()));
-      requirements.from(earlier).forEach(requirement -> requirement.decide(decider, scope));
+      for (Requirement requirement : requirements.from(earlier)) {
+        if (requirement.decide(decider, scope)) {
+          establish(requirement.fact(scope), scope);
+        }
+      }
     }
   }
 
@@ -407,25 +456,73 @@ final class Facts {
    * Requires each field that {@link #require} noted for the record of {@code scope} whose condition
    * holds wherever {@code known} does, the facts of {@code scope} and {@code guaranteed}. A
    * condition was decided by the facts of the scope when they were established, so only those are
-   * tried that a fact with a new key or a tighter bound can decide.
+   * tried that a fact with a new key or a tighter bound can decide. That a field is present is one
+   * more guaranteed fact, which can decide others.
+   *
+   * @param added the same facts as {@code guaranteed}, where {@code known} finds them
    */
-  private static void decide(List<Path> guaranteed, Decision.Source known, Scope scope) {
+  private static void decide(
+      List<Path> guaranteed, FactList added, Decision.Source known, Scope scope) {
     Requirements requirements = scope.record().requirements;
     if (requirements.size() == 0) {
       return;
     }
     var decider = new Decision.Decider(known);
-    for (Path fact : guaranteed) {
+    for (int k = 0; k < guaranteed.size(); k++) {
+      Path fact = guaranteed.get(k);
       Path key = fact.key();
+      Collection<Requirement> decided;
       if (fact.bound() != null) {
-        requirements
-            .comparedBy(fact, scope.bound(key, true))
-            .forEach(requirement -> requirement.decide(decider, scope));
-        continue;
+        decided = requirements.comparedBy(fact, scope.bound(key, true));
+      } else {
+        decided = requirements.decidedBy(key);
+        if (decided.isEmpty() || scope.fact(List.of(key), true) != null) {
+          continue;
+        }
       }
-      List<Requirement> decided = requirements.decidedBy(key);
-      if (!decided.isEmpty() && scope.fact(List.of(key), true) == null) {
-        decided.forEach(requirement -> requirement.decide(decider, scope));
+      for (Requirement requirement : decided) {
+        if (requirement.decide(decider, scope)) {
+          guaranteed.add(requirement.fact(scope));
+          added.add(requirement.fact(scope));
+        }
+      }
+    }
+  }
+
+  /**
+   * The computed fields of a record that copy one element of an array, or a part of it. The array
+   * has one shape for all of its elements, so what a fact tells of one shows in these fields alone.
+   */
+  static final class Copies {
+    /** The names of the fields by the path that they copy. */
+    private final Map<Path, List<String>> byPath = new HashMap<>();
+
+    /**
+     * How many of the copies of its first steps a fact has reached, by the fact and their number.
+     */
+    private final Map<Path, Map<Integer, Integer>> reached = new HashMap<>();
+
+    private void add(Path path, String field) {
+      byPath.computeIfAbsent(path, copied -> new ArrayList<>()).add(field);
+    }
+
+    /** Requires in {@code record} what {@code fact}, of presence or a tag, tells of the copies. */
+    private void require(Path fact, Scope.Fields record) {
+      int first = fact.firstElement();
+      if (first == 0 || byPath.isEmpty()) {
+        return;
+      }
+      for (int kept = first; kept <= fact.steps().size(); kept++) {
+        List<String> fields = byPath.get(fact.prefix(kept));
+        if (fields == null) {
+          continue;
+        }
+        List<Step> rest = fact.steps().subList(kept, fact.steps().size());
+        Integer before =
+            reached.computeIfAbsent(fact, known -> new HashMap<>()).put(kept, fields.size());
+        fields
+            .subList(before == null ? 0 : before, fields.size())
+            .forEach(field -> record.require(field, rest));
       }
     }
   }
@@ -516,11 +613,22 @@ final class Facts {
       this.condition = condition;
     }
 
-    void decide(Decision.Decider decider, Scope scope) {
-      if (!met && Boolean.TRUE.equals(decider.decide(condition))) {
-        met = true;
-        scope.record().require(field, List.of());
+    /**
+     * Requires the field if {@code decider} decides the condition true now, and returns whether.
+     */
+    boolean decide(Decision.Decider decider, Scope scope) {
+      if (met || !Boolean.TRUE.equals(decider.decide(condition))) {
+        return false;
       }
+      met = true;
+      scope.record().require(field, List.of());
+      decider.reopen();
+      return true;
+    }
+
+    /** Returns the fact that the field, one of the record of {@code scope}, is present. */
+    Path fact(Scope scope) {
+      return new Path(scope.depth(), field, List.of());
     }
   }
 
@@ -656,7 +764,8 @@ final class Facts {
 
   /**
    * Returns the path that {@code expression} names, following local values and computed fields, or
-   * null if it names none: an element or a field projected through an array has no such path.
+   * null if it names none: a field projected through an array has no such path, nor has an element
+   * unless a literal selects it.
    */
   private @Nullable Path path(Plan.Expr expression) {
     if (!(expression instanceof Plan.Load load)) {
@@ -672,14 +781,27 @@ final class Facts {
           case Plan.SlotRoot slot -> slot.type();
         };
     for (Plan.Selector selector : load.selectors()) {
-      if (!(selector instanceof Plan.Member(String name, Shape base, Shape selected))
-          || !(type instanceof Shape shape)
-          || !(shape.content() instanceof Shape.RecordShape
-              || shape.content() instanceof Shape.VariantShape)) {
+      if (!(type instanceof Shape shape)) {
         return null;
       }
-      path = path.then(new Step.Member(name));
-      type = selected;
+      switch (selector) {
+        case Plan.Member(String name, Shape base, Shape selected) -> {
+          if (!(shape.content() instanceof Shape.RecordShape
+              || shape.content() instanceof Shape.VariantShape)) {
+            return null;
+          }
+          path = path.then(new Step.Member(name));
+          type = selected;
+        }
+        case Plan.Subscript(Plan.Expr index, Region before, Region region) -> {
+          Plan.Const literal = literal(index);
+          if (literal == null || !(shape.content() instanceof Shape.Rows)) {
+            return null;
+          }
+          path = path.then(new Step.Index(literal.value()));
+          type = Shape.element(shape);
+        }
+      }
     }
     return path;
   }
@@ -688,7 +810,7 @@ final class Facts {
     return switch (expression) {
       case Plan.Present present -> {
         Path path = path(present.target());
-        yield path == null ? Outcomes.NONE : new Outcomes(List.of(path), List.of());
+        yield path == null ? Outcomes.NONE : new Outcomes(path.presence(), List.of());
       }
       case Plan.Load load ->
           (load.selectors().isEmpty()
@@ -716,9 +838,13 @@ final class Facts {
       case Plan.TagTest test -> {
         // Either value demanded the variant.
         Path path = path(test.target());
-        yield path == null
-            ? Outcomes.NONE
-            : new Outcomes(List.of(path, path.then(new Step.Tag(test.tag()))), List.of(path));
+        if (path == null) {
+          yield Outcomes.NONE;
+        }
+        List<Path> presence = path.presence();
+        List<Path> tagged = new ArrayList<>(presence);
+        tagged.add(path.then(new Step.Tag(test.tag())));
+        yield new Outcomes(List.copyOf(tagged), presence);
       }
       case Plan.Fold fold when fold.kind() == Plan.FoldKind.ALL && fold.filter() == null -> {
         Path source = path(fold.collection());
@@ -728,6 +854,9 @@ final class Facts {
         List<Path> lifted = new ArrayList<>();
         for (Path path : outcomes(fold.body()).whenTrue()) {
           if (path.field() == null && path.place() == fold.slot()) {
+            if (lifted.isEmpty()) {
+              lifted.addAll(source.presence());
+            }
             lifted.add(source.then(new Step.Each()).then(path.steps()));
           }
         }
@@ -746,7 +875,7 @@ final class Facts {
     for (Plan.Expr operand : List.of(compare.left(), compare.right())) {
       Path path = path(operand);
       if (path != null) {
-        whenTrue.add(path);
+        whenTrue.addAll(path.presence());
       }
     }
     List<Path> whenFalse = new ArrayList<>(whenTrue);

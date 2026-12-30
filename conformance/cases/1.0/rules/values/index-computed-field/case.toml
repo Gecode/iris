@@ -1,0 +1,4 @@
+# Derivation: The computed fields name values of row 0 that the check makes present, so they are
+#   required on both sides of it. The x of last is that of row 1 and stays optional.
+section = "spec/1.0/values.md#facts-about-one-element"
+source = "spec:spec/1.0/values.md#facts-about-one-element"

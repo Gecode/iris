@@ -1,0 +1,10 @@
+sections until "MORE" {
+  optional x: "X" int
+  optional y: "Y" int
+}
+check present(x) "need x"
+z = x
+sections until eof {
+  required when present(x) a: "A" int
+  required when present(y) b: "B" int
+}

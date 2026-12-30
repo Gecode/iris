@@ -1,0 +1,6 @@
+rows: [2] choice {
+  "a" => a { w: int }
+  "b" => b { w: word }
+}
+check rows[0] is a "need an a first"
+y = rows[1].w

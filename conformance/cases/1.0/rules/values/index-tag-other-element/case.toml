@@ -1,0 +1,5 @@
+# Derivation: The check tells the arm of rows[0] and nothing of rows[1], whose w has a type that
+#   depends on the arm.
+operation = "parse"
+section = "spec/1.0/values.md#facts-about-one-element"
+source = "spec:spec/1.0/values.md#facts-about-one-element"

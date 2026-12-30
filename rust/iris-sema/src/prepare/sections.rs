@@ -118,7 +118,7 @@ impl Resolver<'_> {
             }
         };
         // Facts that hold before the sections can decide a `required when`
-        // condition, guaranteeing its arm once the sections close.
+        // condition, which guarantees its arm once the sections close.
         self.require_decided(sections.requirements, target);
         statements.push(Statement::Sections(Box::new(Sections {
             keyword: tokens(node)[0].text_range(),
@@ -400,9 +400,9 @@ impl Resolver<'_> {
             field: self.declare_field(name, &schema, public, layouts, sources, target),
         });
         if let Some(arm) = &target {
-            self.scopes.bind_arm(bound);
+            let value = self.scopes.bind_arm(bound);
             if let Occurrence::RequiredWhen(condition) = &occurrence {
-                self.add_requirement(condition, (record, arm.field));
+                self.add_requirement(condition, value, (record, arm.field));
             }
         }
         arms.push(Arm {

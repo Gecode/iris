@@ -1,0 +1,4 @@
+# Derivation: The fact of the first check is about the x of row 0. It decides that condition and
+#   not the one of row 1, and leaves the type of the elements as it is.
+section = "spec/1.0/values.md#facts-about-one-element"
+source = "spec:spec/1.0/values.md#facts-about-one-element"

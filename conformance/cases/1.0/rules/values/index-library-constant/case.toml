@@ -1,0 +1,5 @@
+# Derivation: A constant of a library stands for its literal, so first and -back both name row 0,
+#   whose x the check makes present. The constant next names row 1.
+section = "spec/1.0/values.md#facts-about-one-element"
+source = "spec:spec/1.0/values.md#facts-about-one-element"
+libraries = ["library-0.iris-library"]

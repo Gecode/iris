@@ -23,15 +23,17 @@ namespace iris::detail {
  * integers and sizes it guarantees within bounds. A passed check makes the
  * fields of its record that it guarantees present required in the schema of the
  * data, and a variant with a known tag that arm alone. A `required when` field
- * is required where the facts decide its condition true. Presence facts change
- * only that schema: expressions keep the declared one, so every use of an
- * optional value still demands it while reading. A known tag also selects the
- * arm whose fields an expression sees.
+ * is required where the facts decide its condition true, which is a presence
+ * fact too. Presence facts change only that schema and decide later conditions:
+ * expressions keep the declared schema, so every use of an optional value still
+ * demands it while reading. A known tag also selects the arm whose fields an
+ * expression sees.
  */
 
 /// The kind of a step of a fact path
 enum class FactStepKind {
   Field,   ///< The field `field` of a record
+  Index,   ///< The element that the literal index `index` selects
   Each,    ///< Every element of an array
   Member,  ///< The field `name` of whichever arm of a variant has it
   Tag,     ///< The variant has the arm `field`; only the last step
@@ -61,6 +63,8 @@ struct FactStep {
   FactStepKind kind = FactStepKind::Field;
   /// The field of a record, or the arm of a tag
   std::size_t field = 0;
+  /// The literal of an index
+  std::int64_t index = 0;
   /// The name of a member
   String name{};
   /// The literal of an equality fact, or the bigint of a bound, also of an
@@ -70,10 +74,11 @@ struct FactStep {
   friend auto operator<=>(const FactStep &, const FactStep &) = default;
 };
 
-/// A path from a binding through record fields and variant members and,
-/// for a fact that an unfiltered `all` lifts, through every element of an
-/// array. A tag fact ends in the tag that a variant there has. The binding
-/// is the number of its value, which a field keeps after its line block.
+/// A path from a binding through record fields, variant members, elements
+/// that a literal index selects and, for a fact that an unfiltered `all` lifts,
+/// every element of an array. A tag fact ends in the tag that a variant there
+/// has. The binding is the number of its value, which a field keeps after its
+/// line block.
 struct FactPath {
   std::size_t value = 0;
   Seq<FactStep> steps{};
@@ -96,9 +101,9 @@ struct FactPath {
            (!steps.empty() && ((steps.back().kind == FactStepKind::Equal) ||
                                (steps.back().kind == FactStepKind::Unequal)));
   }
-  /// Return whether it is a tag, literal or bound fact, which later
-  /// expressions in its scope assume, rather than a presence fact
-  [[nodiscard]] bool is_assumed() const { return is_tag() || tells_value(); }
+  /// Return the number of steps up to the first literal index, that one
+  /// included, or nothing for a path without one
+  [[nodiscard]] std::optional<std::size_t> first_element() const;
   /// Return whether `other` is a bound on the same side of the same value
   [[nodiscard]] bool bounds_like(const FactPath &other) const;
   /// Return whether this bound excludes more than `other`, a bound on the
@@ -110,6 +115,8 @@ struct FactPath {
     path.steps.push_back(std::move(step));
     return path;
   }
+  /// Return the path of the first `kept` steps
+  [[nodiscard]] FactPath prefix(std::size_t kept) const;
   /// Return what an index files this fact under: a tag or an equality under
   /// a step of its kind alone, since the first of either decides every test
   /// of its value, a bound likewise, since the tightest decides, and any
@@ -164,13 +171,15 @@ private:
   Seq<std::pair<const FactList *, std::size_t>> lists_;
 };
 
-/// The paths that a boolean guarantees present when it is true and when it
-/// is false
+/// The facts that a boolean guarantees when it is true and when it is false
 struct Facts {
   Seq<FactPath> when_true{};
   Seq<FactPath> when_false{};
 };
 
+/// Return the facts that the value at `path` is present, and so is each value
+/// on the way to it
+Seq<FactPath> presence(const FactPath &path);
 /// Return the facts of `!b` from the facts of `b`
 Facts negated(Facts facts);
 /// Return the facts of `a && b`, which tests b only when a holds
@@ -223,6 +232,8 @@ public:
   /// Return the value of `decision` when the facts decide it, or nothing for
   /// a null `decision`
   std::optional<bool> decide(const Decision *decision);
+  /// Forget what was open, which a new fact can decide
+  void reopen();
 
 private:
   /// Return the value of `decision`, whose operands are decided
@@ -235,6 +246,8 @@ private:
 
   const KnownFacts &known_;
   Map<const Decision *, std::optional<bool>> values_;
+  /// Those of `values_` that the facts leave open
+  Seq<const Decision *> open_;
 };
 
 /// Return whether the facts `known` decide what `fact` tells about a value to

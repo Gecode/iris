@@ -384,6 +384,16 @@ const Entry *Preparer::entry_at(std::size_t level, std::size_t slot) const {
                                       : nullptr;
 }
 
+void Preparer::pop_into_enclosing() {
+  const Scope inner = std::move(scopes_.back());
+  scopes_.pop_back();
+  Scope &scope = scopes_.back();
+  for (const FactPath &fact : inner.always.facts())
+    scope.always.add(fact);
+  for (const FactPath &fact : inner.accepted.facts())
+    scope.accepted.add(fact);
+}
+
 void Preparer::bindable(const Name &name) const {
   if (name.text == "_")
     fail(ErrorCode::SourceName, "only a read can discard its result",
@@ -616,6 +626,10 @@ Node<PlanStmt> Preparer::computed(const Stmt &stmt, const Target &target) {
     if (typed.certain)
       schema_.nodes[plan->column].optional = false;
     entry = &declare_field(stmt.name.text, target.record, plan->column);
+    // An element that a literal index selects shares its schema with the
+    // others, so what a later check tells of it narrows this field
+    if (typed.direct && typed.direct->first_element())
+      copies_[{target.record, *typed.direct}].push_back(plan->column);
   } else {
     bind_value(stmt.name.text, type);
     entry = &scopes_.back().entries.back();
@@ -632,7 +646,7 @@ Node<PlanStmt> Preparer::computed(const Stmt &stmt, const Target &target) {
 /// Prepare `check condition "message"`, with the `at` path that locates
 /// its failure if it names one. What the condition guarantees present when
 /// it holds is required in the schema of the fields of `target`, and the
-/// tags it guarantees hold in the rest of the scope, since reading ends
+/// facts it guarantees hold in the rest of the scope, since reading ends
 /// where it fails.
 Node<PlanStmt> Preparer::check(const Stmt &stmt, const Target &target) {
   auto plan = make_filled<PlanStmt>([&](PlanStmt &made) {
@@ -728,7 +742,7 @@ Node<PlanStmt> Preparer::line_statement(const Stmt &stmt, const Target &target,
     plan->exports.push_back(entry->slot);
     fields.push_back(*entry);
   }
-  pop_scope();
+  pop_into_enclosing();
   for (Entry &entry : fields)
     static_cast<void>(scopes_.back().add_value(std::move(entry)));
   return plan;

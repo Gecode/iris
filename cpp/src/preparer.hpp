@@ -70,7 +70,7 @@ struct Typed {
   /// The path of the size it is, if it is `size` of a direct path
   std::optional<FactPath> measured{};
   /// Whether the value of a path is present in every instance that the
-  /// checks before it accept, by its type and the tags they give
+  /// checks before it accept, by its type and the facts they give
   bool certain = false;
 };
 
@@ -130,10 +130,10 @@ struct Scope {
   /// The number of entries a lookup sees: all but while a named reader
   /// defined before some of them expands
   std::size_t visible = std::numeric_limits<std::size_t>::max();
-  /// The tag, literal and bound facts that hold wherever reading continues,
-  /// in the rest of the scope,
-  /// or until a logical operand, filter or conditional reader that assumes them
-  /// ends, and the number of them a named reader sees as `visible` does
+  /// The facts that hold wherever reading continues, in the rest of the
+  /// scope, or until a logical operand, filter or conditional reader that
+  /// assumes them ends, and the number of them a named reader sees as
+  /// `visible` does
   FactList always{};
   std::size_t visible_always = std::numeric_limits<std::size_t>::max();
   /// The same with those that the checks of an instance establish, in one
@@ -154,10 +154,11 @@ struct Scope {
   }
 };
 
-/// A `required when` field: how facts decide its condition, the record
-/// that has it and its node
+/// A `required when` field: how facts decide its condition, the number of its
+/// value, the record that has it and its node
 struct Requirement {
   const Decision *condition = nullptr;
+  std::size_t value = 0;
   std::size_t record = 0;
   std::size_t node = 0;
 };
@@ -286,9 +287,11 @@ private:
                                       std::size_t slot) const;
   void bindable(const Name &name) const;
   void declarable(const Name &name, const Target &target);
-  /// Assume in the innermost scope the tag, literal and bound facts of a
-  /// boolean with the value `holds`. One that contradicts the facts before it
-  /// adds nothing
+  /// End the innermost scope, whose statements belong to the record of the
+  /// scope around it, and keep its facts there
+  void pop_into_enclosing();
+  /// Assume in the innermost scope the facts of a boolean with the value
+  /// `holds`. One that contradicts the facts before it adds nothing
   void assume(const Facts &facts, bool holds);
   /// Return the number of facts of the innermost scope, and drop those after
   /// the first `kept`
@@ -401,6 +404,12 @@ private:
   Typed path(const Expr &expr);
   Typed start(const Expr &expr, const Entry &entry, std::size_t level);
   void select_element(Typed &typed, const PathStep &step) const;
+  /// Add the element that `subscript` selects to the path that `typed` names
+  /// directly, which only a literal index names
+  void index_direct(Typed &typed, const PlanExpr &subscript) const;
+  /// Return whether the visible facts, with those of the checks of an
+  /// instance, tell the value that `typed` names directly present
+  [[nodiscard]] bool known_present(const Typed &typed) const;
   static void add_subscript(PlanExpr &path, const PathStep &step,
                             std::size_t end, Node<PlanExpr> subscript);
   void select_field(Typed &typed, const PathStep &step);
@@ -446,25 +455,32 @@ private:
   /// Apply the `facts` of a passed check to the schema of the data and to the
   /// rest of the scope. One that contradicts the facts before it adds nothing
   void establish(const Facts &facts, const Target &target);
-  /// Narrow the schema of the data by `guaranteed`, the facts of a passed
-  /// check, about the fields of `target`
-  void narrow(const FactList &guaranteed, const Target &target);
+  /// Narrow the schema of the data by `fact`, which a passed check
+  /// guarantees, if it is about a field of `target`
+  void narrow(const FactPath &fact, const Target &target);
   /// Make the value at `steps` below `node` required in the schema of the
-  /// data, with every optional layer on the way, and a variant with a known
-  /// tag show that arm alone
+  /// data, with every optional layer on the way up to an element that a
+  /// literal index selects, and a variant with a known tag show that arm alone
   void require_present(std::size_t node, std::span<const FactStep> steps);
   /// Add the requirement `requirement`
   void require(Requirement requirement);
   /// Make each `required when` field of the record of `target` required
   /// whose condition the visible facts decide true, of the requirements
-  /// after the first `first`. A later check visits those that its own facts
-  /// can decide, so each fact counts from where it is established.
+  /// after the first `first`. Its presence is a fact for those after it. A
+  /// later check visits those that its own facts can decide, so each fact
+  /// counts from where it is established.
   void require_decided(std::size_t first, const Target &target);
   /// Make each `required when` field of the record of `target` required
   /// whose condition `known`, the visible facts `visible` followed by
-  /// `guaranteed`, decide true
-  void require_guaranteed(const FactList &guaranteed, const KnownFacts &visible,
+  /// `guaranteed`, decide true, and add its presence to `guaranteed`, where it
+  /// can decide others
+  void require_guaranteed(FactList &guaranteed, const KnownFacts &visible,
                           const KnownFacts &known, const Target &target);
+  /// Return the requirements of `record` that `fact` can help to decide, in
+  /// ascending order
+  [[nodiscard]] Seq<std::size_t> decided_by(const FactPath &fact,
+                                            const KnownFacts &visible,
+                                            std::size_t record) const;
   /// Return the requirements of `record` that `fact`, a bound, can help to
   /// decide where `known` or no bound was known before: those that compare
   /// its value with an integer from the one bound to the other. The earlier
@@ -474,7 +490,11 @@ private:
   [[nodiscard]] Set<std::size_t> newly_compared(const FactPath &fact,
                                                 const FactPath *known,
                                                 std::size_t record) const;
-  void require_if_decided(const Requirement &requirement, Decider &decider);
+  /// Require the field of the requirement `index` if `decider` decides its
+  /// condition true, and return the fact that the field is present, unless it
+  /// is required already
+  std::optional<FactPath> require_if_decided(std::size_t index,
+                                             Decider &decider);
 
   // Types (prepare_expressions.cpp)
   [[nodiscard]] Type node_type(std::size_t node) const;
@@ -516,6 +536,12 @@ private:
   /// The presence facts, by their record and their path from it, that have
   /// narrowed the schema of the data
   Set<std::tuple<std::size_t, std::size_t, Seq<FactStep>>> narrowed_;
+  /// The nodes of the computed fields of each record that repeat the value at
+  /// a path through a literal index. The array has one schema for all
+  /// elements, so what a fact tells of one shows in these fields alone.
+  Map<std::pair<std::size_t, FactPath>, Seq<std::size_t>> copies_;
+  /// The number of copies of its first steps that a fact has narrowed
+  Map<std::tuple<std::size_t, FactPath, std::size_t>, std::size_t> copied_;
   /// The names of the nodes with many
   Map<std::size_t, NameIndex> names_;
   /// The members, by name, of each variant that a path has selected one of

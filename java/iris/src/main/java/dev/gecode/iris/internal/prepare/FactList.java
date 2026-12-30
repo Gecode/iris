@@ -58,6 +58,11 @@ final class FactList {
     facts.add(fact);
   }
 
+  /** Adds the facts of {@code later}, but those that it shares, after these. */
+  void addAll(FactList later) {
+    later.facts.forEach(this::add);
+  }
+
   /** Forgets the facts after the first {@code kept}, which are all of this list alone. */
   void truncate(int kept) {
     while (size() > kept) {

@@ -1,0 +1,12 @@
+instances {
+  rows: [2] {
+    sections until "." {
+      optional x: "X" int
+    }
+  }
+  sections until "END" {
+    required when present(rows[0].x) a: "A" int
+  }
+  y = rows[0].x
+  check present(rows[0].x) "need the first x"
+}

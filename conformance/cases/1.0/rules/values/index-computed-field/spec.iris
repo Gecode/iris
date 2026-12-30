@@ -1,0 +1,10 @@
+rows: [2] {
+  sections until "." {
+    optional x: "X" int
+  }
+}
+first = rows[0]
+before = rows[0].x
+last = rows[1]
+check present(rows[0].x) "need the first x"
+after = rows[0].x

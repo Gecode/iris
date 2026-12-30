@@ -1,0 +1,9 @@
+n: line int
+sections until "END" {
+  required when n > 0 cost: "COST" int
+  required when present(cost) fee: "FEE" int
+  required when n > 1 tax: "TAX" int
+  required when present(tax) late: "LATE" int
+}
+check n > 0 "need a job"
+y = fee

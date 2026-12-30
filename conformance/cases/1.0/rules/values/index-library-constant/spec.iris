@@ -1,0 +1,11 @@
+rows: [2] {
+  sections until "." {
+    optional x: "X" int
+  }
+}
+check present(rows[Limits.first].x) "need the first x"
+sections until eof {
+  required when present(rows[0].x) a: "A" int
+  required when present(rows[Limits.next].x) b: "B" int
+  required when present(rows[-Limits.back].x) c: "C" int
+}

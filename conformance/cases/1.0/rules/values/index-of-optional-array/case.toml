@@ -1,0 +1,4 @@
+# Derivation: An element is present only where its array is, so rows is required and the x of its
+#   elements stays optional.
+section = "spec/1.0/values.md#facts-about-one-element"
+source = "spec:spec/1.0/values.md#facts-about-one-element"

@@ -63,6 +63,9 @@ final class Scope {
     /** The fields of {@code required when} sections, each with its condition. */
     final Facts.Requirements requirements = new Facts.Requirements();
 
+    /** The computed fields that copy one element of an array, or a part of it. */
+    final Facts.Copies copies = new Facts.Copies();
+
     final int starts;
 
     Fields(int starts) {
@@ -112,7 +115,7 @@ final class Scope {
   /** The fields of the prefix, which the scope of an instance cannot declare again. */
   private final Set<String> inherited;
 
-  /** What is known so far about tags, scalars and sizes wherever reading continues. */
+  /** What is known so far about values wherever reading continues. */
   private final FactList always;
 
   /**
@@ -222,6 +225,15 @@ final class Scope {
    */
   void add(Facts.Path fact, boolean accept) {
     facts(accept).add(fact);
+  }
+
+  /**
+   * Adds the facts of {@code inner}, a scope inside this one whose statements have all been
+   * prepared and belong to this one's record.
+   */
+  void keepFacts(Scope inner) {
+    always.addAll(inner.always);
+    accepted.addAll(inner.accepted);
   }
 
   private FactList facts(boolean accept) {

@@ -121,6 +121,15 @@
   `check v is a` before `check v is b`, the first one decides the later
   conditions and the arm of v in the schema. The schema used to show v
   without any arm, although no result can pass both checks.
+- Facts that checks establish one after another count together. After
+  `check present(x)` and `check n > 0`, an arm `required when present(x) && n > 0`
+  is required in the result schema, as after one check of both, and so is an arm
+  whose condition names another arm that a check makes required.
+- A fact about `rows[0]` serves later conditions and expressions. After
+  `check rows[0] is cap`, `rows[0].limit` has the type that the arm `cap` gives
+  it, `required when rows[0] is cap` is known true, and a computed field that
+  names the element shows its arm. The type of the array's elements stays as
+  it is.
 - A use of an earlier section arm that can be absent or repeat is reported at
   its place in source order. Any other error in the sections used to come
   before it. In a type definition that nothing uses, it used to be

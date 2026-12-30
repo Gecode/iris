@@ -21,10 +21,14 @@ import org.junit.jupiter.api.TestFactory;
  * {@code cpp/tests/scaling_test.cpp}.
  */
 class ScalingTest {
-  /** Returns {@code piece} for each number up to {@code count}, which replaces its {@code #}. */
+  /**
+   * Returns {@code piece} for each number up to {@code count}, which replaces its {@code #}, as the
+   * next one does its {@code @}.
+   */
   private static String repeat(int count, String piece, String end) {
     return IntStream.range(0, count)
-        .mapToObj(k -> piece.replace("#", Integer.toString(k)) + end)
+        .mapToObj(k ->
+            piece.replace("#", Integer.toString(k)).replace("@", Integer.toString(k + 1)) + end)
         .collect(Collectors.joining());
   }
 
@@ -85,6 +89,50 @@ class ScalingTest {
                       + repeat(n, "required when k > # a#: \"L#\" int")
                       + "}\n"
                       + repeat(n, "check k > # \"m\"")),
+          new Family(
+              "fields that checks find present",
+              n ->
+                  "sections until eof {\n"
+                      + repeat(n, "optional a#: \"L#\" int")
+                      + repeat(n, "required when present(a#) b#: \"M#\" int")
+                      + "}\n"
+                      + repeat(n, "check present(a#) \"m\"")
+                      + repeat(n, "c# = b#")),
+          new Family(
+              "arms that the arm before requires",
+              n ->
+                  "sections until eof {\noptional a0: \"L\" int\n"
+                      + repeat(n, "required when present(a#) a@: \"L#\" int")
+                      + "}\ncheck present(a0) \"m\"\n"),
+          new Family(
+              "named tests of arms that they require",
+              n ->
+                  "sections until \"E\" { optional a0: \"L\" int }\nlet t0 = present(a0)\n"
+                      + repeat(
+                          n,
+                          "sections until \"E\" { required when t# a@: \"L\" int }\nlet t@ = present(a@)")
+                      + "check t0 \"m\"\n"),
+          new Family(
+              "elements that a literal index selects",
+              n ->
+                  "rows: [9] { sections until \".\" { optional x: \"x\" int } }\n"
+                      + repeat(n, "c# = rows[#].x")
+                      + repeat(n, "check present(rows[#].x) \"m\"")
+                      + "sections until eof {\n"
+                      + repeat(n, "required when present(rows[#].x) a#: \"L#\" int")
+                      + "}\n"),
+          new Family(
+              "copies of one element",
+              n ->
+                  "rows: [9] { sections until \".\" { optional x: \"x\" int } }\n"
+                      + repeat(n, "c# = rows[0].x\ncheck present(rows[0].x) \"m\"")),
+          new Family(
+              "facts of inline lines",
+              n ->
+                  repeat(n, "line { a#: int, check a# > 0 \"m\" }")
+                      + "sections until eof {\n"
+                      + repeat(n, "required when a# > 0 b#: \"L#\" int")
+                      + "}\n"),
           new Family(
               "comment prefixes", n -> "comment " + repeat(n, "\"c#;\"", " ") + "\nn: int\n"));
 
@@ -377,9 +425,9 @@ class ScalingTest {
         }
         """;
     assertEquals("a b c d", optionalFields(spec));
-    // A decided arm is no fact, so it does not decide the next one.
-    assertEquals("c d", optionalFields(spec + "check k == 1 \"m\"\n"));
-    assertEquals("c d", optionalFields(spec + "check first \"m\"\n"));
+    // That an arm is present is a fact, which decides the next one.
+    assertEquals("d", optionalFields(spec + "check k == 1 \"m\"\n"));
+    assertEquals("d", optionalFields(spec + "check first \"m\"\n"));
     assertEquals("a c", optionalFields(spec + "check k == 2 \"m\"\n"));
     assertEquals("a b c d", optionalFields(spec + "check k == 3 \"m\"\n"));
     assertEquals("b d", optionalFields(spec + "check present(a) \"m\"\n"));

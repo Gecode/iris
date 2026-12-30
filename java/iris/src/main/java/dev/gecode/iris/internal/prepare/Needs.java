@@ -20,7 +20,10 @@ final class Needs {
   /** The arm that the first check that tells one leaves, or null. */
   private @Nullable String tag;
 
-  /** Requires the value at {@code steps} below this one, and those above it. */
+  /**
+   * Requires the value at {@code steps} below this one, and those above it, up to an element that a
+   * literal index selects: all elements have one shape.
+   */
   void add(List<Facts.Step> steps) {
     Needs at = this;
     for (Facts.Step step : steps) {
@@ -32,6 +35,9 @@ final class Needs {
             at.elements = new Needs();
           }
           at = at.elements;
+        }
+        case Facts.Step.Index index -> {
+          return;
         }
         case Facts.Step.Tag(String known) -> {
           if (at.tag == null) {

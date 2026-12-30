@@ -627,7 +627,7 @@ impl Resolver<'_> {
     }
     /// `all(x in xs [where filter]: body)`, the same with `any`, or a sum
     /// over the same, binding `x` to each element in a scope of its own.
-    /// The body sees the tag, literal and bound facts of the filter.
+    /// The body sees the facts of the filter.
     fn comprehension(&mut self, node: &SyntaxNode) -> Result<Expression, Error> {
         self.comprehension_head(node)
             .and_then(|head| self.comprehension_source(node, &head))
@@ -740,7 +740,7 @@ impl Resolver<'_> {
         self.expression(node)
             .and_then(|value| self.body_of(head, value))
     }
-    /// A filter, whose tag, literal and bound facts the body sees.
+    /// A filter, whose facts the body sees.
     #[inline(never)]
     fn filter_of(&mut self, condition: Expression) -> Result<Box<Expression>, Error> {
         self.require(&condition, &Schema::Bool)?;

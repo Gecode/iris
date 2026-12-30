@@ -1,0 +1,8 @@
+sections until "END" {
+  optional v: "V" { a: int }
+  optional w: "W" { a: int }
+  required when present(v) cost: "COST" int
+  required when !present(w.a) fee: "FEE" int
+}
+check present(v.a) "need v"
+check !present(w.a) "no w"

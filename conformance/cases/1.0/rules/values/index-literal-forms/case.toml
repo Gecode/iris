@@ -1,0 +1,5 @@
+# Derivation: Minus signs and parentheses belong to the literal, so the first check is about row
+#   1. A computed index and the name k are no literals, so the second check tells nothing of row
+#   0, nor the first of rows[k].
+section = "spec/1.0/values.md#facts-about-one-element"
+source = "spec:spec/1.0/values.md#facts-about-one-element"

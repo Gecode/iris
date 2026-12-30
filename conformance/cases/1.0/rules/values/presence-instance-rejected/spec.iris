@@ -1,0 +1,7 @@
+instances {
+  sections until "END" {
+    optional x: "X" int
+  }
+  check present(x) "need x"
+  xs: [x] int
+}

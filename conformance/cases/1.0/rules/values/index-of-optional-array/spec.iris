@@ -1,0 +1,9 @@
+sections until eof {
+  optional rows: after "ROWS" [2] {
+    sections until "." {
+      optional x: "X" int
+    }
+  }
+  required when present(rows) a: "A" int
+}
+check present(rows[1].x) "need the second x"

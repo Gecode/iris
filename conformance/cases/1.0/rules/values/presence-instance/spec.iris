@@ -1,0 +1,11 @@
+instances {
+  n: line int
+  sections until "END" {
+    optional x: "X" int
+    required when present(x) && n > 0 cost: "COST" int
+    required when present(cost) fee: "FEE" int
+  }
+  check present(x) "need x"
+  y = x
+  check n > 0 "need a job"
+}

@@ -60,6 +60,13 @@ const String &bound_of(const FactPath &fact) {
 
 } // namespace
 
+Seq<FactPath> presence(const FactPath &path) {
+  Seq<FactPath> facts;
+  for (std::size_t kept = 0; kept <= path.steps.size(); kept++)
+    facts.push_back(path.prefix(kept));
+  return facts;
+}
+
 Facts negated(Facts facts) {
   std::swap(facts.when_true, facts.when_false);
   return facts;
@@ -82,12 +89,29 @@ Facts lifted(const FactPath &source, const Facts &body, std::size_t binder) {
   for (const FactPath &path : body.when_true) {
     if (path.value != binder)
       continue;
+    if (facts.when_true.empty())
+      facts.when_true = presence(source);
     FactPath each = source;
     each.steps.push_back({.kind = FactStepKind::Each});
     each.steps.insert(each.steps.end(), path.steps.begin(), path.steps.end());
     facts.when_true.push_back(std::move(each));
   }
   return facts;
+}
+
+std::optional<std::size_t> FactPath::first_element() const {
+  const auto it =
+      std::ranges::find(steps, FactStepKind::Index, &FactStep::kind);
+  if (it == steps.end())
+    return std::nullopt;
+  return static_cast<std::size_t>(it - steps.begin()) + 1;
+}
+
+FactPath FactPath::prefix(std::size_t kept) const {
+  FactPath path{.value = value};
+  path.steps.assign(steps.begin(),
+                    steps.begin() + static_cast<std::ptrdiff_t>(kept));
+  return path;
 }
 
 FactPath FactPath::key() const {
@@ -190,9 +214,17 @@ std::optional<bool> Decider::decide(const Decision *decision) {
     if (!ready)
       continue;
     pending.pop_back();
-    values_.try_emplace(&at, value(at));
+    const auto [it, added] = values_.try_emplace(&at, value(at));
+    if (added && !it->second)
+      open_.push_back(&at);
   }
   return values_.find(decision)->second;
+}
+
+void Decider::reopen() {
+  for (const Decision *decision : open_)
+    values_.erase(decision);
+  open_.clear();
 }
 
 std::optional<bool> Decider::value(const Decision &decision) const {
@@ -280,7 +312,7 @@ std::optional<bool> Decider::at_least(const Decision &decision) const {
 }
 
 bool contradicts(const KnownFacts &known, const FactPath &fact) {
-  if (!fact.is_assumed())
+  if (!fact.is_tag() && !fact.tells_value())
     return false;
   const FactStep &last = fact.steps.back();
   Decision told{.truth = true, .path = fact, .literal = last.literal};

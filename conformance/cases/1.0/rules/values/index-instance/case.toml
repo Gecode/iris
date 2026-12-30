@@ -1,0 +1,5 @@
+# Derivation: The facts about row 0 serve the later condition, the computed field and the result
+#   of each accepted instance.
+operation = "read_all"
+section = "spec/1.0/values.md#facts-about-one-element"
+source = "spec:spec/1.0/values.md#facts-about-one-element"

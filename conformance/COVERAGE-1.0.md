@@ -6,7 +6,7 @@ exercise it. Each section below matches one heading of
 [Values](../spec/1.0/values.md), [Reading](../spec/1.0/reading.md),
 [Operations](../spec/1.0/operations.md), [Data](../spec/1.0/data.md) and
 [Errors](../spec/1.0/errors.md). A row names one rule and some of the cases
-that test it, not every one. It has 273 rule rows in 36 sections.
+that test it, not every one. It has 282 rule rows in 37 sections.
 
 The kind of a case says where it comes from:
 
@@ -106,11 +106,25 @@ keeps its own [coverage map](COVERAGE.md).
 |---|---|---|
 | An unconditional check makes a field required on success | [values--complete-header](cases/1.0/spec-examples/values--complete-header), [cases--unfiltered-presence-populated](cases/1.0/spec-examples/cases--unfiltered-presence-populated), [cases--unfiltered-presence-empty](cases/1.0/spec-examples/cases--unfiltered-presence-empty) | Example |
 | A filtered check or a single index leaves a field optional | [cases--filtered-presence-stays-optional](cases/1.0/spec-examples/cases--filtered-presence-stays-optional), [cases--single-index-keeps-optional](cases/1.0/spec-examples/cases--single-index-keeps-optional) | Example |
+| Facts of several checks count together for later conditions, as do facts known when sections close | [presence-later-condition](cases/1.0/rules/values/presence-later-condition), [presence-before-sections](cases/1.0/rules/values/presence-before-sections) | New |
+| A value is present only if every value on its path is | [presence-of-whole-path](cases/1.0/rules/values/presence-of-whole-path) | New |
+| A known true `required when` condition is a presence fact, which can decide the next one | [presence-of-required-arm](cases/1.0/rules/values/presence-of-required-arm), [presence-of-required-arm-in-sections](cases/1.0/rules/values/presence-of-required-arm-in-sections) | New |
+| The facts of a bare line block hold after it, and those of an iteration end with it | [presence-line-block](cases/1.0/rules/values/presence-line-block), [presence-element](cases/1.0/rules/values/presence-element) | New |
 | A failed fact check reports its first failure | [cases--incomplete-header-check](cases/1.0/spec-examples/cases--incomplete-header-check) | Example |
-| Inside an instance, facts hold only for later checks, not for reads after a rejection | [cases--unguarded-local-after-rejection](cases/1.0/spec-examples/cases--unguarded-local-after-rejection), [cases--first-rejection-guard](cases/1.0/spec-examples/cases--first-rejection-guard), [cases--guarded-instance](cases/1.0/spec-examples/cases--guarded-instance) | Example |
+| Inside an instance, facts hold only for later checks, not for reads after a rejection | [cases--unguarded-local-after-rejection](cases/1.0/spec-examples/cases--unguarded-local-after-rejection), [cases--first-rejection-guard](cases/1.0/spec-examples/cases--first-rejection-guard), [cases--guarded-instance](cases/1.0/spec-examples/cases--guarded-instance), [presence-instance](cases/1.0/rules/values/presence-instance), [presence-instance-rejected](cases/1.0/rules/values/presence-instance-rejected) | Example, New |
 | In an instance, a computed field that names a value present in every accepted instance is required in the result | [instance-checked-member](cases/1.0/rules/values/instance-checked-member), [instance-checked-alias](cases/1.0/rules/values/instance-checked-alias) | New |
 | It has its type without the check while the instance is read: absent after a rejection, and a type error if the arms disagree | [instance-rejected-member](cases/1.0/rules/values/instance-rejected-member), [instance-rejected-count](cases/1.0/rules/values/instance-rejected-count), [instance-member-types](cases/1.0/rules/values/instance-member-types) | New |
 | A field that a bare line block adds keeps the value or test that it names | [line-block-named-test](cases/1.0/rules/values/line-block-named-test), [line-block-alias-other-record](cases/1.0/rules/values/line-block-alias-other-record) | New |
+
+### [Facts about one element](../spec/1.0/values.md#facts-about-one-element)
+
+| Rule | Cases | Kind |
+|---|---|---|
+| A fact on a path with a literal index decides later conditions on that path alone and leaves the element type unchanged | [values--first-row-present](cases/1.0/spec-examples/values--first-row-present), [index-later-condition](cases/1.0/rules/values/index-later-condition), [index-instance](cases/1.0/rules/values/index-instance) | Example, New |
+| The tag of an element gives its fields their type, and says nothing of another element | [index-tag](cases/1.0/rules/values/index-tag), [index-tag-other-element](cases/1.0/rules/values/index-tag-other-element) | New |
+| Minus signs, parentheses and library constants make a literal index; a name or a computed index does not | [index-literal-forms](cases/1.0/rules/values/index-literal-forms), [index-library-constant](cases/1.0/rules/values/index-library-constant) | New |
+| A computed field that names the element or a value inside it shows the fact, before or after the check | [index-computed-field](cases/1.0/rules/values/index-computed-field) | New |
+| An array is present if one of its elements is | [index-of-optional-array](cases/1.0/rules/values/index-of-optional-array) | New |
 
 ### [Integer bounds](../spec/1.0/values.md#integer-bounds)
 

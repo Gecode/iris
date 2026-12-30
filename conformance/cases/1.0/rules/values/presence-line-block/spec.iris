@@ -1,0 +1,10 @@
+sections until "END" {
+  optional x: "X" int
+}
+line {
+  n: int
+  check present(x) && n > 0 "need x and a job"
+}
+sections until eof {
+  required when present(x) && n > 0 cost: "COST" int
+}

@@ -238,7 +238,8 @@ when every earlier check on its path passed.
 
 Use the following rules to derive the same public types before input.
 
-1. Track a binding and its fixed field paths, including literal indices.
+1. Track a binding and its fixed field paths, including literal indices, as
+   [Facts about one element](#facts-about-one-element) describes.
    Follow direct aliases and named boolean tests, also those of a field
    that a bare `line { ... }` adds to the enclosing record. Use the adjusted
    value of a read. Record presence from `present(x)`, a tag from
@@ -246,15 +247,20 @@ Use the following rules to derive the same public types before input.
    with integer literals, including on `size(xs)`, as
    [Integer bounds](#integer-bounds) describes. A comparison that
    completed on a direct scalar path establishes its presence on both
-   outcomes. Reverse comparisons when the literal is on the left.
-   False comparisons contribute their complements.
+   outcomes. A value is present only if every value on its path is, so
+   `present(v.a)` records the presence of v too. Reverse comparisons when
+   the literal is on the left. False comparisons contribute their
+   complements.
 2. Negation exchanges the true and false paths. For `a && b` assume a
    while testing b. For `a || b` assume its negation. Combine facts
    along each path and keep only common guarantees where paths meet.
    Apply these rules to conditional readers and filters too. After
    sections close, a known true `required when` condition implies
-   presence. Match the condition after resolving aliases or use the
-   recorded literal facts and bounds. For [TSPLIB](formats.md#tsplib), knowing
+   presence, which is a fact as well and can make another such condition
+   true. Match the condition after resolving aliases or use the
+   recorded facts: presence, tags, literals and bounds. Match it when its
+   sections close and at each later check in the same record, also one in a
+   bare `line { ... }`. For [TSPLIB](formats.md#tsplib), knowing
    `metric == "EXPLICIT"` guarantees weights. Having weights alone
    says nothing about the metric.
 3. A check adds its true facts to subsequent execution where failure
@@ -268,6 +274,9 @@ Use the following rules to derive the same public types before input.
    iteration is local. Apply guarantees of the element reader to its
    element schema, never to the enclosing scope after a repetition.
    Conversely `check present(rows[0].x)` tells us about that one row.
+   Facts from several checks count together: `check present(x)` and then
+   `check n > 0` make the condition `present(x) && n > 0` true, as one check
+   of both does.
    A direct, unfiltered `check all(r in rows: present(r.x)) "missing x"`
    makes x required on every element, just as a check inside the
    element reader would. This holds for an empty array, without proving
@@ -285,6 +294,44 @@ Use the following rules to derive the same public types before input.
 No general theorem proving is required. In particular keep checks for
 presence, indices, overflow and empty extrema whenever needed. Adding
 or removing a check can change a generated API.
+
+### Facts about one element
+
+A path can select an element with a literal index: an int literal, also after
+minus signs or in parentheses, or a library constant. `rows[0].x` is such a
+path. `rows[k].x` is none, whatever is known of k. Presence, tags, literals and
+bounds on such a path serve later conditions and expressions as those on
+other paths do. After `check rows[0] is cap`, `rows[0].limit` has the type that
+the arm cap gives it, and a condition `rows[0] is cap` is true.
+
+All elements of an array share one type, which a fact about one of them leaves
+unchanged. The fact shows in a computed field that names the element or a value
+inside it, before or after the check. The array itself is present if one of
+its elements is.
+
+```iris example
+id: first-row-present
+operation: read
+--- spec
+rows: [2] {
+  sections until "." {
+    optional x: "X" int
+  }
+}
+first = rows[0]
+check present(rows[0].x) "need the first x"
+sections until eof {
+  required when present(rows[0].x) cost: "COST" int
+  required when present(rows[1].x) fee: "FEE" int
+}
+--- input
+X 3
+.
+.
+COST 4
+--- expected data
+{"iris":"1.0","schema":{"record":[["rows",{"array":{"record":[["x",{"optional":"int"}]]}}],["first",{"record":[["x","int"]]}],["cost","int"],["fee",{"optional":"int"}]]},"data":{"rows":[{"x":3},{}],"first":{"x":3},"cost":4}}
+```
 
 ### Integer bounds
 

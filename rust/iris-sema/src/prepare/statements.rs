@@ -2,7 +2,9 @@
 //! and the splicing of inline blocks and patterns into the enclosing record.
 use super::{
     Block, Expression, ExpressionKind, Field, Instances, LineContext, Parameter, Reader,
-    ReaderKind, Resolver, Schema, Settings, Statement, Target, keyword,
+    ReaderKind, Resolver, Schema, Settings, Statement, Target,
+    facts::Alias,
+    keyword,
     readers::{LayoutTree, block_start, layout_tree, public},
     scope::{Entry, Known, Trust},
     settings::Placement,
@@ -556,6 +558,12 @@ impl Resolver<'_> {
         let Declared { local, name, .. } = declared;
         let expression = self.expression(&declared.value)?;
         let alias = self.alias(&expression);
+        // An element that a literal index selects shares its type with the
+        // others, so what a later check tells of it narrows this field.
+        let element = match &alias {
+            Some(Alias::Path(path)) if !*local && path.is_indexed() => Some(path.clone()),
+            _ => None,
+        };
         let certain = self.certain(&expression);
         let sources = self.expression_sources(&expression);
         let field = if *local {
@@ -583,6 +591,9 @@ impl Resolver<'_> {
         };
         let slot = self.scopes.next_slot() - 1;
         let record = field.map(|field| (target.record, field));
+        if let (Some(path), Some(field)) = (element, record) {
+            self.narrowed.add_copy(path, field);
+        }
         self.scopes.know(
             slot,
             Known {
@@ -788,7 +799,7 @@ impl Resolver<'_> {
                 (known, self.named_binding(level, *slot))
             })
             .collect();
-        self.scopes.pop();
+        self.scopes.pop_into_enclosing();
         for (field, (known, id)) in target.fields.iter().skip(first).zip(known) {
             let slot = self.scopes.bind_value(&field.name, field.schema.clone());
             self.scopes.keep(slot, known);

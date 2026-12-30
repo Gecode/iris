@@ -407,7 +407,9 @@ public final class Preparer {
         case Ast.InlineLine(Region keyword, Ast.Block block) -> {
           startsLine(keyword, context);
           enter();
-          Statements inner = statements(block.statements(), scope.inner(), Context.LINE);
+          Scope names = scope.inner();
+          Statements inner = statements(block.statements(), names, Context.LINE);
+          scope.keepFacts(names);
           nesting--;
           actions.add(
               new Plan.Run(

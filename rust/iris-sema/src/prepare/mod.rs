@@ -26,7 +26,7 @@ use gecode_iris_syntax::{
 };
 pub use labels::Labels;
 pub use prefixes::Prefixes;
-use std::{collections::HashSet, sync::Arc};
+use std::sync::Arc;
 
 /// The type of a value in a result. Later language versions can add kinds
 /// of value, so a match outside this crate needs a wildcard arm.
@@ -949,8 +949,8 @@ struct Resolver<'a> {
     requirements: facts::Requirements,
     /// The named boolean tests, by number.
     tests: Vec<facts::NamedTest>,
-    /// What the checks so far have narrowed: steps below a record's field.
-    narrowed: HashSet<(usize, usize, Vec<facts::Step>)>,
+    /// What the checks so far have narrowed.
+    narrowed: facts::Narrowed,
     /// The facts that type the expression being prepared: a check also
     /// relies on those of the checks before it.
     trust: scope::Trust,
@@ -988,7 +988,7 @@ impl<'a> Resolver<'a> {
             sections_opened: 0,
             requirements: facts::Requirements::default(),
             tests: Vec::new(),
-            narrowed: HashSet::new(),
+            narrowed: facts::Narrowed::default(),
             trust: scope::Trust::Always,
             shapes: shapes::Shapes::default(),
             names: None,

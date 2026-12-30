@@ -1,0 +1,13 @@
+sections until "END" {
+  optional x: "X" int
+  required when present(x) cost: "COST" int
+}
+rows: [1] {
+  check present(x) "need x"
+  sections until "." {
+    required when present(x) a: "A" int
+  }
+}
+sections until eof {
+  required when present(x) b: "B" int
+}

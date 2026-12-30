@@ -93,7 +93,7 @@ Node<PlanStmt> Preparer::sections(const Stmt &stmt, const Target &target,
   plan->labels.sort();
   disjoint(*plan);
   // Facts that hold before the sections can decide a `required when`
-  // condition, guaranteeing its field once the sections close
+  // condition, which guarantees its field once the sections close
   require_decided(requirements, target);
   if (stmt.terminator)
     terminator(stmt, *plan, target);
@@ -148,6 +148,7 @@ void Preparer::arm_of(const Arm &arm, PlanSections &plan, const Target &target,
                        (prepared.occurrence == Occurrence::Default)};
   if (decision != nullptr)
     require({.condition = decision,
+             .value = entry.value,
              .record = target.record,
              .node = prepared.column});
 }

@@ -1,0 +1,4 @@
+# Derivation: The arms give w different types. The check tells the arm of rows[0], so rows[0].w is
+#   an int. The element type keeps both arms.
+section = "spec/1.0/values.md#facts-about-one-element"
+source = "spec:spec/1.0/values.md#facts-about-one-element"

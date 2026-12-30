@@ -1,0 +1,11 @@
+rows: [2] choice {
+  "a" => a { w: int }
+  "b" => b { w: word }
+}
+check rows[0] is a "need an a first"
+y = rows[0].w + 1
+sections until eof {
+  required when rows[0] is a a: "A" int
+  required when rows[0] is b b: "B" int
+  required when rows[1] is b c: "C" int
+}

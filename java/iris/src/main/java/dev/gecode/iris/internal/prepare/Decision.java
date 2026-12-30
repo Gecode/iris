@@ -110,6 +110,9 @@ sealed interface Decision {
     /** The bools decided so far, among them those that the facts leave open. */
     private final IdentityHashMap<Decision, Constant> decided = new IdentityHashMap<>();
 
+    /** Those that the facts leave open. */
+    private final List<Decision> undecided = new ArrayList<>();
+
     Decider(Source facts) {
       this.facts = facts;
     }
@@ -123,12 +126,21 @@ sealed interface Decision {
         open.removeIf(decided::containsKey);
         if (open.isEmpty()) {
           pending.pop();
-          decided.put(next, new Constant(value(next)));
+          var constant = new Constant(value(next));
+          if (decided.put(next, constant) == null && constant.value() == null) {
+            undecided.add(next);
+          }
         } else {
           open.forEach(pending::push);
         }
       }
       return known(decision);
+    }
+
+    /** Forgets the bools that were open, which a new fact can decide. */
+    void reopen() {
+      undecided.forEach(decided::remove);
+      undecided.clear();
     }
 
     private @Nullable Boolean known(Decision decision) {

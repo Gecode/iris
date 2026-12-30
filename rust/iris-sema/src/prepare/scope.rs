@@ -46,8 +46,8 @@ struct Scope {
     visible: usize,
     /// One entry per value slot.
     known: Vec<Known>,
-    /// The tag, literal and bound facts that hold wherever reading
-    /// continues, from where they were established to the end of the scope.
+    /// The facts that hold wherever reading continues, from where they were
+    /// established to the end of the scope.
     always: FactList,
     /// The number of these facts a lookup sees.
     visible_always: usize,
@@ -165,11 +165,13 @@ impl Scopes {
     pub fn keep(&mut self, slot: usize, known: Known) {
         self.scopes.last_mut().expect("a scope").known[slot] = known;
     }
-    /// Note that `arm` binds the last value of the innermost scope.
-    pub fn bind_arm(&mut self, arm: BoundArm) {
+    /// Note that `arm` binds the last value of the innermost scope, and
+    /// return the number of that value.
+    pub fn bind_arm(&mut self, arm: BoundArm) -> usize {
         let scope = self.scopes.last_mut().expect("a scope");
         let known = scope.known.last_mut().expect("the value of the arm");
         known.arm = Some(arm);
+        known.value
     }
     /// The record field that stores the value with number `value`, if a
     /// field does.
@@ -181,8 +183,8 @@ impl Scopes {
     pub fn known(&self, level: usize, slot: usize) -> Option<&Known> {
         self.scopes.get(level)?.known.get(slot)
     }
-    /// Record a tag, literal or bound fact of `trust` in the innermost scope
-    /// until it ends or until [`forget`](Self::forget) drops it.
+    /// Record a fact of `trust` in the innermost scope until it ends or until
+    /// [`forget`](Self::forget) drops it.
     pub fn record(&mut self, fact: Path, trust: Trust) {
         let scope = self.scopes.last_mut().expect("a scope");
         match trust {
@@ -202,7 +204,15 @@ impl Scopes {
         scope.always.truncate(always);
         scope.accepted.truncate(accepted);
     }
-    /// The first visible tag or literal fact with `key`, with its list and
+    /// End the innermost scope, whose statements belong to the record of the
+    /// scope around it, and keep its facts there.
+    pub fn pop_into_enclosing(&mut self) {
+        let inner = self.scopes.pop().expect("a scope");
+        let scope = self.scopes.last_mut().expect("an enclosing scope");
+        scope.always.append(inner.always);
+        scope.accepted.append(inner.accepted);
+    }
+    /// The first visible fact with `key` that is no bound, with its list and
     /// its position there.
     pub fn fact(&self, key: &Path, trust: Trust) -> Option<((usize, usize), &Path)> {
         self.scopes.iter().enumerate().find_map(|(level, scope)| {

@@ -1,0 +1,5 @@
+# Derivation: The later checks and the result can rely on both facts, so cost, fee and y are
+#   required. Both instances pass.
+operation = "read_all"
+section = "spec/1.0/values.md#what-a-successful-check-establishes"
+source = "spec:spec/1.0/values.md#what-a-successful-check-establishes"
