@@ -1,0 +1,4 @@
+# Derivation: No row passes both checks. The one in the inner record comes first, so x alone
+#   stays in the schema.
+section = "spec/1.0/values.md#contradictory-facts"
+source = "spec:spec/1.0/values.md#contradictory-facts"

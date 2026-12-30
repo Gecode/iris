@@ -6,7 +6,7 @@ exercise it. Each section below matches one heading of
 [Values](../spec/1.0/values.md), [Reading](../spec/1.0/reading.md),
 [Operations](../spec/1.0/operations.md), [Data](../spec/1.0/data.md) and
 [Errors](../spec/1.0/errors.md). A row names one rule and some of the cases
-that test it, not every one. It has 289 rule rows in 37 sections.
+that test it, not every one. It has 290 rule rows in 37 sections.
 
 The kind of a case says where it comes from:
 
@@ -153,6 +153,7 @@ keeps its own [coverage map](COVERAGE.md).
 | Of two equalities with different literals the first one decides | [contradictory-literals](cases/1.0/rules/values/contradictory-literals) | New |
 | Equality after an inequality with its literal stays false, but bounds the value | [contradictory-literals](cases/1.0/rules/values/contradictory-literals) | New |
 | Of two tags the first one stays in the schema and decides | [contradictory-tags](cases/1.0/rules/values/contradictory-tags) | New |
+| The tag that a check in an inner record leaves stays in the schema after a check outside it | [contradictory-tags-nested](cases/1.0/rules/values/contradictory-tags-nested) | New |
 | A guard adds nothing that an earlier check of the instance contradicts | [contradictory-instance](cases/1.0/rules/values/contradictory-instance) | New |
 
 ## [Reading input](../spec/1.0/reading.md)

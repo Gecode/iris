@@ -1,0 +1,8 @@
+n: 0..
+rows: [n] {
+  o: {
+    v: choice { "x" => x { p: int }, "y" => y { q: int } }
+    check v is x "x"
+  }
+  check o.v is y "y"
+}

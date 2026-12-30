@@ -75,11 +75,9 @@ final class Needs {
                     variant.arms().stream()
                         .map(arm -> new Shape.ArmShape(arm.tag(), fields(arm.record())))
                         .toList());
-        yield new Shape.VariantShape(
-            variant.index(),
-            arms,
-            variant.starts(),
-            tag == null ? variant.only() : variant.arm(tag));
+        // The arm that an earlier check in an inner record leaves stays.
+        int only = tag == null || variant.only() >= 0 ? variant.only() : variant.arm(tag);
+        yield new Shape.VariantShape(variant.index(), arms, variant.starts(), only);
       }
       case Shape.ArrayShape array when elements != null ->
           new Shape.ArrayShape(

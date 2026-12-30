@@ -396,7 +396,8 @@ array without elements. The first recorded fact decides:
 - A tag, equality, inequality or bound that the facts recorded before it
   decide to be false contradicts them and adds nothing. After `k < 3`, the
   bound of `k > 5` is thus dropped: `k < 4` is true and `k > 4` is false. After
-  `check v is cap`, a later `check v is free` leaves v the arm cap alone.
+  `check v is cap`, a later `check v is free` leaves v the arm cap alone. So
+  does a later check outside the record in which the first one stands.
 - Equality with an integer literal is three facts, the equality and the two
   bounds, and each of them counts by itself. After `k != 3`, the condition
   `k == 3` leaves `k == 3` false but bounds k by 3 on both sides.
