@@ -74,11 +74,10 @@ def literals(stream: Iterator[Token], bound: int | None, path: list[Any]) -> lis
     raise ValueError("a clause without its terminating 0")
 
 
-def legacy(stream: Iterator[Token]) -> dict[str, Any]:
+def legacy(stream: Iterator[Token], problem: Token) -> dict[str, Any]:
     if next(stream)[0] != "wcnf":
         raise ValueError("not a WCNF problem line")
-    variables_token = next(stream)
-    variables = int(variables_token[0])
+    variables = int(next(stream)[0])
     n = int(next(stream)[0])
     top_token = next(stream)
     top = int(top_token[0])
@@ -97,8 +96,8 @@ def legacy(stream: Iterator[Token]) -> dict[str, Any]:
         raise Fault(["E-CHECK-FAILED"], top_token, ["formula", "top"])
     if sum(weights) >= TOTAL_LIMIT:
         # A check on a computed value names no position of its own; Iris
-        # reports it at the start of its record, the first field, VARS.
-        raise Fault(["E-CHECK-FAILED"], variables_token, ["formula"])
+        # reports it at the start of its record, the `p` that selects the arm.
+        raise Fault(["E-CHECK-FAILED"], problem, ["formula"])
     return {"$tag": "legacy", "vars": variables, "n": n, "top": str(top), "clauses": clauses}
 
 
@@ -126,7 +125,7 @@ def parse(text: str) -> dict[str, Any]:
     stream = iter(tokens(text))
     first = next(stream)
     if first[0] == "p":
-        return {"formula": legacy(stream)}
+        return {"formula": legacy(stream, first)}
     return {"formula": current(iter([first, *stream]))}
 
 
