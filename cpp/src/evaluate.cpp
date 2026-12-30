@@ -529,12 +529,6 @@ bool Executor::witnesses(const PlanExpr &expr) const {
 
 Evaluated Executor::path(const PlanExpr &expr) {
   Evaluated value = bindings_[frames_[expr.level] + expr.slot];
-  // An outer boolean cannot locate a failure inside a quantifier
-  if (!witnesses(expr)) {
-    value.witness.reset();
-    value.context.clear();
-    value.subscripts.clear();
-  }
   for (const PlanPathStep &step : expr.steps) {
     if (!step.subscript) {
       select(value, step);
@@ -543,6 +537,13 @@ Evaluated Executor::path(const PlanExpr &expr) {
     if (value.absent)
       fail_absent(value, step.base);
     enter(value, step, subscript(*step.subscript));
+  }
+  // An outer boolean cannot locate a failure inside a quantifier, also when
+  // it is a field or an element of an outer value
+  if (!witnesses(expr)) {
+    value.witness.reset();
+    value.context.clear();
+    value.subscripts.clear();
   }
   return value;
 }

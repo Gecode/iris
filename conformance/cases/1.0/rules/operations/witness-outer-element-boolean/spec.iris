@@ -1,0 +1,4 @@
+n: int
+rows: [1] {ok = n == 1}
+xs: [2] int
+check all(x in xs: rows[0].ok) "not ok"

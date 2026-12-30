@@ -1,0 +1,7 @@
+n: int
+c: choice {
+  "A" => first {ok = n == 1}
+  "B" => second {ok = n == 2}
+}
+xs: [2] int
+check all(x in xs: c.ok) "not ok"

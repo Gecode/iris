@@ -6,7 +6,7 @@ exercise it. Each section below matches one heading of
 [Values](../spec/1.0/values.md), [Reading](../spec/1.0/reading.md),
 [Operations](../spec/1.0/operations.md), [Data](../spec/1.0/data.md) and
 [Errors](../spec/1.0/errors.md). A row names one rule and some of the cases
-that test it, not every one. It has 285 rule rows in 37 sections.
+that test it, not every one. It has 286 rule rows in 37 sections.
 
 The kind of a case says where it comes from:
 
@@ -365,6 +365,7 @@ language decides.
 | No descent through `!` or `==` into a compound operand | [failure-locations-8](cases/1.0/carried/expressions/failure-locations-8), [failure-locations-10](cases/1.0/carried/expressions/failure-locations-10) | Carried |
 | A failing `any` selects the collection; `distinct` its first repeat | [failure-locations-7](cases/1.0/carried/expressions/failure-locations-7), [jobshop/duplicate-machine](../formats/jobshop/cases/duplicate-machine) | Format, Carried |
 | Outside a binder: a direct path, then a selected input, then the record | [check-plain](cases/1.0/carried/smoke/check-plain), [failure-locations-11](cases/1.0/carried/expressions/failure-locations-11), [records-13](cases/1.0/carried/expressions/records-13) | Carried |
+| Inside a failing `all` an outer boolean is no witness, also as a field, an element or a member | [witness-outer-field-boolean](cases/1.0/rules/operations/witness-outer-field-boolean), [witness-outer-element-boolean](cases/1.0/rules/operations/witness-outer-element-boolean), [witness-outer-member-boolean](cases/1.0/rules/operations/witness-outer-member-boolean) | New |
 | A direct path comes before a selected extremum on its left | [witness-direct-before-selected](cases/1.0/rules/operations/witness-direct-before-selected) | New |
 | A computed field is a direct operand: its path names the field and its span is the record's | [check-computed-field](cases/1.0/rules/operations/check-computed-field), [check-computed-before-read](cases/1.0/rules/operations/check-computed-before-read) | New |
 | Keyed placement changes the path, never the span | [cases--keyed-original-line](cases/1.0/spec-examples/cases--keyed-original-line) | Example |

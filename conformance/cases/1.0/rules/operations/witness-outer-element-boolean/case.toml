@@ -1,0 +1,5 @@
+# Derivation: rows[0].ok is false and its subscript does not depend on x, so the failing element
+#   xs[0], the 5 at [2,3), is the witness and not n, which decides the field.
+operation = "read"
+section = "spec/1.0/operations.md#exact-diagnostic-spans"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"

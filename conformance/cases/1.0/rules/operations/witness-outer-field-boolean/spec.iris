@@ -1,0 +1,4 @@
+n: int
+r: {ok = n == 1}
+xs: [2] int
+check all(x in xs: r.ok) "not ok"

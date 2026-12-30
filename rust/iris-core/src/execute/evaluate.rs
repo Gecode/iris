@@ -375,6 +375,17 @@ impl Execution<'_> {
             .last()
             .is_none_or(|level| mentions(expression, *level))
     }
+    /// The value of `path`, without its witness when that cannot locate a
+    /// failure: an outer boolean does not, inside a binder, whether it is
+    /// named directly or is a field or an element of an outer value.
+    fn witnessed(&self, path: &Expression, value: Evaluated) -> Evaluated {
+        match value {
+            Evaluated::Bool(value, Some(_)) if !self.witnesses(path) => {
+                Evaluated::Bool(value, None)
+            }
+            value => value,
+        }
+    }
     /// Whether no two scalar elements of `array` are equal, located at the
     /// first repeated element. Float zeros are equal.
     fn distinct(
@@ -713,14 +724,14 @@ impl Execution<'_> {
     // take the stack of the largest of them.
     fn dispatch(&mut self, expression: &Expression) -> Result<Evaluated, Failure> {
         match &expression.kind {
-            E::Field { base, slot } => self.field_value(base, *slot),
-            E::Member { base, member } => self.member_value(base, member),
+            E::Field { base, slot } => self.field_value(expression, base, *slot),
+            E::Member { base, member } => self.member_value(expression, base, member),
             E::TagTest { operand, arm } => self.tag_test(operand, *arm),
             E::Index {
                 base,
                 index,
                 subscript,
-            } => self.index(base, index, *subscript),
+            } => self.index(expression, base, index, *subscript),
             E::Call {
                 function,
                 name_span,
@@ -787,13 +798,8 @@ impl Execution<'_> {
                 Evaluated::String(text.as_str().into())
             }
             E::Binding { level, slot } => {
-                match self.bindings[self.frames[*level] + slot].clone() {
-                    // An outer boolean cannot locate a failure inside a binder.
-                    Evaluated::Bool(value, _) if !self.witnesses(expression) => {
-                        Evaluated::Bool(value, None)
-                    }
-                    value => value,
-                }
+                let value = self.bindings[self.frames[*level] + slot].clone();
+                self.witnessed(expression, value)
             }
             _ => unreachable!("a compound expression"),
         })
@@ -821,12 +827,14 @@ impl Execution<'_> {
     #[inline(never)]
     fn index(
         &mut self,
+        path: &Expression,
         base: &Expression,
         index: &Expression,
         subscript: TextRange,
     ) -> Result<Evaluated, Failure> {
         self.value(base)
             .and_then(|base| self.subscript(&base, index, subscript))
+            .map(|element| self.witnessed(path, element))
     }
     fn subscript(
         &mut self,
@@ -930,16 +938,24 @@ impl Execution<'_> {
         )
     }
     #[inline(never)]
-    fn field_value(&mut self, base: &Expression, slot: usize) -> Result<Evaluated, Failure> {
-        self.evaluate(base).map(|base| self.field(base, slot))
+    fn field_value(
+        &mut self,
+        path: &Expression,
+        base: &Expression,
+        slot: usize,
+    ) -> Result<Evaluated, Failure> {
+        self.evaluate(base)
+            .map(|base| self.witnessed(path, self.field(base, slot)))
     }
     #[inline(never)]
     fn member_value(
         &mut self,
+        path: &Expression,
         base: &Expression,
         member: &Arc<Member>,
     ) -> Result<Evaluated, Failure> {
-        self.evaluate(base).map(|base| self.member(base, member))
+        self.evaluate(base)
+            .map(|base| self.witnessed(path, self.member(base, member)))
     }
     #[inline(never)]
     fn flattened(&mut self, argument: &Expression, layer: Layer) -> Result<Evaluated, Failure> {
