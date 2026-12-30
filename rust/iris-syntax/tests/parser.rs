@@ -185,13 +185,16 @@ fn syntax_errors_are_at_the_unexpected_token() {
         ("format dimacs\nx: int\n", 7..13),
         // Comparisons do not chain.
         ("x: int\nb = x == 1 == true\n", 18..20),
-        // An arm without `after`, the payload of a keyed arm, a matrix element
-        // and a parameter take a scalar reader, the first two also a block.
-        ("sections until eof { a: \"A\" [2] int }\n", 28..29),
+        // Only a scalar in an arm without `after` takes a default.
         (
-            "sections until eof { a: \"A\" keyed 1..3 of [2] int }\n",
-            42..43,
+            "sections until eof { a: \"A\" [2] int default 3 }\n",
+            36..43,
         ),
+        (
+            "sections until eof { a: \"A\" keyed 1..3 of [2] int default 3 }\n",
+            50..57,
+        ),
+        // A matrix element and a parameter take a scalar reader.
         ("m: matrix[1, 1] choice { \"A\" => a {} }\n", 16..22),
         ("param p: [2] int\n", 9..10),
         // Labels follow `after`.
