@@ -3,8 +3,10 @@ package dev.gecode.iris.internal.prepare;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -29,6 +31,12 @@ final class FactList {
   /** The places of the bounds with each key that are tighter than all before them. */
   private final Map<Facts.Path, List<Integer>> bounds = new HashMap<>();
 
+  /**
+   * The names of the fields that a fact has given a value, by the path of their record or variant.
+   * One can stay after its fact is forgotten.
+   */
+  private final Map<Facts.Path, Set<String>> fields = new HashMap<>();
+
   /** An empty list. */
   FactList() {
     this.base = null;
@@ -49,6 +57,10 @@ final class FactList {
   void add(Facts.Path fact) {
     if (fact.bound() == null) {
       first.putIfAbsent(fact.key(), facts.size());
+      if (!fact.steps().isEmpty()
+          && fact.steps().getLast() instanceof Facts.Step.Member(String name)) {
+        fields.computeIfAbsent(fact.value(), path -> new LinkedHashSet<>()).add(name);
+      }
     } else {
       List<Integer> tightest = bounds.computeIfAbsent(fact.key(), key -> new ArrayList<>());
       if (tightest.isEmpty() || fact.tighter(facts.get(tightest.getLast()))) {
@@ -93,6 +105,18 @@ final class FactList {
       found = Math.min(found, first.getOrDefault(key, found));
     }
     return found < visible - shared ? facts.get(found) : null;
+  }
+
+  /**
+   * Returns the names of the fields of the value at {@code path} that a fact can speak of: all that
+   * one does, and perhaps some of facts that this list has forgotten or never had.
+   */
+  Set<String> fields(Facts.Path path) {
+    Set<String> found = new LinkedHashSet<>();
+    for (FactList list = this; list != null; list = list.base) {
+      found.addAll(list.fields.getOrDefault(path, Set.of()));
+    }
+    return found;
   }
 
   /** Returns the tightest bound that has {@code key}, or null. */

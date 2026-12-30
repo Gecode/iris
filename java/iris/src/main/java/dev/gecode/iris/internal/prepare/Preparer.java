@@ -148,7 +148,7 @@ public final class Preparer {
     Statements root = statements(program.statements(), scope, Context.TOKENS);
     return new Prepared(
         spec,
-        record.delivered(),
+        facts.settled(scope),
         new Plan.Block(root.actions(), 0, record.starts),
         settings.build(),
         counts(),
@@ -248,7 +248,7 @@ public final class Preparer {
   private void addField(
       String name, Shape shape, Shape delivered, Plan.@Nullable Expr value, Scope scope) {
     scope.addField(name, shape, delivered, null);
-    facts.field(name, value, scope);
+    facts.field(name, shape, delivered, value, scope);
   }
 
   /** The columns whose input spans a read keeps for its checks. */
@@ -367,8 +367,7 @@ public final class Preparer {
           declare(name, scope);
           Plan.Expr prepared = expressions.expression(value, scope);
           Shape shape = copy(Expressions.type(prepared));
-          Shape delivered = facts.certain(prepared, scope) ? Shape.present(shape) : shape;
-          addField(name.text(), shape, delivered, prepared, scope);
+          addField(name.text(), shape, shape, prepared, scope);
           actions.add(new Plan.Compute(name.text(), prepared, shape, starts(scope)));
         }
         case Ast.Local(Ast.Name name, Expression value) -> {
@@ -376,7 +375,7 @@ public final class Preparer {
           Plan.Expr prepared = expressions.expression(value, scope);
           int slot = slot();
           scope.bind(name.text(), new Scope.Slot(slot, Expressions.type(prepared)));
-          facts.slot(slot, prepared, scope);
+          facts.slot(slot, prepared);
           actions.add(new Plan.Local(name.text(), prepared, slot));
         }
         case Ast.TypeDefinition(Ast.Name name, Ast.Reader reader) -> {
@@ -510,6 +509,7 @@ public final class Preparer {
     Scope scope = prefix.instance();
     enter();
     Statements body = statements(instances.block().statements(), scope, Context.TOKENS);
+    prefix.keepFacts(scope);
     nesting--;
     var block = new Plan.Block(body.actions(), scope.depth(), -1);
     Ast.Path path = instances.key();
@@ -689,11 +689,12 @@ public final class Preparer {
         int depth = scope.depth() + 1;
         depths = Math.max(depths, depth + 1);
         Scope.Fields record = new Scope.Fields(startColumns++);
-        Statements prepared = statements(statements, Scope.block(scope, depth, record), context);
+        Scope inner = Scope.block(scope, depth, record);
+        Statements prepared = statements(statements, inner, context);
         yield new Readied(
             new Plan.Block(prepared.actions(), depth, record.starts),
             record.shape(),
-            record.delivered(),
+            facts.settled(inner),
             prepared.start());
       }
       case Ast.Line(Region keyword, Ast.Reader body, Region region) -> {
@@ -714,7 +715,7 @@ public final class Preparer {
         yield new Readied(
             new Plan.PatternLine(keyword, pattern.source().region(), parts, depth, record.starts),
             record.shape(),
-            record.delivered(),
+            record.shape(),
             Start.LINE);
       }
       case Ast.Repeat repeat -> repeat(repeat, scope, context);
@@ -1177,7 +1178,7 @@ public final class Preparer {
       branches.add(
           new Plan.Branch(parts, new Plan.Block(body.actions(), depth, record.starts), payloads++));
       arms.add(new Shape.ArmShape(tag, record.shape()));
-      delivered.add(new Shape.ArmShape(tag, record.delivered()));
+      delivered.add(new Shape.ArmShape(tag, facts.settled(inner)));
     }
     int index = column();
     int starts = startColumns++;
@@ -1521,7 +1522,7 @@ public final class Preparer {
     boolean once = occurrence instanceof Plan.Required || occurrence instanceof Plan.Default;
     if (!discarded) {
       scope.addField(name.text(), shape, delivered, new BoundArm(sections.keyword(), number, once));
-      facts.field(name.text(), null, scope);
+      facts.field(name.text(), shape, delivered, null, scope);
       if (condition != null) {
         facts.require(name.text(), condition, scope);
       }

@@ -127,6 +127,11 @@ class ScalingTest {
                   "rows: [9] { sections until \".\" { optional x: \"x\" int } }\n"
                       + repeat(n, "c# = rows[0].x\ncheck present(rows[0].x) \"m\"")),
           new Family(
+              "projections and their elements",
+              n ->
+                  "rows: [9] { sections until \".\" { optional x: \"x\" int } }\n"
+                      + repeat(n, "c# = rows.x\nd# = c#[0]\ncheck present(d#) \"m\"")),
+          new Family(
               "facts of inline lines",
               n ->
                   repeat(n, "line { a#: int, check a# > 0 \"m\" }")

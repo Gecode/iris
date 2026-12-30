@@ -3,9 +3,11 @@ package dev.gecode.iris.internal.prepare;
 import dev.gecode.iris.internal.syntax.Ast;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiFunction;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -54,17 +56,11 @@ final class Scope {
     private final List<String> names = new ArrayList<>();
     private final List<Shape> shapes = new ArrayList<>();
 
-    /** The shapes that a result has before the checks require anything. */
+    /** The shapes that the readers of the fields deliver, before the facts narrow them. */
     private final List<Shape> delivered = new ArrayList<>();
-
-    /** What the checks require of the values of the fields, by the name of the field. */
-    private final Map<String, Needs> needs = new HashMap<>();
 
     /** The fields of {@code required when} sections, each with its condition. */
     final Facts.Requirements requirements = new Facts.Requirements();
-
-    /** The computed fields that copy one element of an array, or a part of it. */
-    final Facts.Copies copies = new Facts.Copies();
 
     final int starts;
 
@@ -78,25 +74,17 @@ final class Scope {
     }
 
     /**
-     * Returns the shape of the record in a result, where checks can make an optional value
-     * required, once all of its statements are prepared.
+     * Returns the shape of the record in a result, once all of its statements are prepared.
+     *
+     * @param settle returns the shape in a result of the field with a name, given the one that its
+     *     reader delivers
      */
-    Shape.RecordShape delivered() {
-      List<Shape> required = new ArrayList<>(delivered);
-      if (!needs.isEmpty()) {
-        for (int k = 0; k < required.size(); k++) {
-          Needs need = needs.get(names.get(k));
-          if (need != null) {
-            required.set(k, need.apply(required.get(k)));
-          }
-        }
+    Shape.RecordShape delivered(BiFunction<String, Shape, Shape> settle) {
+      List<Shape> settled = new ArrayList<>(delivered.size());
+      for (int k = 0; k < delivered.size(); k++) {
+        settled.add(settle.apply(names.get(k), delivered.get(k)));
       }
-      return new Shape.RecordShape(names, required, starts);
-    }
-
-    /** Makes the value at {@code steps} below field {@code name} required in a result. */
-    void require(String name, List<Facts.Step> steps) {
-      needs.computeIfAbsent(name, field -> new Needs()).add(steps);
+      return new Shape.RecordShape(names, settled, starts);
     }
   }
 
@@ -209,7 +197,7 @@ final class Scope {
    * Binds field {@code name} in the record's scope and adds it to the record.
    *
    * @param shape its shape in expressions
-   * @param delivered its shape in a result
+   * @param delivered the shape that its reader delivers
    * @param arm the section arm that binds it, or null
    */
   void addField(String name, Shape shape, Shape delivered, Preparer.@Nullable BoundArm arm) {
@@ -277,6 +265,20 @@ final class Scope {
       tightest = Facts.Path.tightest(tightest, scope.facts(accept).bound(key));
     }
     return tightest;
+  }
+
+  /**
+   * Returns the names of the fields of the value at {@code path} that a fact here can speak of, as
+   * {@link FactList#fields} does.
+   *
+   * @param accept whether to include the facts that hold unless a check has rejected the instance
+   */
+  Set<String> fields(Facts.Path path, boolean accept) {
+    Set<String> found = new LinkedHashSet<>();
+    for (Scope scope = this; scope != null; scope = scope.parent) {
+      found.addAll(scope.facts(accept).fields(path));
+    }
+    return found;
   }
 
   /** Binds {@code name} in this scope only. */

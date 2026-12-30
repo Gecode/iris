@@ -9,6 +9,8 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -56,6 +58,39 @@ sealed interface Decision {
 
     /** Returns the tightest bound that has {@code key}, or null. */
     Facts.@Nullable Path bound(Facts.Path key);
+
+    /** Returns the names of the fields of the value at {@code path} that a fact speaks of. */
+    Set<String> fields(Facts.Path path);
+
+    /**
+     * Returns the paths of the facts that tell of the value at {@code path}: itself, and where an
+     * index selects an element, also those about every element, as far as facts have them.
+     */
+    default List<Facts.Path> covering(Facts.Path path) {
+      if (!path.isIndexed()) {
+        return List.of(path);
+      }
+      Facts.Path itself = path.prefix(0);
+      List<Facts.Path> others = List.of();
+      for (Facts.Step step : path.steps()) {
+        List<Facts.Path> known = new ArrayList<>();
+        others.forEach(other -> known.add(other.then(step)));
+        if (step instanceof Facts.Step.Index) {
+          known.add(itself.then(new Facts.Step.Each()));
+          others.forEach(other -> known.add(other.then(new Facts.Step.Each())));
+        }
+        // What is known of a value comes with the presence of each value on the way to it, but a
+        // size has no presence.
+        if (!(step instanceof Facts.Step.Size)) {
+          known.removeIf(other -> first(List.of(other)) == null);
+        }
+        itself = itself.then(step);
+        others = known;
+      }
+      List<Facts.Path> covering = new ArrayList<>(List.of(itself));
+      covering.addAll(others);
+      return covering;
+    }
   }
 
   /** Returns the decisions that {@code decision} is made of. */
@@ -74,15 +109,21 @@ sealed interface Decision {
   /**
    * Returns the keys of the facts of which the first decides {@code decision}, or none if its
    * operands or bounds alone decide it.
+   *
+   * @param paths returns the paths of the facts that tell of the value at a path
    */
-  static List<Facts.Path> own(Decision decision) {
+  static List<Facts.Path> own(Decision decision, Function<Facts.Path, List<Facts.Path>> paths) {
     return switch (decision) {
-      case Present(Facts.Path path) -> List.of(path);
-      case Tag(Facts.Path path, String tag) -> List.of(path.then(Facts.Known.TAG));
+      case Present(Facts.Path path) -> paths.apply(path);
+      case Tag(Facts.Path path, String tag) ->
+          paths.apply(path).stream().map(known -> known.then(Facts.Known.TAG)).toList();
       case Equal equal ->
-          List.of(
-              equal.path().then(Facts.Known.VALUE),
-              equal.path().then(new Facts.Step.Unequal(equal.literal())));
+          paths.apply(equal.path()).stream()
+              .flatMap(known ->
+                  Stream.of(
+                      known.then(Facts.Known.VALUE),
+                      known.then(new Facts.Step.Unequal(equal.literal()))))
+              .toList();
       case AtLeast order -> List.of();
       case Constant constant -> List.of();
       case Not not -> List.of();
@@ -165,9 +206,9 @@ sealed interface Decision {
           }
           yield (left == null || right == null) ? null : !decisive;
         }
-        case Present present -> facts.first(own(present)) == null ? null : true;
+        case Present present -> facts.first(own(present, facts::covering)) == null ? null : true;
         case Tag test -> {
-          Facts.Path fact = facts.first(own(test));
+          Facts.Path fact = facts.first(own(test, facts::covering));
           yield fact == null
               ? null
               : fact.steps().getLast() instanceof Facts.Step.Tag(String tag)
@@ -190,7 +231,7 @@ sealed interface Decision {
 
     /** Returns whether the scalar of {@code test} equals its literal, or null. */
     private @Nullable Boolean same(Equal test) {
-      Facts.Path fact = facts.first(own(test));
+      Facts.Path fact = facts.first(own(test, facts::covering));
       if (fact != null) {
         return fact.steps().getLast() instanceof Facts.Step.Equal(Plan.Const literal)
             && literal.equals(test.literal());
@@ -210,8 +251,11 @@ sealed interface Decision {
     }
 
     private @Nullable BigInteger bound(Facts.Path value, Facts.Known side) {
-      Facts.Path fact = facts.bound(value.then(side));
-      return fact == null ? null : fact.bound();
+      Facts.Path tightest = null;
+      for (Facts.Path path : facts.covering(value)) {
+        tightest = Facts.Path.tightest(tightest, facts.bound(path.then(side)));
+      }
+      return tightest == null ? null : tightest.bound();
     }
   }
 }

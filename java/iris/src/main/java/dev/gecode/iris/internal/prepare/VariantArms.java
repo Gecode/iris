@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.RandomAccess;
+import java.util.function.UnaryOperator;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -46,6 +47,21 @@ public final class VariantArms extends AbstractList<Shape.ArmShape> implements R
   /** Returns the number of the arm {@code tag}, or -1 if there is none. */
   int arm(String tag) {
     return tags.getOrDefault(tag, -1);
+  }
+
+  /**
+   * Returns the arms with {@code change} applied, in order, to the records of those that are
+   * possible.
+   *
+   * @param only the number of the only possible arm, or -1 if any arm is possible
+   */
+  VariantArms map(int only, UnaryOperator<Shape.RecordShape> change) {
+    List<Shape.ArmShape> changed = new ArrayList<>(arms);
+    for (int k = Math.max(only, 0); k < (only < 0 ? arms.size() : only + 1); k++) {
+      Shape.ArmShape arm = arms.get(k);
+      changed.set(k, new Shape.ArmShape(arm.tag(), change.apply(arm.record())));
+    }
+    return new VariantArms(changed);
   }
 
   /**

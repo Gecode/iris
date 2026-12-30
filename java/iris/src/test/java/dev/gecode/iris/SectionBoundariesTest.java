@@ -152,7 +152,7 @@ class SectionBoundariesTest {
   }
 
   @Test
-  void aCheckMakesTheValueItNamesRequired() {
+  void aCheckMakesTheValueItNamesAndItsCopiesRequired() {
     Schema.RecordSchema schema =
         Spec.parse(
                 """
@@ -162,9 +162,7 @@ class SectionBoundariesTest {
                 c = b + 1
                 """)
             .schema();
-    assertEquals(
-        "{\"record\":[[\"a\",\"int\"],[\"b\",{\"optional\":\"int\"}],[\"c\",\"int\"]]}",
-        schema.toJson());
+    assertEquals("{\"record\":[[\"a\",\"int\"],[\"b\",\"int\"],[\"c\",\"int\"]]}", schema.toJson());
   }
 
   @Test

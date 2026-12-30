@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A checked type follows a value further. A computed field whose expression is
+  a path has the type that the checks of its record leave, whether they stand
+  before or after it: after `x = v.limit` and `check present(x)`, x is required
+  too. A comparison of `size(xs)` establishes that xs is present. A fact about
+  every element holds for `rows[0]`, and `rows.x[0]` is the path `rows[0].x`.
 - Without `after` a section arm, and the payload of a keyed arm, takes any
   reader that `line` accepts, so `xs: "X" [] int` reads the rest of the label's
   line. A `line` or a dense `keyed` there is an error, and only a scalar has a

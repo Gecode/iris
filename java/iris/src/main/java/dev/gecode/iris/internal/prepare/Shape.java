@@ -332,8 +332,7 @@ public sealed interface Shape extends Type {
 
     /**
      * Returns the shape of the field in whichever arm the value has, which can lack it. If a test
-     * leaves one arm, the value has no field where it has another: only the location of a failed
-     * check, whose condition the test is, can select it there.
+     * leaves one arm, no value has another where the field is selected.
      */
     @Override
     public @Nullable Shape select(String name) {
@@ -483,6 +482,11 @@ public sealed interface Shape extends Type {
     /** A record of the fields {@code names}. */
     public RecordShape(List<String> names, List<Shape> fields, int starts) {
       this(FieldNames.of(names), fields, starts);
+    }
+
+    /** Returns the record with the shapes {@code changed}, or this one if they are its own. */
+    RecordShape with(List<Shape> changed) {
+      return changed.equals(fields) ? this : new RecordShape(names, changed, starts);
     }
 
     @Override
