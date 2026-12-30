@@ -14,8 +14,10 @@ import dev.gecode.iris.internal.syntax.Region;
 import dev.gecode.iris.internal.syntax.Text;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -92,8 +94,8 @@ public final class Preparer {
   private int depths = 1;
   private boolean checks;
 
-  /** The uses of fields so far, from which each section arm takes the arms it needs before it. */
-  private final List<Use> uses = new ArrayList<>();
+  /** The arms whose readers are being prepared, the innermost last. */
+  private final Deque<OpenArm> openArms = new ArrayDeque<>();
 
   /** The number of levels around the next reader, with those around each named reader. */
   private int nesting;
@@ -201,18 +203,42 @@ public final class Preparer {
     return offsetColumns++;
   }
 
-  /** A use of the field {@code name} of the record at {@code depth}. */
-  private record Use(int depth, String name, Region region) {}
+  /**
+   * The arm of a {@code sections} statement that binds a field.
+   *
+   * @param sections the keyword of the statement
+   * @param index the number of the arm in it
+   * @param once whether it occurs exactly once or has a default
+   */
+  record BoundArm(Region sections, int index, boolean once) {}
 
-  /** Notes that an expression uses the field {@code name} of the record at {@code depth}. */
-  void use(int depth, Ast.Name name) {
-    uses.add(new Use(depth, name.text(), name.region()));
+  /** An arm whose key bounds or reader are being prepared, and the earlier arms that these use. */
+  private record OpenArm(Region sections, Set<Integer> uses) {}
+
+  /**
+   * Notes that the expression at {@code region} uses the field that {@code arm} binds. A use in a
+   * later arm of the same sections makes it a prerequisite of that one, wherever in it the use
+   * stands, also in a branch or a named reader that might not run.
+   */
+  void use(BoundArm arm, Region region) {
+    for (OpenArm open : openArms) {
+      if (open.sections().equals(arm.sections())) {
+        if (!arm.once()) {
+          throw error(
+              ErrorCode.E_SOURCE_CONTEXT,
+              "a section can only use an earlier one that occurs exactly once or has a default",
+              region);
+        }
+        open.uses().add(arm.index());
+        return;
+      }
+    }
   }
 
   /** Adds field {@code name} to the record of {@code scope}, with its value if it is computed. */
   private void addField(
       String name, Shape shape, Shape delivered, Plan.@Nullable Expr value, Scope scope) {
-    scope.addField(name, shape, delivered);
+    scope.addField(name, shape, delivered, null);
     facts.field(name, value, scope);
   }
 
@@ -540,7 +566,6 @@ public final class Preparer {
     int starts = startColumns;
     int savedSlots = slots;
     int savedPayloads = payloads;
-    int savedUses = uses.size();
     int[] spanned = spans.state();
     reader(reader, view, Context.EITHER);
     valueColumns = values;
@@ -548,7 +573,6 @@ public final class Preparer {
     startColumns = starts;
     slots = savedSlots;
     payloads = savedPayloads;
-    uses.subList(savedUses, uses.size()).clear();
     spans.restore(spanned);
   }
 
@@ -1340,40 +1364,20 @@ public final class Preparer {
         ErrorCode.E_SOURCE_TYPE, "the sentinel does not match the element reader", elementRegion);
   }
 
-  /** An arm without its prerequisites, and the uses of fields among which they are. */
-  private record PreparedArm(Plan.Arm plan, List<Use> uses) {}
-
   private Plan.Sections sections(Ast.Sections sections, Scope scope, Context context) {
     startsLine(sections.keyword(), context);
     int required = scope.record().requirements.size();
-    List<PreparedArm> prepared = new ArrayList<>();
+    List<Plan.Arm> arms = new ArrayList<>();
     for (Ast.Arm arm : sections.arms()) {
       LargeStack.stopIfInterrupted();
-      prepared.add(arm(arm, scope, context));
+      arms.add(arm(arm, sections, arms.size(), scope, context));
     }
     List<Labels.Label> labels = Labels.of(sections.arms());
     checkLabel(Labels.overlapping(labels), "this label overlaps an earlier one");
-    List<Plan.Arm> arms = new ArrayList<>();
     List<Plan.Header> headers = new ArrayList<>(labels.size());
-    Map<String, Integer> numbers = new HashMap<>();
-    for (int k = 0; k < prepared.size(); k++) {
-      String name = prepared.get(k).plan().name();
-      if (name != null) {
-        numbers.put(name, k);
-      }
-    }
-    for (PreparedArm arm : prepared) {
-      Plan.Arm plan = arm.plan();
-      plan.labels().forEach(label -> headers.add(new Plan.Header(arms.size(), label)));
-      arms.add(
-          new Plan.Arm(
-              plan.name(),
-              plan.labels(),
-              plan.after(),
-              plan.occurrence(),
-              prerequisites(arm.uses(), scope.depth(), numbers, prepared),
-              plan.reader(),
-              plan.payload()));
+    for (int k = 0; k < arms.size(); k++) {
+      int number = k;
+      arms.get(k).labels().forEach(label -> headers.add(new Plan.Header(number, label)));
     }
     Plan.Terminator terminator = null;
     Ast.Pattern pattern = sections.terminator();
@@ -1425,39 +1429,18 @@ public final class Preparer {
     return word;
   }
 
-  /**
-   * Returns the arms among {@code uses}, each of which must have a value once it is read.
-   *
-   * @param numbers the number of the arm of each name
-   */
-  private int[] prerequisites(
-      List<Use> uses, int depth, Map<String, Integer> numbers, List<PreparedArm> arms) {
-    Set<Integer> needed = new TreeSet<>();
-    for (Use use : uses) {
-      Integer number = use.depth() == depth ? numbers.get(use.name()) : null;
-      if (number == null) {
-        continue;
-      }
-      Plan.Occurrence occurrence = arms.get(number).plan().occurrence();
-      if (!(occurrence instanceof Plan.Required || occurrence instanceof Plan.Default)) {
-        throw error(
-            ErrorCode.E_SOURCE_CONTEXT,
-            "a section can only use an earlier one that occurs exactly once or has a default",
-            use.region());
-      }
-      needed.add(number);
-    }
-    return needed.stream().mapToInt(Integer::intValue).toArray();
-  }
-
-  private PreparedArm arm(Ast.Arm arm, Scope scope, Context context) {
+  /** Prepares {@code arm}, the arm of {@code sections} with this number. */
+  private Plan.Arm arm(
+      Ast.Arm arm, Ast.Sections sections, int number, Scope scope, Context context) {
     enterLevel();
-    PreparedArm prepared = armBody(arm, scope, context);
+    Plan.Arm prepared = armBody(arm, sections, number, scope, context);
     nesting--;
     return prepared;
   }
 
-  private PreparedArm armBody(Ast.Arm arm, Scope scope, Context context) {
+  private Plan.Arm armBody(
+      Ast.Arm arm, Ast.Sections sections, int number, Scope scope, Context context) {
+    // The condition is evaluated as the sections close, so the arms it uses are no prerequisites.
     Expression when = arm.condition();
     Plan.Expr condition = when == null ? null : expressions.condition(when, scope);
     Ast.Name name = arm.name();
@@ -1465,7 +1448,8 @@ public final class Preparer {
     if (!discarded) {
       declare(name, scope);
     }
-    int firstUse = uses.size();
+    var open = new OpenArm(sections.keyword(), new TreeSet<>());
+    openArms.push(open);
     Ast.KeyRange keys = arm.keys();
     Region modifier = arm.modifier();
     Plan.Expr low = null;
@@ -1477,10 +1461,10 @@ public final class Preparer {
       low = key(keys.low(), scope);
       high = key(keys.high(), scope);
     }
-    int payloadUse = uses.size();
     Readied readied = reader(arm.reader(), scope, arm.after() ? context : Context.LINE);
     Expression literal = arm.fallback();
     Plan.Default fallback = literal == null ? null : fallback(literal, readied.plan());
+    openArms.pop();
     if (fallback != null && modifier != null) {
       throw error(
           ErrorCode.E_SOURCE_CONTEXT,
@@ -1515,17 +1499,14 @@ public final class Preparer {
     } else {
       occurrence = fallback == null ? new Plan.Required() : fallback;
     }
+    boolean once = occurrence instanceof Plan.Required || occurrence instanceof Plan.Default;
     if (!discarded) {
-      addField(name.text(), shape, delivered, null, scope);
+      scope.addField(name.text(), shape, delivered, new BoundArm(sections.keyword(), number, once));
+      facts.field(name.text(), null, scope);
       if (condition != null) {
         facts.require(name.text(), condition, scope);
       }
     }
-    boolean atRecord =
-        !discarded && (occurrence instanceof Plan.Required || occurrence instanceof Plan.Default);
-    // The payload's uses come first, as in the other implementations.
-    List<Use> used = new ArrayList<>(uses.subList(payloadUse, uses.size()));
-    used.addAll(uses.subList(firstUse, payloadUse));
     List<Plan.Label> labels =
         arm.labels().stream()
             .map(label ->
@@ -1533,16 +1514,14 @@ public final class Preparer {
                     Labels.normalized(label.value()).getBytes(StandardCharsets.UTF_8),
                     label.region()))
             .toList();
-    return new PreparedArm(
-        new Plan.Arm(
-            discarded ? null : name.text(),
-            labels,
-            arm.after(),
-            occurrence,
-            new int[0],
-            readied.plan(),
-            atRecord ? -1 : payloads++),
-        used);
+    return new Plan.Arm(
+        discarded ? null : name.text(),
+        labels,
+        arm.after(),
+        occurrence,
+        open.uses().stream().mapToInt(Integer::intValue).toArray(),
+        readied.plan(),
+        !discarded && once ? -1 : payloads++);
   }
 
   private Plan.Expr key(Expression bound, Scope scope) {

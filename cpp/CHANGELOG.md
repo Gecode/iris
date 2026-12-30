@@ -13,6 +13,9 @@
   `check v is a` before `check v is b`, the first one decides the later
   conditions and the arm of v in the schema. The schema used to keep
   the last arm, although no result can pass both checks.
+- A use of an earlier section arm that can be absent or repeat is reported at
+  its place in source order. Any other error in the sections used to come
+  before it.
 - `param _` is an `E-SOURCE-NAME` error at the `_`, as Rust and Java report:
   only a read can discard its result. It used to be accepted, so the first
   error of such a reader spec was a later one or none.

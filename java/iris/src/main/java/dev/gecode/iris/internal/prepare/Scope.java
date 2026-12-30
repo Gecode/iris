@@ -26,8 +26,9 @@ final class Scope {
    *
    * @param depth the depth of the record
    * @param shape the field's shape
+   * @param arm the section arm that binds it, or null
    */
-  record Field(int depth, Shape shape) implements Binding {}
+  record Field(int depth, Shape shape, Preparer.@Nullable BoundArm arm) implements Binding {}
 
   /**
    * A local value, iteration index or expression binder.
@@ -206,9 +207,10 @@ final class Scope {
    *
    * @param shape its shape in expressions
    * @param delivered its shape in a result
+   * @param arm the section arm that binds it, or null
    */
-  void addField(String name, Shape shape, Shape delivered) {
-    owner.names.put(name, new Entry(new Field(depth, shape), owner.names.size()));
+  void addField(String name, Shape shape, Shape delivered, Preparer.@Nullable BoundArm arm) {
+    owner.names.put(name, new Entry(new Field(depth, shape, arm), owner.names.size()));
     record.names.add(name);
     record.shapes.add(shape);
     record.delivered.add(delivered);

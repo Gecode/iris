@@ -1,0 +1,4 @@
+# Derivation: The statement with the type error comes before the one that uses the optional arm.
+operation = "parse"
+section = "spec/1.0/errors.md#errors-and-stops"
+source = "spec:spec/1.0/errors.md#errors-and-stops"

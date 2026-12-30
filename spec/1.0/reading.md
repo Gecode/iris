@@ -411,7 +411,8 @@ For `Count: 2\nPoints\n3 4\n5 6\nEND\n` the result is
    body with any reader. At either header,
    check prerequisites before the payload. Infer them from references
    to earlier arms anywhere in the reader, even in a conditional branch,
-   a named reader or a zero-count repetition. Resolve them in declaration
+   a named reader, a type definition that nothing uses or a zero-count
+   repetition. Resolve them in declaration
    order. They must be single required or defaulted fields. Report a
    missing prerequisite here, naming both labels. A `required when`
    condition itself is a close-time obligation.

@@ -5,9 +5,9 @@
 //! them in the enclosing scope, so a later arm can use an earlier one. Such
 //! a use makes the earlier arm a prerequisite of the later arm's header.
 use super::{
-    Arm, Commit, Constant, Count, DefaultValue, Expression, ExpressionKind as E, Label,
-    LineContext, Occurrence, Pattern, PatternItem, Prefixes, Reader, ReaderKind, Resolver, Schema,
-    Sections, Statement, Target, Terminator, keyword,
+    Arm, Commit, Constant, DefaultValue, Expression, Label, LineContext, Occurrence, Pattern,
+    PatternItem, Prefixes, Reader, ReaderKind, Resolver, Schema, Sections, Statement, Target,
+    Terminator, keyword,
     readers::{arm_layouts, public},
     span,
     statements::Fields,
@@ -19,11 +19,24 @@ use gecode_iris_syntax::{
 };
 use std::collections::BTreeSet;
 
-/// A use of the value in `slot` of scope `level`, at `span`.
-struct Use {
-    level: usize,
-    slot: usize,
-    span: TextRange,
+/// A `sections` statement whose arms are being resolved.
+#[derive(Default)]
+pub(super) struct OpenSections {
+    /// Its number, which the values of its arms name it by.
+    number: usize,
+    /// The earlier arms that the arm being resolved uses, unless what is
+    /// being resolved is its `required when` condition, which is tested only
+    /// when the sections close.
+    uses: Option<BTreeSet<usize>>,
+}
+/// The arm that binds a value.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct BoundArm {
+    /// The number of the sections and their place among the open ones.
+    sections: (usize, usize),
+    index: usize,
+    /// Whether the arm occurs exactly once, or has a default.
+    once: bool,
 }
 /// What an arm spells before its reader.
 struct ArmHead {
@@ -39,8 +52,6 @@ struct Resolved {
     /// The first slot that the arms bind.
     slot: usize,
     arms: Vec<Arm>,
-    /// The slot and the index of each arm with a field, in ascending order.
-    slots: Vec<(usize, usize)>,
     /// The number of requirements before those of the arms.
     requirements: usize,
 }
@@ -59,21 +70,18 @@ impl Resolver<'_> {
         self.line_boundary(tokens(node)[0].text_range(), context)?;
         let slot = self.scopes.next_slot();
         let mut arms = Vec::new();
-        let mut slots = Vec::new();
         let requirements = self.requirements.len();
+        self.open_sections();
         for arm in node.children().filter(|child| child.kind() == K::Arm) {
-            let bound = self.scopes.next_slot();
             self.enter(&arm)?;
             let resolved = self.arm(&arm, target, context, &mut arms);
             self.leave();
-            if resolved? {
-                slots.push((bound, arms.len() - 1));
-            }
+            resolved?;
         }
+        self.sections.pop();
         let sections = Resolved {
             slot,
             arms,
-            slots,
             requirements,
         };
         self.sections_of(node, target, sections, statements)
@@ -87,13 +95,12 @@ impl Resolver<'_> {
         sections: Resolved,
         statements: &mut Vec<Statement>,
     ) -> Result<(), Error> {
-        let mut arms = sections.arms;
+        let arms = sections.arms;
         let labels = Prefixes::new(arms.iter().enumerate().flat_map(|(at, arm)| {
             let texts = arm.labels.iter().enumerate();
             texts.map(move |(label, Label { text, .. })| (text.clone(), (at, label)))
         }));
         self.disjoint(&arms, &labels)?;
-        self.prerequisites(&mut arms, &sections.slots)?;
         let until = keyword(node, "until").expect("until keyword");
         let terminator = match node.children().find(|child| child.kind() == K::Pattern) {
             None => Terminator::Eof {
@@ -123,48 +130,56 @@ impl Resolver<'_> {
         })));
         Ok(())
     }
-    /// Find the earlier arms that each of `arms` uses. `slots` has the slot
-    /// and the index of each arm with a field, in ascending order.
-    fn prerequisites(&self, arms: &mut [Arm], slots: &[(usize, usize)]) -> Result<(), Error> {
-        let level = self.scopes.level();
-        for index in 0..arms.len() {
-            let mut uses = Vec::new();
-            reader_uses(&arms[index].reader, &mut uses);
-            if let Occurrence::Keyed { lower, upper, .. } = &arms[index].occurrence {
-                expression_uses(lower, &mut uses);
-                expression_uses(upper, &mut uses);
-            }
-            let mut prerequisites = BTreeSet::new();
-            for used in uses.iter().filter(|used| used.level == level) {
-                let Ok(bound) = slots.binary_search_by_key(&used.slot, |(slot, _)| *slot) else {
-                    continue;
-                };
-                let earlier = slots[bound].1;
-                if !matches!(
-                    arms[earlier].occurrence,
-                    Occurrence::Required | Occurrence::Default(_)
-                ) {
-                    return Err(self.error(
-                        ErrorCode::Context,
-                        used.span,
-                        "a section arm can only use an earlier arm that occurs exactly once",
-                    ));
-                }
-                prerequisites.insert(earlier);
-            }
-            arms[index].prerequisites = prerequisites.into_iter().collect();
-        }
-        Ok(())
+    /// Start a `sections` statement.
+    fn open_sections(&mut self) {
+        self.sections_opened += 1;
+        self.sections.push(OpenSections {
+            number: self.sections_opened,
+            uses: None,
+        });
     }
-    /// Resolve the arm `node` into `arms`. Return whether it has a field.
+    /// Note a use at `span` of the value in `slot` of the scope at `level`.
+    /// A use of an earlier arm in a later arm of the same sections makes it a
+    /// prerequisite, wherever in that arm the use stands, also in a branch or
+    /// a named reader that might not run.
+    pub(super) fn use_arm(
+        &mut self,
+        level: usize,
+        slot: usize,
+        span: TextRange,
+    ) -> Result<(), Error> {
+        let Some(arm) = self.scopes.known(level, slot).and_then(|known| known.arm) else {
+            return Ok(());
+        };
+        let (number, place) = arm.sections;
+        let open = self.sections.get_mut(place);
+        let Some(uses) = open
+            .filter(|sections| sections.number == number)
+            .and_then(|sections| sections.uses.as_mut())
+        else {
+            return Ok(());
+        };
+        uses.insert(arm.index);
+        if arm.once {
+            return Ok(());
+        }
+        Err(self.error(
+            ErrorCode::Context,
+            span,
+            "a section arm can only use an earlier arm that occurs exactly once",
+        ))
+    }
+    /// Resolve the arm `node` into `arms`.
     fn arm(
         &mut self,
         node: &SyntaxNode,
         target: &mut Fields<'_>,
         context: LineContext,
         arms: &mut Vec<Arm>,
-    ) -> Result<bool, Error> {
+    ) -> Result<(), Error> {
         let head = self.arm_head(node, target)?;
+        let sections = self.sections.last_mut().expect("the sections of the arm");
+        sections.uses = Some(BTreeSet::new());
         // An inline arm reads the rest of its header line.
         let context = if head.after {
             context
@@ -248,7 +263,7 @@ impl Resolver<'_> {
         reader: Box<Reader>,
         target: &mut Fields<'_>,
         arms: &mut Vec<Arm>,
-    ) -> Result<bool, Error> {
+    ) -> Result<(), Error> {
         let default = self.arm_default(node, &reader)?;
         let declared = reader.schema.clone();
         let delivered = public(&reader);
@@ -279,7 +294,8 @@ impl Resolver<'_> {
                 ));
             }
         };
-        Ok(self.push_arm(head, reader, occurrence, (schema, public), target, arms))
+        self.push_arm(head, reader, occurrence, (schema, public), target, arms);
+        Ok(())
     }
     /// The bounds of the keys of `keyed LOWER..UPPER of PAYLOAD`, the arm of
     /// `head`.
@@ -322,7 +338,7 @@ impl Resolver<'_> {
         reader: Box<Reader>,
         target: &mut Fields<'_>,
         arms: &mut Vec<Arm>,
-    ) -> Result<bool, Error> {
+    ) -> Result<(), Error> {
         let default = self.arm_default(node, &reader)?;
         let (declared, delivered) = match default {
             Some(_) => (reader.schema.clone(), public(&reader)),
@@ -339,7 +355,8 @@ impl Resolver<'_> {
             Schema::Array(Box::new(declared)),
             Schema::Array(Box::new(delivered)),
         );
-        Ok(self.push_arm(head, reader, occurrence, schemas, target, arms))
+        self.push_arm(head, reader, occurrence, schemas, target, arms);
+        Ok(())
     }
     /// The default that `node` gives the values of `reader`, if any.
     fn arm_default(
@@ -353,7 +370,6 @@ impl Resolver<'_> {
             .transpose()
     }
     /// Add the arm of `head` to `arms`, with its declared and public schemas.
-    /// Return whether it has a field.
     #[inline(never)]
     #[expect(
         clippy::boxed_local,
@@ -367,7 +383,14 @@ impl Resolver<'_> {
         (schema, public): (Schema, Schema),
         target: &mut Fields<'_>,
         arms: &mut Vec<Arm>,
-    ) -> bool {
+    ) {
+        let sections = self.sections.last_mut().expect("the sections of the arm");
+        let prerequisites = sections.uses.take().unwrap_or_default();
+        let bound = BoundArm {
+            sections: (sections.number, self.sections.len() - 1),
+            index: arms.len(),
+            once: matches!(occurrence, Occurrence::Required | Occurrence::Default(_)),
+        };
         let layouts = arm_layouts(&occurrence, &reader);
         let sources = self.reader_sources(&reader);
         let record = target.record;
@@ -376,20 +399,21 @@ impl Resolver<'_> {
             name: name.text().into(),
             field: self.declare_field(name, &schema, public, layouts, sources, target),
         });
-        if let (Some(arm), Occurrence::RequiredWhen(condition)) = (&target, &occurrence) {
-            self.add_requirement(condition, (record, arm.field));
+        if let Some(arm) = &target {
+            self.scopes.bind_arm(bound);
+            if let Occurrence::RequiredWhen(condition) = &occurrence {
+                self.add_requirement(condition, (record, arm.field));
+            }
         }
-        let named = target.is_some();
         arms.push(Arm {
             target,
             labels: head.labels,
             after: head.after,
             occurrence,
-            prerequisites: Vec::new(),
+            prerequisites: prerequisites.into_iter().collect(),
             reader: *reader,
             schema,
         });
-        named
     }
     /// `default VALUE` for a scalar `reader`, of the reader's type. Bounds
     /// are checked when the default is used.
@@ -543,183 +567,6 @@ impl Resolver<'_> {
 fn normalized(label: &str) -> String {
     let words: Vec<_> = label.split([' ', '\t']).filter(|w| !w.is_empty()).collect();
     words.join(" ").replace(" :", ":").replace(": ", ":")
-}
-/// The value bindings `reader` uses anywhere, including in readers and
-/// branches that might not run.
-fn reader_uses(reader: &Reader, uses: &mut Vec<Use>) {
-    match &reader.kind {
-        ReaderKind::Int {
-            lower,
-            upper,
-            adjustment,
-            ..
-        } => {
-            for bound in [lower, upper].into_iter().flatten() {
-                expression_uses(bound, uses);
-            }
-            if let Some(adjustment) = adjustment {
-                expression_uses(&adjustment.amount, uses);
-            }
-        }
-        ReaderKind::Float { lower, upper, .. } | ReaderKind::BigInt { lower, upper, .. } => {
-            for bound in [lower, upper].into_iter().flatten() {
-                expression_uses(bound, uses);
-            }
-        }
-        ReaderKind::Decimal { lower, upper, .. } => {
-            for limit in [lower, upper].into_iter().flatten() {
-                expression_uses(&limit.value, uses);
-            }
-        }
-        ReaderKind::Word
-        | ReaderKind::OneOf { .. }
-        | ReaderKind::Layouts(_)
-        | ReaderKind::Rest
-        | ReaderKind::Raw
-        | ReaderKind::Chars { .. } => {}
-        ReaderKind::Conditional {
-            condition,
-            then,
-            otherwise,
-        } => {
-            expression_uses(condition, uses);
-            reader_uses(then, uses);
-            reader_uses(otherwise, uses);
-        }
-        ReaderKind::Keyed(rows) => {
-            expression_uses(&rows.count, uses);
-            reader_uses(&rows.row, uses);
-        }
-        ReaderKind::Repeat { count, element, .. } => {
-            match count {
-                Count::Evaluated(expression) => expression_uses(expression, uses),
-                Count::Read(reader) => reader_uses(reader, uses),
-                Count::Open { .. } | Count::UntilBlank { .. } | Count::Sentinel { .. } => {}
-            }
-            reader_uses(element, uses);
-        }
-        ReaderKind::Line { element, .. } => reader_uses(element, uses),
-        ReaderKind::Matrix {
-            rows,
-            columns,
-            element,
-            layout,
-            ..
-        } => {
-            expression_uses(rows, uses);
-            expression_uses(columns, uses);
-            reader_uses(element, uses);
-            if let Some(layout) = layout {
-                expression_uses(&layout.selector, uses);
-            }
-        }
-        ReaderKind::Record(block) => {
-            for statement in &block.statements {
-                statement_uses(statement, uses);
-            }
-        }
-        ReaderKind::Pattern { pattern, .. } => pattern_uses(pattern, uses),
-        ReaderKind::Choice(choice) => {
-            for branch in &choice.branches {
-                if let Some(pattern) = &branch.pattern {
-                    pattern_uses(pattern, uses);
-                }
-                for statement in &branch.block.statements {
-                    statement_uses(statement, uses);
-                }
-            }
-        }
-        ReaderKind::Named(inner) => reader_uses(inner, uses),
-    }
-}
-fn pattern_uses(pattern: &Pattern, uses: &mut Vec<Use>) {
-    for item in &pattern.items {
-        if let PatternItem::Capture { reader, .. } = item {
-            reader_uses(reader, uses);
-        }
-    }
-}
-fn statement_uses(statement: &Statement, uses: &mut Vec<Use>) {
-    match statement {
-        Statement::Read { reader, .. } | Statement::Inline { reader, .. } => {
-            reader_uses(reader, uses);
-        }
-        Statement::Compute { expression, .. } => expression_uses(expression, uses),
-        Statement::Check { expression, at, .. } => {
-            expression_uses(expression, uses);
-            if let Some(at) = at {
-                expression_uses(at, uses);
-            }
-        }
-        Statement::Sections(sections) => {
-            for arm in &sections.arms {
-                reader_uses(&arm.reader, uses);
-                match &arm.occurrence {
-                    Occurrence::Keyed { lower, upper, .. } => {
-                        expression_uses(lower, uses);
-                        expression_uses(upper, uses);
-                    }
-                    Occurrence::RequiredWhen(condition) => expression_uses(condition, uses),
-                    _ => {}
-                }
-            }
-            if let Terminator::Line { pattern, .. } = &sections.terminator {
-                pattern_uses(pattern, uses);
-            }
-        }
-        Statement::Param(parameter) => {
-            reader_uses(&parameter.reader, uses);
-            if let Some(default) = &parameter.default {
-                expression_uses(default, uses);
-            }
-        }
-        Statement::Expect { .. } | Statement::LineOf { .. } | Statement::SkipBlankLines { .. } => {}
-    }
-}
-fn expression_uses(expression: &Expression, uses: &mut Vec<Use>) {
-    match &expression.kind {
-        E::Int(_) | E::BigInt(_) | E::Float(_) | E::Bool(_) | E::String(_) => {}
-        E::Binding { level, slot } => uses.push(Use {
-            level: *level,
-            slot: *slot,
-            span: expression.span,
-        }),
-        E::Field { base, .. } | E::Member { base, .. } => expression_uses(base, uses),
-        E::TagTest { operand, .. } => expression_uses(operand, uses),
-        E::Index { base, index, .. } => {
-            expression_uses(base, uses);
-            expression_uses(index, uses);
-        }
-        E::Unary { operand, .. } => expression_uses(operand, uses),
-        E::Binary { left, right, .. } => {
-            expression_uses(left, uses);
-            expression_uses(right, uses);
-        }
-        E::Call { argument, .. }
-        | E::Round { argument, .. }
-        | E::Present { argument, .. }
-        | E::Flatten { argument, .. } => {
-            expression_uses(argument, uses);
-        }
-        E::Comprehension {
-            source,
-            filter,
-            body,
-            ..
-        }
-        | E::Summation {
-            source,
-            filter,
-            body,
-            ..
-        } => {
-            expression_uses(source, uses);
-            if let Some(filter) = filter {
-                expression_uses(filter, uses);
-            }
-            expression_uses(body, uses);
-        }
-    }
 }
 /// The text of a numeric literal with its optional minus, as a reader would
 /// see it in the input, or `None` for any other literal.

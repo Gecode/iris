@@ -1,0 +1,7 @@
+sections until eof {
+  many a: "A" int
+  b: "B" {
+    type T = { check present(a) "m" }
+    check 1 > "s" "n"
+  }
+}

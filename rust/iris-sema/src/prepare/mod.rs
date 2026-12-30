@@ -940,6 +940,11 @@ struct Resolver<'a> {
     /// The number of records whose fields have been resolved so far, which
     /// identifies the record a field belongs to.
     records: usize,
+    /// The `sections` statements around the reader being resolved, which can
+    /// use the arms before its own.
+    sections: Vec<sections::OpenSections>,
+    /// The number of `sections` statements begun so far.
+    sections_opened: usize,
     /// The `required when` arms resolved so far, which facts can guarantee.
     requirements: facts::Requirements,
     /// The named boolean tests, by number.
@@ -979,6 +984,8 @@ impl<'a> Resolver<'a> {
             settings: Settings::default(),
             scopes: scope::Scopes::default(),
             records: 0,
+            sections: Vec::new(),
+            sections_opened: 0,
             requirements: facts::Requirements::default(),
             tests: Vec::new(),
             narrowed: HashSet::new(),

@@ -74,6 +74,16 @@ struct Typed {
   bool certain = false;
 };
 
+/// The section arm that binds a value
+struct BoundArm {
+  /// The number of its sections and their place among the open ones
+  std::size_t sections = 0;
+  std::size_t place = 0;
+  std::size_t index = 0;
+  /// Whether it occurs exactly once, or has a default
+  bool once = false;
+};
+
 /// A name bound in a scope: a value in a slot, or a named reader
 struct Entry {
   std::string_view name;
@@ -95,13 +105,19 @@ struct Entry {
   /// Whether an optional value is present in every instance that the checks
   /// before it accept
   bool certain = false;
+  /// The section arm that binds a value, if one does
+  std::optional<BoundArm> arm{};
 };
 
-/// A use of the value in `slot` of scope level `level` at `range`
-struct Use {
-  std::size_t level = 0;
-  std::size_t slot = 0;
-  Bytes range{};
+/// A `sections` statement whose arms are being prepared
+struct OpenSections {
+  /// Its number, which the values of its arms name it by
+  std::size_t number = 0;
+  /// Whether the reader or the key bounds of an arm are being prepared. A
+  /// `required when` condition is tested only when the sections close.
+  bool in_arm = false;
+  /// The earlier arms that this arm uses
+  Set<std::size_t> uses{};
 };
 
 /// The names of one scope level, which has a frame of values when reading
@@ -358,8 +374,12 @@ private:
   Node<PlanStmt> sections(const Stmt &stmt, const Target &target,
                           LineContext context);
   void terminator(const Stmt &stmt, PlanSections &plan, const Target &target);
-  Seq<Use> collect(const Arm &arm, PlanSections &plan, const Target &target,
-                   LineContext context);
+  void arm_of(const Arm &arm, PlanSections &plan, const Target &target,
+              LineContext context);
+  /// Note a use at `range` of the value `entry`. A use of an earlier arm in a
+  /// later arm of the same sections makes it a prerequisite, wherever in that
+  /// arm the use stands, also in a branch or a named reader that might not run
+  void use_arm(const Entry &entry, Bytes range);
   Node<PlanExpr> requirement(const Expr &expr, const Decision *&decision);
   void arm(const Arm &arm, PlanArm &plan, const Target &target,
            LineContext context);
@@ -371,11 +391,6 @@ private:
   [[nodiscard]] DefaultValue default_value(const Arm &arm,
                                            const PlanReader &reader) const;
   void disjoint(const PlanSections &plan) const;
-  /// `slots` has the slot of each arm that binds a value, in order, with the
-  /// index of the arm
-  void
-  prerequisites(Seq<PlanArm> &arms, const Seq<Seq<Use>> &uses,
-                const Seq<std::pair<std::size_t, std::size_t>> &slots) const;
   void commit(PlanSections &plan, Bytes literal) const;
 
   // Expressions (prepare_expressions.cpp)
@@ -514,10 +529,10 @@ private:
   /// The levels around the reader or expression being prepared, with named
   /// readers expanded
   std::size_t depth_ = 0;
-  /// The uses of values while `sections` collect them, which they do when
-  /// `collecting_` is not 0
-  Seq<Use> uses_;
-  std::size_t collecting_ = 0;
+  /// The `sections` statements around the reader being prepared, which can
+  /// use the arms before its own, and the number of those begun so far
+  Seq<OpenSections> sections_;
+  std::size_t sections_begun_ = 0;
   /// Whether the statements belong to an instance, and whether the
   /// expression belongs to a check, which relies on the checks before it
   bool in_instance_ = false;

@@ -1,0 +1,7 @@
+sections until eof {
+  optional a: "A" int
+  b: "B" {
+    x: int
+    check a > "s" "n"
+  }
+}

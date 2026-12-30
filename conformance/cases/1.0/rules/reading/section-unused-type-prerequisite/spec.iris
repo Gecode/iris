@@ -1,0 +1,7 @@
+sections until eof {
+  a: "A" int
+  b: "B" {
+    type T = [a] int
+    x: int
+  }
+}

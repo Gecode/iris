@@ -6,7 +6,7 @@ exercise it. Each section below matches one heading of
 [Values](../spec/1.0/values.md), [Reading](../spec/1.0/reading.md),
 [Operations](../spec/1.0/operations.md), [Data](../spec/1.0/data.md) and
 [Errors](../spec/1.0/errors.md). A row names one rule and some of the cases
-that test it, not every one. It has 271 rule rows in 36 sections.
+that test it, not every one. It has 273 rule rows in 36 sections.
 
 The kind of a case says where it comes from:
 
@@ -245,6 +245,7 @@ keeps its own [coverage map](COVERAGE.md).
 | Plain, optional and `many` arms occur once, at most once and in file order | [sections-7](cases/1.0/carried/structure/sections-7), [sections-8](cases/1.0/carried/structure/sections-8), [dimacs-col/five-cycle](../formats/dimacs-col/cases/five-cycle) | Format, Carried |
 | A missing arm fails at the terminator; a missing terminator takes precedence | [cases--section-missing](cases/1.0/spec-examples/cases--section-missing), [sections-5](cases/1.0/carried/structure/sections-5), [sections-6](cases/1.0/carried/structure/sections-6), [sections-2](cases/1.0/carried/structure/sections-2) | Example, Carried |
 | Prerequisites are checked at the header | [cases--section-order](cases/1.0/spec-examples/cases--section-order), [cases--matrix-before-dimension](cases/1.0/spec-examples/cases--matrix-before-dimension) | Example |
+| A reference in a type definition that nothing uses makes a prerequisite | [section-unused-type-prerequisite](cases/1.0/rules/reading/section-unused-type-prerequisite) | New |
 | Defaults settle at their first dependent header or at close | [cases--settled-late-default](cases/1.0/spec-examples/cases--settled-late-default), [cases--settled-late-comment](cases/1.0/spec-examples/cases--settled-late-comment), [cases--settled-packing](cases/1.0/spec-examples/cases--settled-packing) | Example |
 | `required when` arms are obligations at close | [tsplib/missing-weights](../formats/tsplib/cases/missing-weights), [cases--format-tsplib-missing](cases/1.0/spec-examples/cases--format-tsplib-missing), [cvrplib/explicit-four](../formats/cvrplib/cases/explicit-four) | Example, Format |
 | A repeated arm fails before its payload | [cases--section-duplicate](cases/1.0/spec-examples/cases--section-duplicate), [cases--malformed-known-section](cases/1.0/spec-examples/cases--malformed-known-section) | Example |
@@ -282,6 +283,7 @@ keeps its own [coverage map](COVERAGE.md).
 | The first problem in that scan is reported, also within one string; an unclosed string ends at its line | [source-first-character](cases/1.0/rules/reading/source-first-character), [source-string-before-character](cases/1.0/rules/reading/source-string-before-character), [string-first-character](cases/1.0/rules/reading/string-first-character), [string-escape-before-character](cases/1.0/rules/reading/string-escape-before-character) | New |
 | Syntax is validated before names, numbers and patterns, so a later syntax error wins | [syntax-before-name](cases/1.0/rules/operations/syntax-before-name), [syntax-before-number](cases/1.0/rules/operations/syntax-before-number), [syntax-before-pattern](cases/1.0/rules/operations/syntax-before-pattern) | New |
 | Other errors of the reader spec are reported in source order | [duplicate-before-number](cases/1.0/rules/operations/duplicate-before-number), [pattern-before-statement](cases/1.0/rules/operations/pattern-before-statement), [param-discard-before-error](cases/1.0/rules/values/param-discard-before-error) | New |
+| A use of an earlier section arm that can be absent or repeat is an error of the statement with the use | [section-use-before-type-error](cases/1.0/rules/operations/section-use-before-type-error), [section-use-within-statement](cases/1.0/rules/operations/section-use-within-statement), [type-error-before-section-use](cases/1.0/rules/operations/type-error-before-section-use) | New |
 | An integer literal beyond 64 bits still has type int, so a type error at an earlier operator comes first | [type-before-number](cases/1.0/rules/operations/type-before-number) | New |
 | The error of an earlier statement comes before one that a later statement puts into a definition; within a statement the earlier span comes first | [definition-before-use](cases/1.0/rules/operations/definition-before-use), [number-before-use](cases/1.0/rules/operations/number-before-use), [setting-before-use](cases/1.0/rules/operations/setting-before-use), [use-before-number](cases/1.0/rules/operations/use-before-number) | New |
 | An error in the body of `instances` comes before one in its key path | [instances-body-before-key](cases/1.0/rules/operations/instances-body-before-key) | New |

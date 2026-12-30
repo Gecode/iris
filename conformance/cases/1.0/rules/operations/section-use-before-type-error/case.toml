@@ -1,0 +1,5 @@
+# Derivation: The use of the repeated arm a in the type definition is an error of the check there,
+#   before the type error of the next statement, although nothing uses the type.
+operation = "parse"
+section = "spec/1.0/errors.md#errors-and-stops"
+source = "spec:spec/1.0/errors.md#errors-and-stops"

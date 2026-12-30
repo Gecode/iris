@@ -1,0 +1,4 @@
+# Derivation: Both errors are in the check. The use of the arm that may be absent comes first.
+operation = "parse"
+section = "spec/1.0/errors.md#errors-and-stops"
+source = "spec:spec/1.0/errors.md#errors-and-stops"

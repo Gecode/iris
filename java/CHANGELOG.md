@@ -27,6 +27,10 @@
   `check v is a` before `check v is b`, the first one decides the later
   conditions and the arm of v in the schema. The schema used to keep
   the last arm, although no result can pass both checks.
+- A use of an earlier section arm that can be absent or repeat is reported at
+  its place in source order. Any other error in the sections used to come
+  before it. In a type definition that nothing uses, it used to be
+  accepted, and a valid use there did not make the arm a prerequisite.
 - `ErrorCode` has `E_EXPORT_VALUE`, the code of a string that holds NUL in a
   dzn export.
 - `dev.gecode:iris` reads Iris 1.0 only, and `Spec.languageVersion()` returns

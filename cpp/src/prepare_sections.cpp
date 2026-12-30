@@ -81,20 +81,17 @@ Node<PlanStmt> Preparer::sections(const Stmt &stmt, const Target &target,
     made.until = stmt.until;
     made.skip_other = stmt.skip_other;
   });
-  Seq<Seq<Use>> uses;
-  Seq<std::pair<std::size_t, std::size_t>> slots;
   const std::size_t requirements = requirements_.size();
+  sections_.push_back({.number = sections_begun_++});
   for (const Arm &arm : stmt.arms) {
-    if (arm.name.text != "_")
-      slots.emplace_back(scopes_.back().values.size(), plan->arms.size());
-    uses.push_back(collect(arm, *plan, target, context));
+    arm_of(arm, *plan, target, context);
     const Seq<PlanLabel> &labels = plan->arms.back().labels;
     for (std::size_t label = 0; label < labels.size(); label++)
       plan->labels.add(labels[label].text, {plan->arms.size() - 1, label});
   }
+  sections_.pop_back();
   plan->labels.sort();
   disjoint(*plan);
-  prerequisites(plan->arms, uses, slots);
   // Facts that hold before the sections can decide a `required when`
   // condition, guaranteeing its field once the sections close
   require_decided(requirements, target);
@@ -121,10 +118,9 @@ void Preparer::terminator(const Stmt &stmt, PlanSections &plan,
   commit(plan, line.literal);
 }
 
-/// Prepare `arm` as the next arm of `plan`, and return the uses of values
-/// in it, which an enclosing arm that collects them has too
-Seq<Use> Preparer::collect(const Arm &arm, PlanSections &plan,
-                           const Target &target, LineContext context) {
+/// Prepare `arm` as the next arm of `plan`, with the earlier arms that it uses
+void Preparer::arm_of(const Arm &arm, PlanSections &plan, const Target &target,
+                      LineContext context) {
   const Depth depth(depth_);
   // The condition of `required when` is evaluated as the sections close, so
   // the arms it uses are no prerequisites
@@ -132,20 +128,41 @@ Seq<Use> Preparer::collect(const Arm &arm, PlanSections &plan,
   const Decision *decision = nullptr;
   if (arm.modifier == ArmModifier::RequiredWhen)
     required = requirement(*arm.condition, decision);
-  Seq<Use> outer = std::exchange(uses_, {});
-  collecting_++;
+  const std::size_t place = sections_.size() - 1;
+  sections_[place].in_arm = true;
+  const std::size_t index = plan.arms.size();
   PlanArm &prepared = plan.arms.emplace_back();
   this->arm(arm, prepared, target, context);
-  collecting_--;
   prepared.condition = std::move(required);
-  if ((decision != nullptr) && !prepared.name.empty())
+  OpenSections &open = sections_[place];
+  open.in_arm = false;
+  prepared.prerequisites.assign(open.uses.begin(), open.uses.end());
+  open.uses.clear();
+  if (prepared.name.empty())
+    return;
+  Entry &entry = scopes_.back().entries.back();
+  entry.arm = {.sections = open.number,
+               .place = place,
+               .index = index,
+               .once = (prepared.occurrence == Occurrence::Required) ||
+                       (prepared.occurrence == Occurrence::Default)};
+  if (decision != nullptr)
     require({.condition = decision,
              .record = target.record,
              .node = prepared.column});
-  Seq<Use> own = std::exchange(uses_, std::move(outer));
-  if (collecting_ > 0)
-    uses_.insert(uses_.end(), own.begin(), own.end());
-  return own;
+}
+
+void Preparer::use_arm(const Entry &entry, Bytes range) {
+  if (!entry.arm || (entry.arm->place >= sections_.size()))
+    return;
+  OpenSections &open = sections_[entry.arm->place];
+  if (!open.in_arm || (open.number != entry.arm->sections))
+    return;
+  if (!entry.arm->once)
+    fail(ErrorCode::SourceContext,
+         "a section arm can only use an earlier arm that occurs exactly once",
+         range);
+  open.uses.insert(entry.arm->index);
 }
 
 /// Prepare the condition `expr` of `required when`, and set how facts
@@ -387,36 +404,6 @@ void Preparer::disjoint(const PlanSections &plan) const {
     fail(ErrorCode::SourceDuplicate,
          "this label overlaps an earlier label of these sections",
          plan.arms[first->first].labels[first->second].range);
-}
-
-/// Record the earlier arms that each arm uses, which must occur exactly
-/// once: required, or with a default
-void Preparer::prerequisites(
-    Seq<PlanArm> &arms, const Seq<Seq<Use>> &uses,
-    const Seq<std::pair<std::size_t, std::size_t>> &slots) const {
-  for (std::size_t index = 0; index < arms.size(); index++) {
-    Seq<std::size_t> &prerequisites = arms[index].prerequisites;
-    for (const Use &use : uses[index]) {
-      if (use.level != level())
-        continue;
-      const auto bound = std::ranges::lower_bound(
-          slots, use.slot, {}, &std::pair<std::size_t, std::size_t>::first);
-      if ((bound == slots.end()) || (bound->first != use.slot))
-        continue;
-      const std::size_t earlier = bound->second;
-      const Occurrence occurrence = arms[earlier].occurrence;
-      if ((occurrence != Occurrence::Required) &&
-          (occurrence != Occurrence::Default))
-        fail(ErrorCode::SourceContext,
-             "a section arm can only use an earlier arm that occurs exactly "
-             "once",
-             use.range);
-      prerequisites.push_back(earlier);
-    }
-    std::ranges::sort(prerequisites);
-    const auto repeated = std::ranges::unique(prerequisites);
-    prerequisites.erase(repeated.begin(), repeated.end());
-  }
 }
 
 /// Decide how a line commits to the terminator of `plan`, whose pattern is

@@ -120,6 +120,9 @@ impl Resolver<'_> {
             }
             K::Name => {
                 let name = self.name(tokens[0].text(), span(node))?;
+                if let ExpressionKind::Binding { level, slot } = name.kind {
+                    self.use_arm(level, slot, name.span)?;
+                }
                 self.refer_value(tokens[0].text_range(), &name);
                 return Ok(name);
             }

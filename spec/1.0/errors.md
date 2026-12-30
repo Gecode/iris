@@ -20,12 +20,15 @@ its error comes before a forbidden character on a later line. Within a string
 the first forbidden character, control character or invalid escape wins.
 
 After syntax, statements are validated in source order, also those of a block,
-and the first statement with an error gives the error. A use of a named reader
-can put an error into its definition, for example a nested line. That error
-belongs to the statement with the use, so it comes after every error of the
-statements before that one, although its span is earlier. Within a statement a
-malformed pattern or an unrepresentable number comes after another error whose
-span starts before it. The key path of `instances` is validated after the body.
+and the first statement with an error gives the error. This includes a use of an
+earlier section arm that can be absent or occur more than once: the statement
+with the use has the error, also inside a type definition that nothing uses. A
+use of a named reader can put an error into its definition, for example a
+nested line. That error belongs to the statement with the use, so it comes
+after every error of the statements before that one, although its span is
+earlier. Within a statement a malformed pattern or an unrepresentable number
+comes after another error whose span starts before it. The key path of
+`instances` is validated after the body.
 
 ## Structured errors
 

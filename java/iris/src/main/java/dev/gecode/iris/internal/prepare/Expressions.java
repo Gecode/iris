@@ -416,8 +416,10 @@ final class Expressions {
     Plan.Root root;
     Type type;
     switch (binding) {
-      case Scope.Field(int depth, Shape shape) -> {
-        preparer.use(depth, head);
+      case Scope.Field(int depth, Shape shape, Preparer.BoundArm arm) -> {
+        if (arm != null) {
+          preparer.use(arm, head.region());
+        }
         root = new Plan.FieldRoot(depth, head.text(), shape);
         type = shape;
       }

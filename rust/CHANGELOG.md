@@ -450,6 +450,10 @@
   `check v is a` before `check v is b`, the first one decides the later
   conditions and the arm of v in the schema. The schema used to show v
   without any arm, although no result can pass both checks.
+- A use of an earlier section arm that can be absent or repeat is reported at
+  its place in source order. Any other error in the sections used to come
+  before it. In a type definition that nothing uses, it used to be
+  accepted, and a valid use there did not make the arm a prerequisite.
 - A failed check's `context` lists, after the elements of its enclosing
   binders, the input values that computed dynamic subscripts on the selected
   path, in evaluation order and without repeats: `check m[k][j] > 0` fails

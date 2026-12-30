@@ -8,6 +8,7 @@ use super::{
     LineContext, Reader, Schema,
     facts::{Alias, FactList, Path, Step, tightest},
     readers::LayoutTree,
+    sections::BoundArm,
 };
 use gecode_iris_syntax::SyntaxNode;
 use std::{collections::HashMap, sync::Arc};
@@ -34,6 +35,8 @@ pub(super) struct Known {
     /// Whether an optional value is present in every instance that the
     /// checks before it accept.
     pub certain: bool,
+    /// The section arm that binds the value.
+    pub arm: Option<BoundArm>,
 }
 #[derive(Default)]
 struct Scope {
@@ -161,6 +164,12 @@ impl Scopes {
     /// `known` describes.
     pub fn keep(&mut self, slot: usize, known: Known) {
         self.scopes.last_mut().expect("a scope").known[slot] = known;
+    }
+    /// Note that `arm` binds the last value of the innermost scope.
+    pub fn bind_arm(&mut self, arm: BoundArm) {
+        let scope = self.scopes.last_mut().expect("a scope");
+        let known = scope.known.last_mut().expect("the value of the arm");
+        known.arm = Some(arm);
     }
     /// The record field that stores the value with number `value`, if a
     /// field does.

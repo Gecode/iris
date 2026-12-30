@@ -921,9 +921,7 @@ Typed Preparer::path(const Expr &expr) {
 Typed Preparer::start(const Expr &expr, const Entry &entry, std::size_t level) {
   if (entry.definition)
     fail(ErrorCode::SourceType, "a reader is not a value", expr.head.range);
-  if (collecting_ > 0)
-    uses_.push_back(
-        {.level = level, .slot = entry.slot, .range = expr.head.range});
+  use_arm(entry, expr.head.range);
   Typed typed{.expr = make_filled<PlanExpr>([&](PlanExpr &made) {
                 made.kind = PlanExprKind::Path;
                 made.range = expr.range;

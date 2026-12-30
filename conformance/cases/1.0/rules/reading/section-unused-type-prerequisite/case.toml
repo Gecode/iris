@@ -1,0 +1,4 @@
+# Derivation: The type definition in the reader of b refers to a, so a is a prerequisite of b,
+#   although nothing uses the type.
+section = "spec/1.0/reading.md#sections"
+source = "spec:spec/1.0/reading.md#sections"
