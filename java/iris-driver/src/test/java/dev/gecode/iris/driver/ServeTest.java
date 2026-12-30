@@ -28,6 +28,10 @@ class ServeTest {
 
   @Test
   void answersEachRequestOnOneLine(@TempDir Path directory) throws IOException {
+    checkAnswers(directory);
+  }
+
+  private static void checkAnswers(Path directory) throws IOException {
     String spec = quoted(Files.writeString(directory.resolve("\u00e9.iris"), "param k: word\n"));
     String input = quoted(Files.writeString(directory.resolve("input"), ""));
     String read =
@@ -40,6 +44,19 @@ class ServeTest {
     assertTrue(answers.get(1).startsWith("{\"status\":0,"), answers.get(1));
     assertTrue(answers.get(2).startsWith("{\"status\":2,\"stdout\":\"\","), answers.get(2));
     assertEquals(answers.get(1), answers.get(3));
+  }
+
+  /** A request is UTF-8 in any locale, such as that of Windows, which decodes the command line. */
+  @Test
+  void takesArgumentsAsSpelledInAnyLocale(@TempDir Path directory) throws IOException {
+    String property = "sun.jnu.encoding";
+    String encoding = System.getProperty(property);
+    System.setProperty(property, "Cp1252");
+    try {
+      checkAnswers(directory);
+    } finally {
+      System.setProperty(property, encoding);
+    }
   }
 
   @Test

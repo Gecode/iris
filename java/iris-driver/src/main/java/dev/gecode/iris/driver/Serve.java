@@ -39,7 +39,7 @@ public final class Serve {
       var out = new ByteArrayOutputStream();
       var err = new ByteArrayOutputStream();
       int status =
-          Driver.run(
+          Driver.runExact(
               Json.strings(line).toArray(String[]::new), out, new PrintStream(err, true, UTF_8));
       String answer = Json.answer(status, out.toString(UTF_8), err.toString(UTF_8));
       answers.write(answer.getBytes(UTF_8));

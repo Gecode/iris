@@ -52,7 +52,19 @@ public final class Driver {
    * @return the exit status of the protocol
    */
   static int run(String[] args, OutputStream out, PrintStream err) {
-    return run(args, out, err, (path, libraries) -> Spec.parse(readFile(path), path, libraries));
+    return run(args, out, err, Driver::load);
+  }
+
+  /**
+   * Runs the request {@code args} like {@link #run(String[], OutputStream, PrintStream)}, where the
+   * arguments do not come from the command line, so that no locale has changed them.
+   */
+  static int runExact(String[] args, OutputStream out, PrintStream err) {
+    return run(args, out, err, Driver::load, (exact, index) -> exact[index]);
+  }
+
+  private static Spec load(String path, List<Library> libraries) throws IOException {
+    return Spec.parse(readFile(path), path, libraries);
   }
 
   /**
@@ -68,9 +80,14 @@ public final class Driver {
    * @return the exit status of the protocol
    */
   public static int run(String[] args, OutputStream out, PrintStream err, SpecLoader loader) {
+    return run(args, out, err, loader, CommandLine::utf8);
+  }
+
+  private static int run(
+      String[] args, OutputStream out, PrintStream err, SpecLoader loader, Text text) {
     Response response;
     try {
-      response = respond(Request.of(args), loader);
+      response = respond(Request.of(args, text), loader);
     } catch (Misuse e) {
       err.println("iris-driver: " + e.getMessage());
       return MISUSE;
@@ -95,6 +112,12 @@ public final class Driver {
       err.println("iris-driver: " + e);
       return HOST_FAILURE;
     }
+  }
+
+  /** Gives the argument at an index as the caller spelled it. */
+  @FunctionalInterface
+  private interface Text {
+    String of(String[] args, int index);
   }
 
   /** Returns the stop document of a resource stop or of a file that cannot be read. */
@@ -200,7 +223,7 @@ public final class Driver {
         "usage: iris-driver parse|read|read_all|catalog|dzn SPEC [INPUT] [--params JSON]"
             + " [--version V] [--selector JSON] [--library FILE]... [--format json|dzn]";
 
-    static Request of(String[] args) {
+    static Request of(String[] args, Text text) {
       if (args.length < 2) {
         throw new Misuse(USAGE);
       }
@@ -230,7 +253,7 @@ public final class Driver {
         String value = args[k + 1];
         switch (option) {
           case "--version" -> version = value;
-          case "--params" -> params = params(operation, CommandLine.utf8(args, k + 1));
+          case "--params" -> params = params(operation, text.of(args, k + 1));
           case "--format" -> {
             if (operation != Operation.CATALOG || !(value.equals("json") || value.equals("dzn"))) {
               throw new Misuse("--format json|dzn is only valid for catalog");
@@ -243,7 +266,7 @@ public final class Driver {
             if (operation != Operation.READ && operation != Operation.DZN) {
               throw new Misuse("--selector is only valid for read and dzn");
             }
-            selector = selector(CommandLine.utf8(args, k + 1));
+            selector = selector(text.of(args, k + 1));
           }
           case "--library" -> libraries.add(value);
           default -> throw new Misuse("unknown option or extra argument: " + option);
