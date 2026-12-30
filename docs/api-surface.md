@@ -391,7 +391,7 @@ The module `dev.gecode.iris` exports `dev.gecode.iris` and
 `ApiTest` asserts that every other package is under
 `dev.gecode.iris.internal.` and that no export is qualified. The exported
 package `dev.gecode.iris` has 26 public top-level types; `dev.gecode.iris.build`
-has 61 public types in 78 files. Under `internal` are 52 files.
+has 63 public types in 81 files. Under `internal` are 52 files.
 
 - `CanonicalJson` is internal (`java/iris/src/main/java/dev/gecode/iris/internal/read/CanonicalJson.java:10`),
   but the exported API offers canonical JSON through `Data.toJson()`
@@ -424,9 +424,9 @@ which are also expressions. [The README](../java/README.md) describes the API.
 |---|---|---|---|---|---|---|
 | `Spec`, `Data`, `Entry`, `Value`, `ValueType`, `Params` | `dev/gecode/iris/Spec.java:36`, `Data.java:42`, `Params.java:23` | hosts | Stable | module export | The data API | Language version per design-019 |
 | `IrisException`, `IrisError`, `ErrorCode`, `Location` | `IrisException.java:23`, `IrisError.java:9`, `ErrorCode.java:8` | hosts | Stable | — | Errors | none; `ErrorCode` can gain constants, and its Javadoc asks for a `default` branch |
-| `Field`, `Fields`, `Values`, `RecordReader` | `Field.java:17`, `Fields.java:43`, `Values.java:13`, `RecordReader.java:35` | views, processor | Stable | — | Typed access and records | none found |
+| `Field`, `Fields`, `Values`, `RecordReader` | `Field.java:16`, `Fields.java:44`, `Values.java:13`, `RecordReader.java:39` | views, processor | Stable | — | Typed access and records | none found |
 | `dev.gecode.iris.internal.*` | 52 files | the library | Internal | not exported (already) | — | none; the README says that class-path access is unsupported |
-| `dev.gecode.iris.build` | 78 files | hosts, Kotlin DSL | See [section 5](#5-builders-and-generated-code) | separate exported package | Builder choice | — |
+| `dev.gecode.iris.build` | 81 files | hosts, Kotlin DSL | See [section 5](#5-builders-and-generated-code) | separate exported package | Builder choice | — |
 
 ### 3.6 Kotlin
 
@@ -437,15 +437,16 @@ compiles in explicit API mode (`java/build-logic/src/main/kotlin/iris.kotlin-con
 so every public declaration says so. `checkDependencies` allows only the
 Kotlin standard library and `dev.gecode:iris`.
 
-The builder has 340 public top-level declarations in six files: the factories
-of handles in `Handles.kt` (92) and of readers in `Readers.kt` (109), operators
-and functions in `Expressions.kt` (110), openings of blocks in `Openings.kt`
-(16), the receivers of blocks in `Scopes.kt` (6), and `irisBuilder`,
-`irisSpec` and parameters in `Spec.kt` (7). It has no handle or reader class of
-its own: signatures name those of `dev.gecode.iris.build`, so Kotlin's builder
-cannot be more stable than Java's. Views take their factories from Java's
-`Fields` and need nothing of the builder. The
-design is in [builders.md](builders.md#kotlin).
+The builder has 402 public top-level declarations in eight files: the factories
+of handles in `Handles.kt` (92) and of readers in `Readers.kt` (113), operators
+and functions in `Expressions.kt` (112), numbers and `Int` variables as operands
+in `Numbers.kt` (51), openings of blocks in `Openings.kt` (17), the receivers of
+blocks in `Scopes.kt` (6), `irisBuilder`, `irisSpec` and parameters in `Spec.kt`
+(7), and aliases for the readers of one value in `Types.kt` (4). It has no
+handle or reader class of its own: signatures name those of
+`dev.gecode.iris.build`, so Kotlin's builder cannot be more stable than Java's.
+Views take their factories from Java's `Fields` and need nothing of the builder.
+The design is in [builders.md](builders.md#kotlin).
 
 The data extensions are 33 declarations in six files: access and
 kinds in `Access.kt` and `Kinds.kt`, bulk conversions and sequences in
@@ -461,7 +462,7 @@ The first row of the table below is of 0.1.
 | Item | Where | Used by | Proposed tier | Marker or mechanism | Reason | Change needed before 1.0 (candidate) |
 |---|---|---|---|---|---|---|
 | Data extensions: `Value.get`, `toIntArray`, `toLongArray`, `toDoubleArray`, `asSequence`, `leaves`, `Data.asSequence`, `Map.toParams` | `Extensions.kt:16`–`80` | hosts | Stable | — | Thin and follows the Java data API | none found |
-| `dev.gecode.iris.kotlin.build` | 6 files | hosts | Decide after Kotlin trials, see [section 5](#5-builders-and-generated-code) | `@RequiresOptIn` if unstable | It sits on the Java builder | — |
+| `dev.gecode.iris.kotlin.build` | 8 files | hosts | Decide after Kotlin trials, see [section 5](#5-builders-and-generated-code) | `@RequiresOptIn` if unstable | It sits on the Java builder | — |
 
 ### 3.7 The annotation processor
 
@@ -519,7 +520,7 @@ offers today; "none" means the operation does not exist in that API.
 | Access by name and path | `Data::value(name, path)`, `int`, `ints`, `value.rs:171`–`182` | `data[name]` (whole value), `ints(name, *path)`, `_native.pyi:69`, `:76` | `int`, `float`, `string`, `ints`, `value(name, path)`, `data.ts:85`–`134` | `at`, `integer`, `number`, `text`, `ints`, `floats`, `data.hpp:579`–`598` | `Data.get(name)`, `Value.get(i)`, `Value.java:42` | Python copies a whole value into Python objects |
 | Rectangular numeric arrays as one sequence | `Value::leaves` (row-major leaves, no shape check), `value.rs:258` | `array()` gives a numpy array when numpy is present and the array is rectangular, `_native.pyi:79` | one row only: `ints`, `bigInts`, `data.ts:107`, `:115` | `flat_ints<D>`, `flat_floats<D>` with extents, `data.hpp:120` | one row only: `longs`, `doubles`, `Value.java:221`, `:227` | [Idea entry](1.0-ideas.md#give-every-implementation-flat-access-to-rectangular-numeric-arrays) |
 | Checked narrowing of integers | none | not needed | none | `narrow<T>` for values, spans and flat arrays, with the value, its indices and the call site in the error, `data.hpp:403` | `Value.ints()` narrows a one-dimensional array with `Math.toIntExact`, whose error names neither the index nor the entry, `Value.java:86`; Kotlin's `Value.toIntArray()`, `Extensions.kt:24`. In 1.0 `getInt` and `toIntArray` throw `NarrowingException` with the value and its path, and Kotlin shares them | [Idea entry](1.0-ideas.md#give-every-implementation-checked-integer-narrowing-where-it-applies) |
-| Typed handles | `Handle`, `Data::get`, `handle.rs:391`, `:417` | `Field`, `data[field]`, in `gecode_iris.build` | `Handle`, `data.get`, `handle.ts:23`, `data.ts:150` | `iris::Field`, `data.get`, `handle.hpp:340` | `Field`, `Data.get(Field)`, `Field.java:17`; records through `RecordReader`, `RecordReader.java:35` | Java alone reads records; Python's handle type is in the builder module |
+| Typed handles | `Handle`, `Data::get`, `handle.rs:391`, `:417` | `Field`, `data[field]`, in `gecode_iris.build` | `Handle`, `data.get`, `handle.ts:23`, `data.ts:150` | `iris::Field`, `data.get`, `handle.hpp:340` | `Field`, `Data.get(Field)`, `Field.java:16`; records through `RecordReader`, `RecordReader.java:39` | Java alone reads records; Python's handle type is in the builder module |
 | Integers | `i64` | `int` | `number` from −(2^53−1) to 2^53−1, throwing outside it, or `bigint` through `bigInt` and `bigInts` | `std::int64_t` | `long` | Big integers depend on design-014 ([ADR 0014](adr/0014-integers-beyond-64-bits.md)) |
 | Canonical JSON of data | `Data::to_json` returns bytes and a `serde_json::Error`, `json.rs:9` | `to_json() -> str`, `_native.pyi:89` | `toJSON(): string`, `data.ts:181` (D5) | none in the library | `Data.toJson()`, `Data.java:87` | C++ has none; TypeScript's name collides with `JSON.stringify` |
 | Canonical JSON of an error | `Error::to_json`, `json.rs:92` | `Error.to_json()`, `_error.py:109` | `IrisError.toJSON()`, `errors.ts:98` | none in the library | `IrisError.toJson()`, `IrisError.java:29` | C++ has none |
@@ -1253,10 +1254,10 @@ needs `requires static` for the processor; and a module that exports views needs
   that the data does not have, or of another type, is an
   `IllegalArgumentException` that names both. The compiler catches a reader of
   another value type than the handle's, and Java's own `==` between handles as
-  a condition. It catches neither a wrong depth nor a wrong path, and nothing
-  reports a reader that no statement uses.
-- Friction: the table in [builders.md](builders.md#friction-in-the-format-builders)
-  lists what is left. The paths far from their statements weighed most; `under`
+  a condition. It catches neither a wrong depth nor a wrong path. Error Prone
+  reports a reader that no statement uses, and javac does not.
+- Friction: [builders.md](builders.md#friction-in-the-format-builders) says how
+  the API answers it. The paths far from their statements weighed most; `under`
   shortens those of a group, and `build()` still checks each.
 
 **Proposed opt-in.** Document a provisional status of the package
