@@ -30,6 +30,7 @@
 #include <expected>
 #include <memory_resource>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -470,58 +471,70 @@ public:
     for (const Assignment &assignment : assignments) {
       out_ += assignment.name;
       out_ += " = ";
-      const detail::Seq<Value> values = gather(root, assignment.steps);
+      const std::span<const Step> steps(assignment.steps);
       switch (assignment.source) {
       case SourceKind::Value:
-        element(assignment.element, values.front());
+        visit(root, steps,
+              [&](const Value &value) { element(assignment.element, value); });
         break;
-      case SourceKind::Array: {
-        const Value &array = values.front();
-        list(array.size(),
-             [&](std::size_t i) { element(assignment.element, array[i]); });
+      case SourceKind::Array:
+        visit(root, steps, [&](const Value &array) {
+          list(array.size(),
+               [&](std::size_t i) { element(assignment.element, array[i]); });
+        });
         break;
-      }
       case SourceKind::Matrix:
-        matrix(values.front());
+        visit(root, steps, [&](const Value &value) { matrix(value); });
         break;
       case SourceKind::Offsets: {
         std::size_t total = 0;
-        list(values.size() + 1, [&](std::size_t i) {
+        work_.charge();
+        out_ += "[0";
+        visit(root, steps, [&](const Value &array) {
           work_.charge();
-          if (i > 0)
-            total += values[i - 1].size();
+          total += array.size();
+          out_ += ", ";
           integer(static_cast<std::int64_t>(total));
         });
+        out_ += ']';
         break;
       }
-      case SourceKind::Column:
-        list(values.size(),
-             [&](std::size_t i) { element(assignment.element, values[i]); });
+      case SourceKind::Column: {
+        bool first = true;
+        out_ += '[';
+        visit(root, steps, [&](const Value &value) {
+          if (!first)
+            out_ += ", ";
+          first = false;
+          element(assignment.element, value);
+        });
+        out_ += ']';
         break;
+      }
       }
       out_ += ";\n";
     }
   }
 
 private:
-  /// Return the values that `steps` reach from `root`, in order
-  detail::Seq<Value> gather(const Value &root, const Steps &steps) {
-    detail::Seq<Value> values{root};
-    for (const Step &step : steps) {
-      detail::Seq<Value> next;
-      for (const Value &value : values) {
-        if (!step.each) {
-          next.push_back(field_of(value, step.position));
-          continue;
-        }
-        for (const Value element : value) {
-          work_.charge();
-          next.push_back(element);
-        }
-      }
-      values = std::move(next);
+  /// Give `write` each value that `steps` reach from `value`, in order
+  template <class Write>
+  void visit(const Value &value, std::span<const Step> steps,
+             const Write &write) {
+    if (steps.empty()) {
+      write(value);
+      return;
     }
-    return values;
+    const Step &step = steps.front();
+    steps = steps.subspan(1);
+    if (!step.each) {
+      visit(field_of(value, step.position), steps, write);
+      return;
+    }
+    for (const Value element : value) {
+      work_.charge();
+      visit(element, steps, write);
+    }
   }
 
   /// Write `[a, b, ...]` of `size` items, each by `item`

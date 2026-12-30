@@ -713,6 +713,23 @@ name = label
   check(memory.outstanding() == 0, "all memory of dzn returned");
 }
 
+/// dzn is written from the columns: its text is shorter than the column of
+/// values, and nothing else grows with the data
+void writes_dzn_from_columns() {
+  std::string input;
+  for (std::size_t i = 0; i < 20000; i++)
+    input += "5 ";
+  CountingResource memory;
+  const iris::Data data =
+      iris::Spec::parse("rows: [20000] { x: int, ys: [0] int }\n",
+                        "column.iris", {}, memory)
+          .read_text(input, "column");
+  const std::size_t largest = memory.largest();
+  const std::pmr::string dzn = data.dzn();
+  check(dzn.contains("rows_x = [5, 5, "), "the column of a record");
+  check(memory.largest() == largest, "no list of the values of a column");
+}
+
 } // namespace
 
 // The replacements of the global allocation functions, named as the
@@ -860,6 +877,7 @@ int main() {
     run("uses_default_resource", uses_default_resource);
     run("reads_on_threads", reads_on_threads);
     run("exports_dzn_with_resource", exports_dzn_with_resource);
+    run("writes_dzn_from_columns", writes_dzn_from_columns);
     run("sets_params_safely", sets_params_safely);
     if constexpr (!moves_allocate)
       run("keeps_params_on_failure", keeps_params_on_failure);
