@@ -41,10 +41,10 @@ public final class BuildDimacsCol {
               edges,
               "e",
               many(),
-              block(() -> {
+              () -> {
                 read(u, node);
                 read(v, node);
-              }));
+              });
           arm(weights, "n", keyed(range(1, nodes), atLeast(1).withDefault(1)));
         });
     check(size(edges).eq(n), "wrong number of edges");

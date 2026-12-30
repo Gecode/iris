@@ -67,18 +67,17 @@ final class SpecBuilder {
         jobs,
         array(
             n,
-            line(
-                block(() -> {
-                  read(jobsM, intType());
-                  read(
-                      jobsSteps,
-                      array(
-                          jobsM,
-                          block(() -> {
-                            read(jobsStepsMachine, atLeast(0).below(jobsM));
-                            read(jobsStepsDuration, atLeast(0));
-                          })));
-                }))));
+            line(() -> {
+              read(jobsM, intType());
+              read(
+                  jobsSteps,
+                  array(
+                      jobsM,
+                      () -> {
+                        read(jobsStepsMachine, atLeast(0).below(jobsM));
+                        read(jobsStepsDuration, atLeast(0));
+                      }));
+            })));
   }
 
   public static void main(String[] args) {
@@ -555,16 +554,16 @@ fn deep_blocks_are_methods() {
     let open: String = (0..5).map(|level| format!("b{level}: {{\n")).collect();
     let deep = format!("p: int\nlet l = p + 1\n{open}v: 0..<l\n{}", "}\n".repeat(5));
     assert_statements(&[
-        (&deep, &["read(b0B1B2B3, block(() -> b3Body(l)));"]),
+        (&deep, &["read(b0B1B2B3, () -> b3Body(l));"]),
         (
             &deep,
             &[
                 "private static void b3Body(IntExpr l) {",
                 "  read(",
                 "      b0B1B2B3B4,",
-                "      block(() -> {",
+                "      () -> {",
                 "        read(b0B1B2B3B4V, atLeast(0).below(l));",
-                "      }));",
+                "      });",
                 "}",
             ],
         ),

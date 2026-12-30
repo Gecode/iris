@@ -70,7 +70,7 @@ public final class BuildJobshop {
               until("{} {}", capture(nJobs, atLeast(1)), capture(nMachines, atLeast(1))),
               skipOther(),
               () -> arm(name, "instance", optional(), word()));
-          read(jobs, array(nJobs, line(block(BuildJobshop::job))));
+          read(jobs, array(nJobs, line(BuildJobshop::job)));
         });
   }
 
@@ -79,10 +79,10 @@ public final class BuildJobshop {
         steps,
         array(
             nMachines,
-            block(() -> {
+            () -> {
               read(machine, atLeast(0).below(nMachines));
               read(duration, atLeast(0));
-            })));
+            }));
     check(distinct(machine), "a job uses a machine twice");
   }
 

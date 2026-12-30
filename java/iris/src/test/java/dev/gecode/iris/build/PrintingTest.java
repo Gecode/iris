@@ -427,6 +427,119 @@ class PrintingTest {
         });
   }
 
+  /** A statement, an arm, a line and an array take the body of a record without {@code block}. */
+  @Test
+  void aBodyStandsForTheReaderOfARecord() {
+    var n = intField("n");
+    Runnable x = () -> read(intField("x"), intType());
+    prints(
+        """
+        type T = {
+          x: int
+        }
+        n: int
+        a: {
+          m: int
+        }
+        _: {
+          x: int
+        }
+        b: line {
+          m: int
+        }
+        c: [n] {
+          m: int
+        }
+        d: [2] line {
+          m: int
+        }
+        sections until "END" {
+          e: "E" {
+            m: int
+          }
+          f: "F" | "G" {
+            m: int
+          }
+          g: after "H" {
+            m: int
+          }
+          optional h: "I" {
+            m: int
+          }
+          optional i: "J" | "K" {
+            m: int
+          }
+          optional j: after "L" {
+            m: int
+          }
+          _: "M" {
+            x: int
+          }
+          _: "N" | "O" {
+            x: int
+          }
+          _: after "P" {
+            x: int
+          }
+          optional _: "Q" {
+            x: int
+          }
+          optional _: "R" | "S" {
+            x: int
+          }
+          optional _: after "U" {
+            x: int
+          }
+        }
+        k: line [1..] {
+          m: int
+        }
+        o: line [] {
+          m: int
+        }
+        p: [until blank] line {
+          m: int
+        }
+        q: [until blank or eof] line {
+          m: int
+        }
+        """,
+        () -> {
+          defineType("T", x);
+          read(n, intType());
+          read(recordField("a"), m("a"));
+          discard(x);
+          read(recordField("b"), line(m("b")));
+          read(record1("c"), array(n, m("c")));
+          read(record1("d"), array(2, line(m("d"))));
+          sections(
+              until("END"),
+              () -> {
+                arm(recordField("e"), "E", m("e"));
+                arm(recordField("f"), labels("F", "G"), m("f"));
+                arm(recordField("g"), after("H"), m("g"));
+                arm(optional(recordField("h")), "I", optional(), m("h"));
+                arm(optional(recordField("i")), labels("J", "K"), optional(), m("i"));
+                arm(optional(recordField("j")), after("L"), optional(), m("j"));
+                discardArm("M", x);
+                discardArm(labels("N", "O"), x);
+                discardArm(after("P"), x);
+                discardArm("Q", optional(), x);
+                discardArm(labels("R", "S"), optional(), x);
+                discardArm(after("U"), optional(), x);
+              });
+          read(record1("k"), line(array(atLeast(1), m("k"))));
+          read(record1("o"), line(openArray(m("o"))));
+          read(record1("p"), arrayUntilBlank(line(m("p"))));
+          read(record1("q"), arrayUntilBlankOrEof(line(m("q"))));
+        });
+  }
+
+  /** The body of a record that has a field {@code m}. */
+  private static Runnable m(String record) {
+    return () -> read(dynamic(record + ".m"), intType());
+  }
+
   /** The type of a sum follows from its lambda, also where the local's type is inferred. */
   @Test
   void aLocalCanNameTheSumOfAComprehension() {

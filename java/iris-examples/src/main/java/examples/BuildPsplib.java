@@ -90,12 +90,11 @@ public final class BuildPsplib {
         array(
             jobs,
             i ->
-                line(
-                    block(() -> {
-                      jobNumber(precedenceId, i);
-                      read(successors, array(atLeast(0).below(jobs), range(2, jobs)));
-                      check(distinct(successors), "duplicate successor");
-                    }))));
+                line(() -> {
+                  jobNumber(precedenceId, i);
+                  read(successors, array(atLeast(0).below(jobs), range(2, jobs)));
+                  check(distinct(successors), "duplicate successor");
+                })));
     IntExpr sink = jobs.minus(1);
     check(size(precedence.at(sink).get(successors)).eq(0), "sink has successors");
 
@@ -103,11 +102,11 @@ public final class BuildPsplib {
     var labels =
         defineType(
             "ResourceLabels",
-            block(() -> {
+            () -> {
               resourceLabels("R", renewable);
               resourceLabels("N", nonrenewable);
               resourceLabels("D", doubly);
-            }));
+            });
     readLine("REQUESTS/DURATIONS:");
     readLine(() -> {
       expect("jobnr.");
@@ -121,12 +120,11 @@ public final class BuildPsplib {
         array(
             jobs,
             i ->
-                line(
-                    block(() -> {
-                      jobNumber(requestId, i);
-                      read(duration, count);
-                      read(demand, array(resources, count));
-                    }))));
+                line(() -> {
+                  jobNumber(requestId, i);
+                  read(duration, count);
+                  read(demand, array(resources, count));
+                })));
     check(
         requests.at(0).get(duration).eq(0).and(requests.at(sink).get(duration).eq(0)),
         "nonzero endpoint");

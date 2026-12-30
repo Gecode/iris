@@ -59,14 +59,14 @@ class CallSitesTest {
     Runnable job =
         () -> {
           read(m, atLeast(0));
-          read(record2("jobs.steps"), array(m, block(step)));
+          read(record2("jobs.steps"), array(m, step));
           at[0] = next();
           check(distinct(machine), "machine used twice");
         };
     Spec spec =
         spec(() -> {
           read(n, atLeast(1));
-          read(record1("jobs"), array(n, line(block(job))));
+          read(record1("jobs"), array(n, line(job)));
         });
     IrisException failure = readFails(spec, "1\n2 0 4 0 3\n");
     assertEquals(ErrorCode.E_CHECK_FAILED, failure.code());
@@ -301,10 +301,10 @@ class CallSitesTest {
               optional(recordField("box")),
               "BOX",
               optional(),
-              block(() -> {
+              () -> {
                 e.next("w: int");
                 read(optional(intField("box.w")), intType());
-              }));
+              });
         };
     Runnable body =
         () -> {

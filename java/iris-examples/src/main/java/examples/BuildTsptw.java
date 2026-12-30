@@ -39,12 +39,11 @@ public final class BuildTsptw {
         nodes,
         array(
             n,
-            line(
-                block(() -> {
-                  read(ready, time);
-                  read(due, time);
-                  checkAt(ready.le(due), due, "window closes before it opens");
-                }))));
+            line(() -> {
+              read(ready, time);
+              read(due, time);
+              checkAt(ready.le(due), due, "window closes before it opens");
+            })));
     check(nodes.at(0).get(ready).eq(0), "depot must open at zero");
   }
 

@@ -75,12 +75,12 @@ public final class BuildWcnf {
         clauses,
         array(
             n,
-            block(() -> {
+            () -> {
               read(weight, weights);
               read(literals, arrayUntil(0, range(vars.neg(), vars)));
               compute(hard, weight.eq(top));
               check(weight.le(top), "weight above top");
-            })));
+            }));
     var soft = over(clauses).filter(clause -> clause.get(hard).not());
     check(soft.sum(clause -> clause.get(weight)).lt(top), "soft weights reach top");
     check(sum(weight).lt(TOTAL_BOUND), "total weight too large");
@@ -89,16 +89,15 @@ public final class BuildWcnf {
   private static void current(Scalar<ValueKind.BigInt> weights) {
     read(
         clauses,
-        openArray(
-            block(() -> {
-              read(
-                  cost,
-                  choice(() -> {
-                    when("h", "hard", () -> {});
-                    otherwise("soft", () -> read(softWeight, weights));
-                  }));
-              read(literals, arrayUntil(0, intType()));
-            })));
+        openArray(() -> {
+          read(
+              cost,
+              choice(() -> {
+                when("h", "hard", () -> {});
+                otherwise("soft", () -> read(softWeight, weights));
+              }));
+          read(literals, arrayUntil(0, intType()));
+        }));
     var soft = over(clauses).filter(clause -> clause.get(cost).is("soft"));
     check(
         soft.sum(clause -> clause.get(cost).get(softWeight)).lt(TOTAL_BOUND),

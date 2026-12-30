@@ -47,10 +47,10 @@ import org.jspecify.annotations.Nullable;
  *           STEPS,
  *           array(
  *               JOBS,
- *               line(array(MACHINES, block(() -> {
+ *               line(array(MACHINES, () -> {
  *                 read(MACHINE, atLeast(0).below(MACHINES));
  *                 read(DURATION, atLeast(0));
- *               })))));
+ *               }))));
  *     });
  * }
  *
@@ -1261,6 +1261,16 @@ public final class Iris {
   }
 
   /**
+   * Reads a record into a field: {@code name: { ... }}.
+   *
+   * @param field the handle of the field
+   * @param body makes the statements of the block
+   */
+  public static void read(Entry<? super ValueKind.Record, ?, ?> field, Runnable body) {
+    read(field, block(body));
+  }
+
+  /**
    * Reads something that the result does not keep: {@code _: reader}. The handles of the fields in
    * it have paths that start at the record that it reads.
    *
@@ -1270,6 +1280,16 @@ public final class Iris {
     StackTraceElement site = Site.caller();
     Block block = statement("_: ", site);
     reader.body.write(block, Place.DETACHED, site);
+  }
+
+  /**
+   * Reads a record and does not keep it: {@code _: { ... }}. The handles of the fields in it have
+   * paths that start at the record.
+   *
+   * @param body makes the statements of the block
+   */
+  public static void discard(Runnable body) {
+    discard(block(body));
   }
 
   /**
@@ -1319,6 +1339,18 @@ public final class Iris {
    */
   public static <K extends ValueKind> Reader<K> defineType(String name, Reader<K> reader) {
     return new Reader<>(type(name, reader));
+  }
+
+  /**
+   * Names a reader of a record: {@code type name = { ... }}. The handles of the fields in it have
+   * paths that start at the record.
+   *
+   * @param name the name
+   * @param body makes the statements of the block
+   * @return the reader by its name
+   */
+  public static Reader<ValueKind.Record> defineType(String name, Runnable body) {
+    return defineType(name, block(body));
   }
 
   /**
@@ -1590,6 +1622,83 @@ public final class Iris {
   }
 
   /**
+   * Reads a section as a record: {@code name: "label" { ... }}.
+   *
+   * @param field the handle of the field
+   * @param label the label
+   * @param body makes the statements of the block
+   */
+  public static void arm(Entry<? super ValueKind.Record, ?, ?> field, String label, Runnable body) {
+    arm(field, label, block(body));
+  }
+
+  /**
+   * Reads a section as a record: {@code name: "label" | "alias" { ... }}.
+   *
+   * @param field the handle of the field
+   * @param labels the labels
+   * @param body makes the statements of the block
+   */
+  public static void arm(
+      Entry<? super ValueKind.Record, ?, ?> field, Labels labels, Runnable body) {
+    arm(field, labels, block(body));
+  }
+
+  /**
+   * Reads the lines after a label as a record: {@code name: after "label" { ... }}.
+   *
+   * @param field the handle of the field
+   * @param labels the labels, as {@link #after after} makes them
+   * @param body makes the statements of the block
+   */
+  public static void arm(
+      Entry<? super ValueKind.Record, ?, ?> field, AfterLabels labels, Runnable body) {
+    arm(field, labels, block(body));
+  }
+
+  /**
+   * Reads a section as a record: {@code optional name: "label" { ... }}.
+   *
+   * @param field the handle of the field
+   * @param label the label
+   * @param occurs how often the section occurs
+   * @param body makes the statements of the block
+   */
+  public static void arm(
+      Entry<? super ValueKind.Record, ?, ?> field, String label, Occurs occurs, Runnable body) {
+    arm(field, label, occurs, block(body));
+  }
+
+  /**
+   * Reads a section as a record: {@code optional name: "label" | "alias" { ... }}.
+   *
+   * @param field the handle of the field
+   * @param labels the labels
+   * @param occurs how often the section occurs
+   * @param body makes the statements of the block
+   */
+  public static void arm(
+      Entry<? super ValueKind.Record, ?, ?> field, Labels labels, Occurs occurs, Runnable body) {
+    arm(field, labels, occurs, block(body));
+  }
+
+  /**
+   * Reads the lines after a label as a record: {@code optional name: after "label" { ... }}.
+   *
+   * @param field the handle of the field
+   * @param labels the labels, as {@link #after after} makes them
+   * @param occurs how often the section occurs
+   * @param body makes the statements of the block
+   */
+  public static void arm(
+      Entry<? super ValueKind.Record, ?, ?> field,
+      AfterLabels labels,
+      Occurs occurs,
+      Runnable body) {
+    arm(field, labels, occurs, block(body));
+  }
+
+  /**
    * Reads a section that occurs once and that the result does not keep: {@code _: "label" payload}.
    *
    * @param label the label
@@ -1652,6 +1761,72 @@ public final class Iris {
    */
   public static void discardArm(AfterLabels labels, Occurs occurs, Reader<?> reader) {
     section(null, labels.text(), occurs, reader);
+  }
+
+  /**
+   * Reads a section as a record and does not keep it: {@code _: "label" { ... }}.
+   *
+   * @param label the label
+   * @param body makes the statements of the block
+   */
+  public static void discardArm(String label, Runnable body) {
+    discardArm(label, block(body));
+  }
+
+  /**
+   * Reads a section as a record and does not keep it: {@code _: "label" | "alias" { ... }}.
+   *
+   * @param labels the labels
+   * @param body makes the statements of the block
+   */
+  public static void discardArm(Labels labels, Runnable body) {
+    discardArm(labels, block(body));
+  }
+
+  /**
+   * Reads the lines after a label as a record and does not keep it: {@code _: after "label" { ...
+   * }}.
+   *
+   * @param labels the labels, as {@link #after after} makes them
+   * @param body makes the statements of the block
+   */
+  public static void discardArm(AfterLabels labels, Runnable body) {
+    discardArm(labels, block(body));
+  }
+
+  /**
+   * Reads a section as a record and does not keep it: {@code optional _: "label" { ... }}.
+   *
+   * @param label the label
+   * @param occurs how often the section occurs
+   * @param body makes the statements of the block
+   */
+  public static void discardArm(String label, Occurs occurs, Runnable body) {
+    discardArm(label, occurs, block(body));
+  }
+
+  /**
+   * Reads a section as a record and does not keep it: {@code optional _: "label" | "alias" { ...
+   * }}.
+   *
+   * @param labels the labels
+   * @param occurs how often the section occurs
+   * @param body makes the statements of the block
+   */
+  public static void discardArm(Labels labels, Occurs occurs, Runnable body) {
+    discardArm(labels, occurs, block(body));
+  }
+
+  /**
+   * Reads the lines after a label as a record and does not keep it: {@code optional _: after
+   * "label" { ... }}.
+   *
+   * @param labels the labels, as {@link #after after} makes them
+   * @param occurs how often the section occurs
+   * @param body makes the statements of the block
+   */
+  public static void discardArm(AfterLabels labels, Occurs occurs, Runnable body) {
+    discardArm(labels, occurs, block(body));
   }
 
   private static void section(
@@ -2356,6 +2531,10 @@ public final class Iris {
   /**
    * {@return {@code { ... }}, a reader of a record}
    *
+   * <p>A statement, an arm, a line and an array take the body itself: {@code array(n, line(() -> {
+   * ... }))}. This form is for the other places of a reader, as in {@code array(n, i -> block(() ->
+   * { ... }))} and in the branches of {@link #ifThenElse ifThenElse}.
+   *
    * @param body makes the statements of the block, which run when a statement uses the reader
    */
   public static Reader<ValueKind.Record> block(Runnable body) {
@@ -2373,6 +2552,15 @@ public final class Iris {
       block.text("line ");
       reader.body.write(block, place, site);
     });
+  }
+
+  /**
+   * {@return {@code line { ... }}, a reader of a record on one line}
+   *
+   * @param body makes the statements of the block, which run when a statement uses the reader
+   */
+  public static Reader<ValueKind.Record> line(Runnable body) {
+    return line(block(body));
   }
 
   /**
@@ -2474,6 +2662,16 @@ public final class Iris {
   }
 
   /**
+   * {@return {@code [count] { ... }}, a reader of an array of records}
+   *
+   * @param count the number of records
+   * @param body makes the statements of the block, which run when a statement uses the reader
+   */
+  public static Reader<ValueKind.Record> array(IntOperand count, Runnable body) {
+    return array(count, block(body));
+  }
+
+  /**
    * {@return {@code [count] reader}, a reader of an array}
    *
    * @param <K> the kind of its elements
@@ -2482,6 +2680,16 @@ public final class Iris {
    */
   public static <K extends ValueKind> Reader<K> array(long count, Reader<K> element) {
     return array(Terms.literal(count), element);
+  }
+
+  /**
+   * {@return {@code [count] { ... }}, a reader of an array of records}
+   *
+   * @param count the number of records
+   * @param body makes the statements of the block, which run when a statement uses the reader
+   */
+  public static Reader<ValueKind.Record> array(long count, Runnable body) {
+    return array(count, block(body));
   }
 
   /**
@@ -2558,6 +2766,17 @@ public final class Iris {
   }
 
   /**
+   * {@return {@code [range] { ... }}, a reader of an array of records up to the end of the line,
+   * whose length is in a range}
+   *
+   * @param length the range of its length
+   * @param body makes the statements of the block, which run when a statement uses the reader
+   */
+  public static Reader<ValueKind.Record> array(IntRange length, Runnable body) {
+    return array(length, block(body));
+  }
+
+  /**
    * {@return {@code [] reader}, a reader of an array up to the end of the line or of the input}
    *
    * @param <K> the kind of its elements
@@ -2565,6 +2784,16 @@ public final class Iris {
    */
   public static <K extends ValueKind> Reader<K> openArray(Reader<K> element) {
     return prefixed("[] ", element);
+  }
+
+  /**
+   * {@return {@code [] { ... }}, a reader of an array of records up to the end of the line or of
+   * the input}
+   *
+   * @param body makes the statements of the block, which run when a statement uses the reader
+   */
+  public static Reader<ValueKind.Record> openArray(Runnable body) {
+    return openArray(block(body));
   }
 
   /**
@@ -2578,6 +2807,15 @@ public final class Iris {
   }
 
   /**
+   * {@return {@code [until blank] { ... }}, a reader of an array of records up to a blank line}
+   *
+   * @param body makes the statements of the block, which run when a statement uses the reader
+   */
+  public static Reader<ValueKind.Record> arrayUntilBlank(Runnable body) {
+    return arrayUntilBlank(block(body));
+  }
+
+  /**
    * {@return {@code [until blank or eof] reader}, a reader of an array up to a blank line or the
    * end of the input}
    *
@@ -2586,6 +2824,16 @@ public final class Iris {
    */
   public static <K extends ValueKind> Reader<K> arrayUntilBlankOrEof(Reader<K> element) {
     return prefixed("[until blank or eof] ", element);
+  }
+
+  /**
+   * {@return {@code [until blank or eof] { ... }}, a reader of an array of records up to a blank
+   * line or the end of the input}
+   *
+   * @param body makes the statements of the block, which run when a statement uses the reader
+   */
+  public static Reader<ValueKind.Record> arrayUntilBlankOrEof(Runnable body) {
+    return arrayUntilBlankOrEof(block(body));
   }
 
   /**

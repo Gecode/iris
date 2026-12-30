@@ -29,6 +29,10 @@
   interface.
 - `under("nodes")` gives the factories of handles below a path in the Java and
   Kotlin builders: `under("nodes").float1("x")` is `float1("nodes.x")`.
+- In the Java builder a statement, an arm, `line` and the arrays of records take
+  the body of a record itself: `read(jobs, array(n, line(() -> { ... })))`.
+  `block(() -> { ... })` stays for a lambda or an `ifThenElse` that returns the
+  reader.
 - `after` marks the label of an arm, as in the text of the reader spec:
   `arm(rows, after("rows"), array(height, line(intType())))`. It used to wrap the
   reader. A default or `keyed` over a range after such a label does not compile.

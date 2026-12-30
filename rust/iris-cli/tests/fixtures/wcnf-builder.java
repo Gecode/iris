@@ -53,14 +53,14 @@ final class SpecBuilder {
                     formulaClauses,
                     array(
                         formulaN,
-                        block(() -> {
+                        () -> {
                           read(formulaClausesWeight, weight);
                           read(
                               formulaClausesLiterals,
                               arrayUntil(0, range(formulaVars.neg(), formulaVars)));
                           compute(formulaClausesHard, formulaClausesWeight.eq(formulaTop));
                           check(formulaClausesWeight.le(formulaTop), "weight above top");
-                        })));
+                        }));
                 check(
                     over(formulaClauses)
                         .filter(c -> c.get(formulaClausesHard).not())
@@ -76,11 +76,10 @@ final class SpecBuilder {
               () -> {
                 read(
                     formulaClauses,
-                    openArray(
-                        block(() -> {
-                          read(formulaClausesCost, choice(() -> costBody(weight)));
-                          read(formulaClausesLiterals, arrayUntil(0, intType()));
-                        })));
+                    openArray(() -> {
+                      read(formulaClausesCost, choice(() -> costBody(weight)));
+                      read(formulaClausesLiterals, arrayUntil(0, intType()));
+                    }));
                 check(
                     over(formulaClauses)
                         .filter(c -> c.get(formulaClausesCost).is("soft"))

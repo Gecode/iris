@@ -26,19 +26,18 @@ final class SpecBuilder {
         jobs,
         array(
             n,
-            line(
-                block(() -> {
-                  read(jobsM, atLeast(0));
-                  read(
-                      jobsSteps,
-                      array(
-                          jobsM,
-                          block(() -> {
-                            read(jobsStepsMachine, atLeast(0).below(jobsM));
-                            read(jobsStepsDuration, atLeast(0));
-                          })));
-                  check(distinct(jobsStepsMachine), "machine used twice");
-                }))));
+            line(() -> {
+              read(jobsM, atLeast(0));
+              read(
+                  jobsSteps,
+                  array(
+                      jobsM,
+                      () -> {
+                        read(jobsStepsMachine, atLeast(0).below(jobsM));
+                        read(jobsStepsDuration, atLeast(0));
+                      }));
+              check(distinct(jobsStepsMachine), "machine used twice");
+            })));
   }
 
   public static void main(String[] args) {

@@ -893,8 +893,10 @@ record compares arrays by identity. `Value` is a sealed interface of records, so
 an exhaustive `switch` with record patterns takes a choice or a dynamic field
 apart.
 
-Readers are values, `array(n, line(block(() -> { ... })))`, which nest as their
-Iris text does. google-java-format lays out the code. The job shop format, as
+Readers are values, `array(n, line(() -> { ... }))`, which nest as their Iris
+text does. A line, an array, a statement and an arm take the body of a record
+itself, and `block(() -> { ... })` is its reader where a lambda or a condition
+gives one. google-java-format lays out the code. The job shop format, as
 `JobshopTest` in `java/iris` builds and reads it:
 
 ```java
@@ -929,7 +931,7 @@ final class Jobshop {
                   until("{} {}", capture(nJobs, atLeast(1)), capture(nMachines, atLeast(1))),
                   skipOther(),
                   () -> arm(name, "instance", optional(), word()));
-              read(jobs, array(nJobs, line(block(Jobshop::job))));
+              read(jobs, array(nJobs, line(Jobshop::job)));
             });
       });
 
@@ -938,10 +940,10 @@ final class Jobshop {
         steps,
         array(
             nMachines,
-            block(() -> {
+            () -> {
               read(machine, atLeast(0).below(nMachines));
               read(duration, atLeast(0));
-            })));
+            }));
     check(distinct(machine), "a job uses a machine twice");
   }
 }
@@ -1028,7 +1030,6 @@ decides the builder's stability.
 | Friction | Proposal |
 |---|---|
 | **`import static Iris.*`.** A method of the class hides every imported method of its name: a private `decimal(Data, IntField<Long>)` in `BuildBinpack` made `decimal(1)` a type error that names the private method. | Say so in the Javadoc of `Iris`, with the qualified call `Iris.decimal(1)` as the way out. The statements need the import, so there is no better default. |
-| **Nested lambdas.** A table is `array(n, line(block(() -> { ... })))`, and google-java-format indents the body by 14 columns, so bodies move to methods for their layout alone. | `line(Runnable)` and `array(count, Runnable)` for a record body, beside `readLine(Runnable)`: `array(n, line(() -> { ... }))`. |
 | **Unused readers.** A reader is a value, so `array(3, intType());` without `read` around it compiles and adds nothing to the spec. No check reports it. | An annotation `@CheckReturnValue` in `dev.gecode.iris.build` on the factories of readers and expressions, which Error Prone reads by its simple name. |
 
 Five more were settled in task v1-005. A null handle, as a static field gives

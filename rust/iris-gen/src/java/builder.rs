@@ -113,6 +113,34 @@ fn nodes(nodes: Vec<tree::Node>) -> Vec<Node> {
     nodes.into_iter().map(node).collect()
 }
 
+/// The arguments of the call `name`. An array, a line and a statement take the
+/// body of a record in place of its reader.
+fn reader_arguments(name: &str, mut arguments: Vec<tree::Node>) -> Vec<Node> {
+    if matches!(
+        name,
+        "read"
+            | "discard"
+            | "defineType"
+            | "line"
+            | "array"
+            | "openArray"
+            | "arrayUntilBlank"
+            | "arrayUntilBlankOrEof"
+    ) {
+        let last = arguments.pop().map(record_body);
+        arguments.extend(last);
+    }
+    nodes(arguments)
+}
+
+/// The body of `block(body)`, and any other reader as it is.
+fn record_body(reader: tree::Node) -> tree::Node {
+    match reader {
+        tree::Node::Call("block", mut arguments) => arguments.pop().expect("a block has a body"),
+        reader => reader,
+    }
+}
+
 fn node(tree: tree::Node) -> Node {
     match tree {
         tree::Node::Name(name) => Node::Atom(name),
@@ -120,7 +148,7 @@ fn node(tree: tree::Node) -> Node {
         tree::Node::Packing(packing) => {
             Node::Atom(format!("Layout.Packing.{}", packing_name(packing)))
         }
-        tree::Node::Call(name, arguments) => Node::call(name, nodes(arguments)),
+        tree::Node::Call(name, arguments) => Node::call(name, reader_arguments(name, arguments)),
         tree::Node::Chain(first, steps) => steps.into_iter().fold(node(*first), step),
         tree::Node::Lambda(parameter, value) => Node::Lambda(parameter, Box::new(node(*value))),
         tree::Node::Body(block) => body(block),
@@ -178,7 +206,7 @@ fn statements(block: Vec<tree::Statement>) -> Vec<layout::Statement> {
 
 fn statement(statement: tree::Statement) -> Statement {
     match statement {
-        tree::Statement::Call(name, arguments) => call(name, nodes(arguments)),
+        tree::Statement::Call(name, arguments) => call(name, reader_arguments(name, arguments)),
         tree::Statement::Local(name, value) => Statement::Local(name, node(value)),
         tree::Statement::Arm(arm) => {
             let name = if arm.field.is_some() {
@@ -199,7 +227,7 @@ fn statement(statement: tree::Statement) -> Statement {
             let mut arguments: Vec<Node> = arm.field.into_iter().map(node).collect();
             arguments.extend(labels);
             arguments.extend(arm.occurs.map(node));
-            arguments.push(node(arm.payload));
+            arguments.push(node(record_body(arm.payload)));
             call(name, arguments)
         }
         tree::Statement::Sections {

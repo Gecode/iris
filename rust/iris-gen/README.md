@@ -439,7 +439,7 @@ adds. `final class SpecBuilder` has a constant for each handle of a result,
 which its `static Builder specBuilder()` uses, and a `main` that prints the
 spec. The constants are the view's, with the same names, types and paths. A
 statement that reads a field passes its handle and a reader made of nested
-calls, as in `read(jobs, array(n, line(block(() -> { ... }))))`. A `let`, a
+calls, as in `read(jobs, array(n, line(() -> { ... })))`. A `let`, a
 type and an index are local variables, which the lambdas capture. The events
 are walked with a loop and a stack of open blocks, so nothing recurses with the
 spec.
