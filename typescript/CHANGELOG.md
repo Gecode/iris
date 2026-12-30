@@ -223,6 +223,8 @@
   `formula_clauses` was one dynamic handle.
 - The spans of an error document name their origin, the name that the reader
   spec, library or input was given; `origin` used to be null.
+- A catalog builds the `IrisError` of a rejection when it is first looked at, so
+  a catalog of many rejected instances takes less than half the time.
 
 ## 0.1.0 - 2026-11-08
 

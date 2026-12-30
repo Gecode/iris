@@ -280,6 +280,9 @@ test("a catalog lists keys and rejections", () => {
   assert.equal(rejection.code, "E-CHECK-FAILED");
   assert.equal(rejection.instance, 1);
   assert.deepEqual([rejection.inputSpan?.origin, rejection.inputSpan?.start], ["in.txt", 6]);
+  // Built when first looked at, and once.
+  assert.equal(catalog.at(1)?.rejection, rejection);
+  assert.equal({ ...catalog.at(1) }.rejection, rejection);
   const document = JSON.parse(catalog.toCanonicalJSON());
   assert.deepEqual(document.catalog[1].rejection, JSON.parse(rejection.toCanonicalJSON()));
   const ints = Spec.parse("instances key id {\n  id: int\n}\n").catalog("9007199254740993\n");

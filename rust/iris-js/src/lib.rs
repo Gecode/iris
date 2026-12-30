@@ -58,7 +58,9 @@ pub mod transfer;
 use gecode_iris_core::{
     Data, Error, Failure, HostError, InstanceKey, Library, Params, ReadOptions, Selector, Spec,
 };
+use serde::Serialize;
 use serde_json::json;
+use std::borrow::Cow;
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -163,23 +165,25 @@ impl SpecHandle {
             .catalog_with_options(input, origin, &to_params(params)?, &read_options(max_work))
             .map_err(failure_envelope)?;
         let document = catalog.to_json().map_err(internal)?;
-        let entries: Vec<_> = catalog
+        let entries = catalog
             .entries()
             .iter()
             .map(|entry| {
-                let key = entry.key().map(|key| match key {
-                    InstanceKey::Int(value) => json!({"int": value.to_string()}),
-                    InstanceKey::String(value) => json!({"string": value}),
-                });
-                let rejection = entry.rejection().map(language_envelope).transpose()?;
-                Ok(json!({"index": entry.index(), "key": key, "rejection": rejection}))
+                Ok(Entry {
+                    index: entry.index(),
+                    key: entry.key().map(|key| match key {
+                        InstanceKey::Int(value) => Key::Int(value.to_string()),
+                        InstanceKey::String(value) => Key::String(value),
+                    }),
+                    rejection: entry.rejection().map(Envelope::new).transpose()?,
+                })
             })
             .collect::<Result<_, String>>()?;
-        Ok(json!({
-            "document": String::from_utf8_lossy(&document),
-            "entries": entries,
+        serde_json::to_string(&Entries {
+            document: String::from_utf8_lossy(&document),
+            entries,
         })
-        .to_string())
+        .map_err(internal)
     }
 
     /// The schema of the record that a read returns, in the layout of
@@ -364,10 +368,9 @@ fn transfer_failure(error: transfer::TransferError) -> String {
 /// The envelope of a failure of gecode-iris-core.
 pub(crate) fn failure_envelope(failure: Failure) -> String {
     match failure {
-        Failure::Language(error) => match language_envelope(&error) {
-            Ok(envelope) => envelope.to_string(),
-            Err(error) => error,
-        },
+        Failure::Language(error) => Envelope::new(&error)
+            .and_then(|envelope| serde_json::to_string(&envelope).map_err(internal))
+            .unwrap_or_else(|failure| failure),
         Failure::Host(error @ HostError::ResourceLimit) => stop("work", &error.to_string()),
         Failure::Host(error @ HostError::Nesting(_)) => stop("nesting", &error.to_string()),
         Failure::Host(error @ HostError::Cancelled) => stop("cancelled", &error.to_string()),
@@ -376,16 +379,48 @@ pub(crate) fn failure_envelope(failure: Failure) -> String {
     }
 }
 
-fn language_envelope(error: &Error) -> Result<serde_json::Value, String> {
-    let document = error.to_json().map_err(internal)?;
-    Ok(json!({
-        "kind": "language",
-        "document": String::from_utf8_lossy(&document),
-        "diagnostic": error.to_string(),
-        "statement": error
-            .owner()
-            .or_else(|| error.spec_span().map(|span| span.start)),
-    }))
+/// The JSON of [`SpecHandle::catalog`].
+#[derive(Serialize)]
+struct Entries<'a> {
+    document: Cow<'a, str>,
+    entries: Vec<Entry<'a>>,
+}
+
+#[derive(Serialize)]
+struct Entry<'a> {
+    index: u64,
+    key: Option<Key<'a>>,
+    rejection: Option<Envelope>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "lowercase")]
+enum Key<'a> {
+    Int(String),
+    String(&'a str),
+}
+
+/// The language envelope of an error.
+#[derive(Serialize)]
+struct Envelope {
+    kind: &'static str,
+    document: String,
+    diagnostic: String,
+    statement: Option<usize>,
+}
+
+impl Envelope {
+    fn new(error: &Error) -> Result<Self, String> {
+        let document = error.to_json().map_err(internal)?;
+        Ok(Self {
+            kind: "language",
+            document: String::from_utf8(document).map_err(internal)?,
+            diagnostic: error.to_string(),
+            statement: error
+                .owner()
+                .or_else(|| error.spec_span().map(|span| span.start)),
+        })
+    }
 }
 
 pub(crate) fn internal(error: impl std::fmt::Display) -> String {

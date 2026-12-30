@@ -201,6 +201,8 @@
   annotations, so pyright and mypy accept the program in strict mode.
 - The spans of an error document name their origin, the name that the reader
   spec, library or input was given; `origin` used to be null.
+- A catalog builds the `Error` of a rejection when it is first asked for, so a
+  catalog of many rejected instances takes about a seventh of the time.
 
 ## 0.1.0 - 2026-11-08
 

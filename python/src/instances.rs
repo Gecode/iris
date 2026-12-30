@@ -1,11 +1,12 @@
 //! The whole-file results: every instance of a file, and the catalog of its
 //! instances.
 use crate::{data::PyData, error, schema, view::Held};
-use gecode_iris::{Catalog, InstanceKey, Instances};
+use gecode_iris::{Catalog, CatalogEntry, InstanceKey, Instances};
 use pyo3::{
     IntoPyObjectExt,
     exceptions::{PyIndexError, PyRuntimeError},
     prelude::*,
+    sync::PyOnceLock,
     types::{PyIterator, PyList},
 };
 use std::sync::Arc;
@@ -66,7 +67,7 @@ impl PyInstances {
 /// `CatalogEntry`. It holds no instance data.
 #[pyclass(name = "Catalog", module = "gecode_iris", frozen, sequence)]
 pub struct PyCatalog {
-    catalog: Catalog,
+    catalog: Arc<Catalog>,
     entries: Vec<Py<PyCatalogEntry>>,
 }
 
@@ -98,33 +99,19 @@ impl PyCatalog {
 }
 
 impl PyCatalog {
-    /// Builds the entries, with each rejection as a `gecode_iris.Error`
-    /// whose call site `call_sites` names for a built spec.
+    /// The entries of `catalog`, whose rejections have the call sites that
+    /// `call_sites` names for a built spec.
     pub fn new(py: Python<'_>, catalog: Catalog, call_sites: Option<&Py<PyAny>>) -> PyResult<Self> {
-        let entries = catalog
-            .entries()
-            .iter()
-            .map(|entry| {
-                let key = entry
-                    .key()
-                    .map(|key| match key {
-                        InstanceKey::Int(value) => value.into_py_any(py),
-                        InstanceKey::String(value) => value.into_py_any(py),
-                    })
-                    .transpose()?;
-                let rejection = entry
-                    .rejection()
-                    .map(|rejection| error::error_object(py, rejection, call_sites))
-                    .transpose()?
-                    .map(Bound::unbind);
-                Py::new(
-                    py,
-                    PyCatalogEntry {
-                        index: entry.index(),
-                        key,
-                        rejection,
-                    },
-                )
+        let catalog = Arc::new(catalog);
+        let entries = (0..catalog.len())
+            .map(|at| {
+                let entry = PyCatalogEntry {
+                    catalog: Arc::clone(&catalog),
+                    at,
+                    call_sites: call_sites.map(|sites| sites.clone_ref(py)),
+                    rejection: PyOnceLock::new(),
+                };
+                Py::new(py, entry)
             })
             .collect::<PyResult<_>>()?;
         Ok(Self { catalog, entries })
@@ -134,9 +121,18 @@ impl PyCatalog {
 /// One instance of a `Catalog`.
 #[pyclass(name = "CatalogEntry", module = "gecode_iris", frozen)]
 pub struct PyCatalogEntry {
-    index: u64,
-    key: Option<Py<PyAny>>,
-    rejection: Option<Py<PyAny>>,
+    /// The catalog that holds the entry, at `at`.
+    catalog: Arc<Catalog>,
+    at: usize,
+    call_sites: Option<Py<PyAny>>,
+    /// The error object, built when it is first asked for.
+    rejection: PyOnceLock<Py<PyAny>>,
+}
+
+impl PyCatalogEntry {
+    fn entry(&self) -> &CatalogEntry {
+        &self.catalog.entries()[self.at]
+    }
 }
 
 #[pymethods]
@@ -144,37 +140,43 @@ impl PyCatalogEntry {
     /// The zero-based index of the instance in the input.
     #[getter]
     fn index(&self) -> u64 {
-        self.index
+        self.entry().index()
     }
 
     /// The instance's key, an `int` or a `str`, or `None` without a key
     /// path or when the key's optional value is absent.
     #[getter]
-    fn key(&self, py: Python<'_>) -> Option<Py<PyAny>> {
-        self.key.as_ref().map(|key| key.clone_ref(py))
+    fn key(&self, py: Python<'_>) -> PyResult<Option<Py<PyAny>>> {
+        self.entry()
+            .key()
+            .map(|key| match key {
+                InstanceKey::Int(value) => value.into_py_any(py),
+                InstanceKey::String(value) => value.into_py_any(py),
+            })
+            .transpose()
     }
 
     /// The instance's first failed check as a `gecode_iris.Error`, or `None`
     /// when every check held.
     #[getter]
-    fn rejection(&self, py: Python<'_>) -> Option<Py<PyAny>> {
+    fn rejection(&self, py: Python<'_>) -> PyResult<Option<Py<PyAny>>> {
+        let Some(rejection) = self.entry().rejection() else {
+            return Ok(None);
+        };
         self.rejection
-            .as_ref()
-            .map(|rejection| rejection.clone_ref(py))
+            .get_or_try_init(py, || {
+                error::error_object(py, rejection, self.call_sites.as_ref()).map(Bound::unbind)
+            })
+            .map(|rejection| Some(rejection.clone_ref(py)))
     }
 
     fn __repr__(&self, py: Python<'_>) -> PyResult<String> {
-        let key = match &self.key {
-            Some(key) => key.bind(py).repr()?.to_string(),
-            None => "None".to_owned(),
-        };
-        let rejection = match &self.rejection {
-            Some(rejection) => rejection.bind(py).getattr("code")?.repr()?.to_string(),
-            None => "None".to_owned(),
-        };
+        let key = self.key(py)?.into_bound_py_any(py)?.repr()?.to_string();
+        let code = self.entry().rejection().map(|error| error.code.as_str());
+        let rejection = code.into_bound_py_any(py)?.repr()?;
         Ok(format!(
             "<gecode_iris.CatalogEntry: index={}, key={key}, rejection={rejection}>",
-            self.index
+            self.entry().index()
         ))
     }
 }

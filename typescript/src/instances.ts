@@ -201,11 +201,22 @@ function catalogEntry(entry: unknown, sites: CallSites | null): CatalogEntry {
   if (typeof index !== "number" || !Number.isSafeInteger(index)) {
     throw new Error("malformed catalog entry");
   }
-  const failed = envelope === null ? null : rejection(envelope);
+  if (envelope === null) {
+    return Object.freeze({ index, key: instanceKey(key), rejection: null });
+  }
+  // An `Error` costs far more than its envelope, so it is built when the
+  // caller first looks at it.
+  let failed: IrisError | null = null;
   return Object.freeze({
     index,
     key: instanceKey(key),
-    rejection: failed === null || sites === null ? failed : failed.locate(sites),
+    get rejection(): IrisError {
+      if (failed === null) {
+        const error = rejection(envelope);
+        failed = sites === null ? error : error.locate(sites);
+      }
+      return failed;
+    },
   });
 }
 

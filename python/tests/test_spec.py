@@ -213,6 +213,11 @@ def test_a_catalog_lists_keys_and_rejections() -> None:
         1,
     )
     assert rejection.input_span == range(6, 7)
+    # Built when first asked for, and once.
+    assert catalog[1].rejection is rejection
+    assert repr(catalog[1]) == (
+        "<gecode_iris.CatalogEntry: index=1, key='b', rejection='E-CHECK-FAILED'>"
+    )
     document = json.loads(catalog.to_json())
     assert document["catalog"][1]["rejection"] == json.loads(rejection.to_json())
     assert document["catalog"][0] == {

@@ -529,6 +529,7 @@ name = "iris-js"
 version = "0.1.0"
 dependencies = [
  "gecode-iris-core",
+ "serde",
  "serde_json",
  "wasm-bindgen",
 ]
