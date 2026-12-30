@@ -101,6 +101,12 @@ fn name(value: &Value) -> Result<&str, String> {
     Ok(name)
 }
 
+/// The tag of a choice arm: a name, or `_`, which every reader accepts until
+/// question 11 of docs/1.0-open-questions.md is decided.
+fn tag(value: &Value) -> Result<&str, String> {
+    if value == "_" { Ok("_") } else { name(value) }
+}
+
 pub(crate) fn decode_data(bytes: &[u8]) -> Result<Value, String> {
     let mut document = decode_json(bytes)?;
     require(document["iris"] == "1.0", "expected Iris 1.0")?;
@@ -154,6 +160,18 @@ pub(crate) fn decode_data(bytes: &[u8]) -> Result<Value, String> {
 }
 
 fn pairs(schema: &Value) -> Result<Vec<(&str, &Value)>, String> {
+    named_schemas(schema, name)
+}
+
+/// The arms of a variant, with their tags.
+fn arms(schema: &Value) -> Result<Vec<(&str, &Value)>, String> {
+    named_schemas(schema, tag)
+}
+
+fn named_schemas(
+    schema: &Value,
+    name: fn(&Value) -> Result<&str, String>,
+) -> Result<Vec<(&str, &Value)>, String> {
     let mut names = HashSet::new();
     schema
         .as_array()
@@ -208,7 +226,7 @@ fn validate_schema(schema: &Value) -> Result<(), String> {
         }
         "record" => pairs(element).map(|_| ()),
         "variant" => {
-            let arms = pairs(element)?;
+            let arms = arms(element)?;
             require(
                 !arms.is_empty() && arms.iter().all(|(_, s)| s.get("record").is_some()),
                 "variant needs record arms",
@@ -231,7 +249,7 @@ fn normalize_value(schema: &Value, value: &mut Value) -> Result<(), String> {
     }
     if let Some(arms) = schema.get("variant") {
         let tag = value["$tag"].as_str().ok_or("missing variant tag")?;
-        let arms = pairs(arms)?;
+        let arms = self::arms(arms)?;
         let arm = arms
             .iter()
             .find(|(t, _)| *t == tag)

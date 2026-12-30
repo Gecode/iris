@@ -81,6 +81,22 @@ fn recursive_shapes_are_checked_even_when_empty() {
     }
 }
 
+/// The readers accept `_` as the tag of a choice arm (question 11 of
+/// docs/1.0-open-questions.md), but give no field that name.
+#[test]
+fn a_discard_name_is_a_tag_and_no_field() {
+    let schema = json!({"record":[["v",{"variant":[["_",{"record":[]}]]}]]});
+    let tagged = data(schema, json!({"v":{"$tag":"_"}}));
+    decode(OutcomeKind::Data, &tagged).unwrap();
+    let field = data(json!({"record":[["_","int"]]}), json!({"_":1}));
+    assert!(decode(OutcomeKind::Data, &field).is_err());
+    let within = data(
+        json!({"record":[["v",{"variant":[["_",{"record":[["_","int"]]}]]}]]}),
+        json!({"v":{"$tag":"_","_":1}}),
+    );
+    assert!(decode(OutcomeKind::Data, &within).is_err());
+}
+
 #[test]
 fn numeric_comparison_follows_the_schema_and_keeps_dimensions() {
     let schema = json!({"record":[["x","float"],["n","int"],["m",{"matrix":"int"}]]});
