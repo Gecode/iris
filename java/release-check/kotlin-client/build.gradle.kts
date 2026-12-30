@@ -36,14 +36,36 @@ tasks.withType<KotlinJvmCompile>().configureEach {
     jvmTargetValidationMode = JvmTargetValidationMode.IGNORE
 }
 
-tasks.compileJava { options.release = 27 }
+// javac sees the client's Kotlin classes when it checks module-info.java, the client's only Java.
+tasks.compileJava {
+    options.release = 27
+    val kotlinClasses = tasks.compileKotlin.flatMap { it.destinationDirectory }
+    options.compilerArgumentProviders.add(
+        CommandLineArgumentProvider {
+            listOf("--patch-module", "client.kotlin=${kotlinClasses.get().asFile.path}")
+        }
+    )
+}
 
-val runClient =
-    tasks.register<JavaExec>("runClient") {
-        description = "Runs the client from the class path."
-        classpath = sourceSets.main.get().runtimeClasspath
+val specs: File = rootDir.resolve("specs")
+
+// A module is one directory or jar, and the classes of the two languages have one each.
+val runOnModulePath =
+    tasks.register<JavaExec>("runOnModulePath") {
+        description = "Runs the client as a named module."
+        classpath = files(tasks.jar) + configurations.runtimeClasspath.get()
+        mainModule = "client.kotlin"
         mainClass = "client.kotlin.MainKt"
-        args(rootDir.resolve("specs").path)
+        args(specs.path)
     }
 
-tasks.check { dependsOn(runClient) }
+val runOnClassPath =
+    tasks.register<JavaExec>("runOnClassPath") {
+        description = "Runs the client from the class path."
+        classpath = sourceSets.main.get().runtimeClasspath
+        modularity.inferModulePath = false
+        mainClass = "client.kotlin.MainKt"
+        args(specs.path)
+    }
+
+tasks.check { dependsOn(runOnModulePath, runOnClassPath) }

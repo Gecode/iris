@@ -32,13 +32,31 @@ grow. The client compiles with `-Xlint:all -Werror`, Error Prone and NullAway
 in JSpecify mode, so presence that differs from what the client wrote fails to
 compile. It runs once on the module path and once from the class path.
 
-`kotlin-client/` reads through the extensions of `iris-kotlin`, the Java views
-and those that `iris gen --lang kotlin` writes. It spells out the name, path,
-type and nullability of each handle of the Kotlin views, and compiles with
-warnings as errors. It also builds the opening job shop with
-`dev.gecode.iris.kotlin.build`, compares its data with those of the text and
-checks that a failed check names a line of the client. The builder has no
-stability tier, so that part records a use and promises nothing.
+`kotlin-client/` is written by hand too, as a named module that requires
+`dev.gecode.iris.kotlin`. `Contract.kt` lists
+
+- each extension of `iris-kotlin`, with the receiver, parameters and result
+  that a program relies on and the class that a compiled one names, and no
+  others; and
+- each handle of the views that `iris gen --lang kotlin` writes, with its name,
+  path, type and nullability at every level, and no others.
+
+The types stand in the source, and the classes of handles are final and
+invariant, so another type or nullability does not compile. The other files
+read the inputs of the Java client through the Kotlin views, the Java ones,
+delegated properties, the extensions and the Java API. For each handle of a
+view, `sameByName` compares what it reads with a walk along its path by name.
+They cover the same ground as the Java client: libraries, an empty job in
+projections, retained results and copies, narrowing with the first path that
+does not fit, keys against indices, the catalog, matrices, WCNF, errors with
+their spans, a maximum of work and threads. The client compiles with warnings
+as errors and runs on the module path and from the class path. No class of
+`@IrisSpec` takes part, so the Kotlin views are checked without the processor.
+
+`Builder.kt` builds the opening job shop with `dev.gecode.iris.kotlin.build`,
+compares its data with those of the text and checks that a failed check names
+that file. The builder has no stability tier, so that part records a use and
+promises nothing.
 
 `specs/` holds the check's own copies of the reader specs, their inputs and the
 library declaration, so a change to `formats/` cannot silently change the

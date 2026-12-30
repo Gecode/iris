@@ -19,7 +19,7 @@ extra["irisVersion"] = providers.gradleProperty("irisVersion").getOrElse(current
 spotless {
     lineEndings = LineEnding.UNIX
     java {
-        target("java-client/src/**/*.java")
+        target("*-client/src/**/*.java")
         googleJavaFormat(libs.versions.google.java.format.get())
     }
     kotlin {
