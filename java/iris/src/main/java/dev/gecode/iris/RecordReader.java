@@ -29,6 +29,9 @@ import org.jspecify.annotations.Nullable;
  * components against the schema of the reader spec, so a read can fail only as {@link
  * Spec#read(byte[])} does, or in a constructor of a record.
  *
+ * <p>It reads the only instance of a file, the one that a {@link Selector} selects or, with {@link
+ * #readAll(byte[])}, every one, as the spec does. {@link #of} converts data that was read already.
+ *
  * <p>A reader is immutable, so threads can share it.
  *
  * @param <R> the record type
@@ -663,7 +666,208 @@ public final class RecordReader<R extends Record> {
     return construct(spec.read(input, options));
   }
 
+  /**
+   * Reads one instance of an input without an origin or options.
+   *
+   * @param input the bytes of the input
+   * @param selector which instance to read
+   * @return the record of the instance
+   * @throws IrisException for the first error in the file, if the selector fits no instance or
+   *     several, or for the first check that the instance fails
+   */
+  public R read(byte[] input, Selector selector) {
+    return construct(spec.read(input, selector));
+  }
+
+  /**
+   * Reads one instance of an input without options.
+   *
+   * @param input the bytes of the input
+   * @param origin the name of the input in errors
+   * @param selector which instance to read
+   * @return the record of the instance
+   * @throws IrisException for the first error in the file, if the selector fits no instance or
+   *     several, or for the first check that the instance fails
+   */
+  public R read(byte[] input, String origin, Selector selector) {
+    return construct(spec.read(input, origin, selector));
+  }
+
+  /**
+   * Reads one instance of an input.
+   *
+   * @param input the bytes of the input
+   * @param origin the name of the input in errors
+   * @param selector which instance to read
+   * @param options the parameters and the limit of the read
+   * @return the record of the instance
+   * @throws IrisException for the first error in the file, if the selector fits no instance or
+   *     several, or for the first check that the instance fails
+   * @throws ResourceStopException if the read needs more than the options allow
+   */
+  public R read(byte[] input, String origin, Selector selector, ReadOptions options) {
+    return construct(spec.read(input, origin, selector, options));
+  }
+
+  /**
+   * Reads one instance of an input without an origin or options.
+   *
+   * @param input the text of the input
+   * @param selector which instance to read
+   * @return the record of the instance
+   * @throws IrisException for the first error in the file, if the selector fits no instance or
+   *     several, or for the first check that the instance fails
+   * @throws IllegalArgumentException if the text has an unpaired surrogate, which has no UTF-8 form
+   */
+  public R read(String input, Selector selector) {
+    return construct(spec.read(input, selector));
+  }
+
+  /**
+   * Reads one instance of an input without options.
+   *
+   * @param input the text of the input
+   * @param origin the name of the input in errors
+   * @param selector which instance to read
+   * @return the record of the instance
+   * @throws IrisException for the first error in the file, if the selector fits no instance or
+   *     several, or for the first check that the instance fails
+   * @throws IllegalArgumentException if the text has an unpaired surrogate, which has no UTF-8 form
+   */
+  public R read(String input, String origin, Selector selector) {
+    return construct(spec.read(input, origin, selector));
+  }
+
+  /**
+   * Reads one instance of a file without options. Its path is the origin of the input.
+   *
+   * @param input the file
+   * @param selector which instance to read
+   * @return the record of the instance
+   * @throws IrisException for the first error in the file, if the selector fits no instance or
+   *     several, or for the first check that the instance fails
+   * @throws UncheckedIOException if the file cannot be read
+   */
+  public R read(Path input, Selector selector) {
+    return construct(spec.read(input, selector));
+  }
+
+  /**
+   * Reads one instance of a file. Its path is the origin of the input.
+   *
+   * @param input the file
+   * @param selector which instance to read
+   * @param options the parameters and the limit of the read
+   * @return the record of the instance
+   * @throws IrisException for the first error in the file, if the selector fits no instance or
+   *     several, or for the first check that the instance fails
+   * @throws ResourceStopException if the read needs more than the options allow
+   * @throws UncheckedIOException if the file cannot be read
+   */
+  public R read(Path input, Selector selector, ReadOptions options) {
+    return construct(spec.read(input, selector, options));
+  }
+
+  /**
+   * Reads every instance of an input without an origin or options.
+   *
+   * @param input the bytes of the input
+   * @return the records of the instances in the order of the file, as an unmodifiable list
+   * @throws IrisException for the first error in the file, or else for the first check that an
+   *     instance fails
+   */
+  public List<R> readAll(byte[] input) {
+    return constructAll(spec.readAll(input));
+  }
+
+  /**
+   * Reads every instance of an input without options.
+   *
+   * @param input the bytes of the input
+   * @param origin the name of the input in errors
+   * @return the records of the instances in the order of the file, as an unmodifiable list
+   * @throws IrisException for the first error in the file, or else for the first check that an
+   *     instance fails
+   */
+  public List<R> readAll(byte[] input, String origin) {
+    return constructAll(spec.readAll(input, origin));
+  }
+
+  /**
+   * Reads every instance of an input.
+   *
+   * @param input the bytes of the input
+   * @param origin the name of the input in errors
+   * @param options the parameters and the limit of the read
+   * @return the records of the instances in the order of the file, as an unmodifiable list
+   * @throws IrisException for the first error in the file, or else for the first check that an
+   *     instance fails
+   * @throws ResourceStopException if the read needs more than the options allow
+   */
+  public List<R> readAll(byte[] input, String origin, ReadOptions options) {
+    return constructAll(spec.readAll(input, origin, options));
+  }
+
+  /**
+   * Reads every instance of an input without an origin or options.
+   *
+   * @param input the text of the input
+   * @return the records of the instances in the order of the file, as an unmodifiable list
+   * @throws IrisException for the first error in the file, or else for the first check that an
+   *     instance fails
+   * @throws IllegalArgumentException if the text has an unpaired surrogate, which has no UTF-8 form
+   */
+  public List<R> readAll(String input) {
+    return constructAll(spec.readAll(input));
+  }
+
+  /**
+   * Reads every instance of an input without options.
+   *
+   * @param input the text of the input
+   * @param origin the name of the input in errors
+   * @return the records of the instances in the order of the file, as an unmodifiable list
+   * @throws IrisException for the first error in the file, or else for the first check that an
+   *     instance fails
+   * @throws IllegalArgumentException if the text has an unpaired surrogate, which has no UTF-8 form
+   */
+  public List<R> readAll(String input, String origin) {
+    return constructAll(spec.readAll(input, origin));
+  }
+
+  /**
+   * Reads every instance of a file without options. Its path is the origin of the input.
+   *
+   * @param input the file
+   * @return the records of the instances in the order of the file, as an unmodifiable list
+   * @throws IrisException for the first error in the file, or else for the first check that an
+   *     instance fails
+   * @throws UncheckedIOException if the file cannot be read
+   */
+  public List<R> readAll(Path input) {
+    return constructAll(spec.readAll(input));
+  }
+
+  /**
+   * Reads every instance of a file. Its path is the origin of the input.
+   *
+   * @param input the file
+   * @param options the parameters and the limit of the read
+   * @return the records of the instances in the order of the file, as an unmodifiable list
+   * @throws IrisException for the first error in the file, or else for the first check that an
+   *     instance fails
+   * @throws ResourceStopException if the read needs more than the options allow
+   * @throws UncheckedIOException if the file cannot be read
+   */
+  public List<R> readAll(Path input, ReadOptions options) {
+    return constructAll(spec.readAll(input, options));
+  }
+
   private R construct(Data data) {
     return type.cast(present(conversion.convert(data.root())));
+  }
+
+  private List<R> constructAll(Instances instances) {
+    return instances.asList().stream().map(this::construct).toList();
   }
 }

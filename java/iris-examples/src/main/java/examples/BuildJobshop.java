@@ -89,7 +89,7 @@ public final class BuildJobshop {
   public static void main(String[] args) throws IOException {
     RecordReader<Shop> reader = spec.reader(Shop.class, MethodHandles.lookup());
     Path orLibrary = Path.of("formats/jobshop/cases/or-library/input.txt");
-    print(reader.of(spec.read(orLibrary, Selector.key("handmade-or"))));
+    print(reader.read(orLibrary, Selector.key("handmade-or")));
     Data unnamed = spec.read(Path.of("formats/jobshop/cases/jsplib/input.txt"));
     print(reader.of(unnamed));
     // The handles read one field of every step.

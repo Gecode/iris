@@ -265,6 +265,50 @@ class RecordReaderTest {
             .getMessage());
   }
 
+  record Named(String name, long n) {}
+
+  @Test
+  void readsSelectedAndAllInstances(@TempDir Path directory) throws IOException {
+    Spec spec = Spec.parse("instances key name {\n name: word\n n: 0..\n}\n");
+    var reader = spec.reader(Named.class, MethodHandles.lookup());
+    String text = "a 1\nb 2\n";
+    byte[] bytes = text.getBytes(UTF_8);
+    Path file = Files.writeString(directory.resolve("input"), text);
+    ReadOptions none = ReadOptions.of();
+    Selector key = Selector.key("b");
+    var a = new Named("a", 1);
+    var b = new Named("b", 2);
+    assertEquals(a, reader.read(text, Selector.index(0)));
+    for (Named selected :
+        List.of(
+            reader.read(bytes, key),
+            reader.read(bytes, "in", key),
+            reader.read(bytes, "in", key, none),
+            reader.read(text, key),
+            reader.read(text, "in", key),
+            reader.read(file, key),
+            reader.read(file, key, none))) {
+      assertEquals(b, selected);
+    }
+    for (List<Named> all :
+        List.of(
+            reader.readAll(bytes),
+            reader.readAll(bytes, "in"),
+            reader.readAll(bytes, "in", none),
+            reader.readAll(text),
+            reader.readAll(text, "in"),
+            reader.readAll(file),
+            reader.readAll(file, none))) {
+      assertEquals(List.of(a, b), all);
+      assertThrows(UnsupportedOperationException.class, () -> all.add(a));
+    }
+    IrisException error =
+        assertThrows(IrisException.class, () -> reader.readAll("a 1\nb -2\n", "in"));
+    assertEquals(ErrorCode.E_INPUT_BOUNDS, error.code());
+    assertEquals(new Span("in", 6, 8, 2, 3), error.error().inputSpan());
+    assertEquals(1L, error.error().instance());
+  }
+
   @Test
   void reportsReadErrorsAsTheSpecDoes() {
     var reader = Spec.parse("n: int\n").reader(Sized.class, MethodHandles.lookup());
