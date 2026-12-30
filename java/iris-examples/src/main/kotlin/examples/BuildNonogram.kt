@@ -24,7 +24,7 @@ val nonogram: Spec = irisSpec {
         arm(rows, after("rows"), array(height, line(openArray(atLeast(0)))))
         arm(cols, after("columns"), array(width, line(openArray(atLeast(0)))))
     }
-    check(height le lit(1_000_000) / width, "board too large")
+    check(height le 1_000_000 / width, "board too large")
     checkClues(rows, "bad row clues")
     checkClues(cols, "bad column clues")
     checkFits(rows, width, "row does not fit")

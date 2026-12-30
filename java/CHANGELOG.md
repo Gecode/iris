@@ -33,6 +33,8 @@
   index: `read(jobs, arrayIndexed(n).line()) { i -> ... }`.
 - `allOf(a, b, c)` and `anyOf(a, b, c)` in the Kotlin builder are `a && b && c`
   and `a || b || c`, without the parentheses that `and` and `or` need.
+- A number can stand on the left of `+ - * / %` in the Kotlin builder:
+  `1_000_000 / width` used to need `lit(1_000_000)`.
 - The package of the Java builder has `@CheckReturnValue`, so Error Prone
   reports a reader, an expression or a handle that nothing uses, such as
   `array(3, intType());` without `read` around it.

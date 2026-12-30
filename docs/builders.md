@@ -780,7 +780,8 @@ receiver, `this@irisSpec.read(...)`, passes the compiler and fails as a
 `StatementScope`. `path(name)` puts a name below the open record, so that a
 helper reads the same fields in different records.
 
-**Expressions.** `+ - * / %`, prefix `-` and `!` are operators, `lo..hi` and
+**Expressions.** `+ - * / %`, with a number on either side, prefix `-` and `!`
+are operators, `lo..hi` and
 `lo..<hi` are ranges of ints, bigints and floats, and comparisons are infix
 functions, `lt le gt ge eq ne`, beside `and`, `or` and `isTag`. Kotlin gives
 all infix functions one precedence, so `a or b and c` is `(a or b) and c`;
@@ -807,7 +808,6 @@ purpose. No proposal decides the builder's stability.
 
 | Friction | Proposal |
 |---|---|
-| **A number on the left.** `1_000_000 / width` does not compile, since the operator would be Kotlin's: `lit(1_000_000) / width`. | Extensions with a number as receiver, `operator fun Long.div(other: IntOperand)`, as `rangeTo` has. |
 | **Numbers alone make Kotlin's ranges.** `2..jobs` is an Iris range, but `1..36` is a `kotlin.ranges.IntRange` and no reader. `BuildSudoku` writes `range(1, 36)`, and `BuildTsplib` `floatRange(-1e9, 1e9)`. | Keep `range`, and name it in the KDoc of `rangeTo`. Overloads that take Kotlin's ranges would double the readers. |
 | **`Int` does not widen to `Long`.** A literal adapts, but a constant does not: `BuildPsplib` declares `FEWEST_JOBS = 3L`, and an `Int` variable needs `toLong()`. | Overloads of the comparisons and `lit` with `Int`. Java widens by itself, so only the Kotlin layer needs them. |
 | **The star import.** ktfmt removes an explicit import of `rangeUntil` as unused, so a file that uses `..<` imports `dev.gecode.iris.kotlin.build.*`, which detekt's default rules report. Every builder here does, under an exception in the module's `detekt.yml`. | Nothing in the API: the defect is ktfmt's. The [README](../java/iris-kotlin/README.md) names both ways out. |

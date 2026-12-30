@@ -41,7 +41,7 @@ class ProductionsTest {
             param(stringParam("mode"), oneOf("a", "b").withDefault("a"))
             param(intParam("level"), range(1, 9).withDefault(2))
             read(x, 0..k)
-            compute(floatField("y"), lit(2.0) * scale)
+            compute(floatField("y"), 2.0 * scale)
             check(x le k, "too big")
         }
     }
@@ -649,6 +649,45 @@ class ProductionsTest {
             compute(boolField("v"), allOf(x gt 0, either, name("e")))
             compute(boolField("w"), anyOf(name("e"), allOf(x gt 0, y gt 0)))
             compute(boolField("z"), anyOf(name("e")))
+        }
+    }
+
+    @Test
+    fun numbersOnTheLeft() {
+        val x = intField("x")
+        val b = bigintField("b")
+        val f = floatField("f")
+        val large = 1L shl 40
+        prints(
+            """
+            x: int
+            b: bigint
+            f: float
+            c = 1 + x - (2 - x) * (3 * x) + 100 / x % (7 % x)
+            d = 1099511627776 + x - (1099511627776 - x)
+            e = 1099511627776 * x + 1099511627776 / x + 1099511627776 % x
+            g = 1n + b - (2n - b)
+            h = 1099511627776n + b - (1099511627776n - b)
+            i = 10n + b - (10n - b)
+            j = 1.0 + f - (2.0 - f) * (0.5 * f) / (1.0 / f)
+            k = 2 * x
+            l = -1 + x
+            m = 0.5 * f
+            """
+        ) {
+            read(x, int())
+            read(b, bigint())
+            read(f, float())
+            compute(intField("c"), 1 + x - (2 - x) * (3 * x) + 100 / x % (7 % x))
+            compute(intField("d"), large + x - (large - x))
+            compute(intField("e"), large * x + large / x + large % x)
+            compute(bigintField("g"), 1 + b - (2 - b))
+            compute(bigintField("h"), large + b - (large - b))
+            compute(bigintField("i"), BigInteger.TEN + b - (BigInteger.TEN - name("b")))
+            compute(floatField("j"), 1.0 + f - (2.0 - f) * (0.5 * f) / (1.0 / f))
+            compute(intField("k"), 2 * name("x"))
+            compute(intField("l"), -1 + x)
+            compute(floatField("m"), 0.5 * name("f"))
         }
     }
 

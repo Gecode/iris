@@ -400,8 +400,12 @@ fn expressions_are_operators_and_infix_functions() {
             "check all(e in xs: e > 0) at xs \"positive\"",
             &["checkAt(over(xs).all { e -> e gt 0 }, xs, \"positive\")"],
         ),
-        // A literal on the left takes `lit`, one on the right does not.
-        ("y = x - (1 - x)", &["compute(y, x - (lit(1) - x))"]),
+        // A literal takes `lit` only before another one or a comparison.
+        ("y = x - (1 - x)", &["compute(y, x - (1 - x))"]),
+        ("y = 2 * x + 1", &["compute(y, 2 * x + 1)"]),
+        ("y = 1 + 2 + x", &["compute(y, lit(1) + 2 + x)"]),
+        ("y = 2 * (3 % x)", &["compute(y, 2 * (3 % x))"]),
+        ("y = 1 < x", &["compute(y, lit(1) lt x)"]),
         (
             "y = x * 0 + 9007199254740993",
             &["compute(y, x * 0 + 9007199254740993)"],

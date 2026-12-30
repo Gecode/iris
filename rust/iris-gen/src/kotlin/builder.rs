@@ -372,7 +372,13 @@ impl Writer {
                 self.with_lambda(name, arguments)
             }
             tree::Node::Chain(first, steps) => {
-                let first = self.node(*first);
+                let first = match number_on_the_left(&first, steps.first()) {
+                    Some((function, number)) => {
+                        self.imports.function(function);
+                        self.literal(number)
+                    }
+                    None => self.node(*first),
+                };
                 steps
                     .into_iter()
                     .fold(first, |receiver, step| self.step(receiver, step))
@@ -555,6 +561,38 @@ fn named(name: &'static str, value: Node) -> Argument {
         name: Some(name),
         value,
     }
+}
+
+/// The Kotlin function of an arithmetic operator.
+fn arithmetic(operator: Binary) -> Option<&'static str> {
+    Some(match operator {
+        Binary::Add => "plus",
+        Binary::Sub => "minus",
+        Binary::Mul => "times",
+        Binary::Div => "div",
+        Binary::Rem => "rem",
+        _ => return None,
+    })
+}
+
+/// The number in `first`, a `lit` of one, if `step` is arithmetic with an
+/// expression on its other side, and the function of the operator. Two numbers
+/// would be Kotlin's own arithmetic.
+fn number_on_the_left<'a>(
+    first: &'a tree::Node,
+    step: Option<&Step>,
+) -> Option<(&'static str, &'a Literal)> {
+    let (tree::Node::Call("lit", arguments), Some(Step::Binary(operator, right))) = (first, step)
+    else {
+        return None;
+    };
+    let [tree::Node::Literal(number)] = arguments.as_slice() else {
+        return None;
+    };
+    if is_literal(right) {
+        return None;
+    }
+    Some((arithmetic(*operator)?, number))
 }
 
 fn is_literal(node: &tree::Node) -> bool {

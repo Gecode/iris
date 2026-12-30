@@ -543,7 +543,9 @@ Kotlin:
 - A `sum` inside four others names its type, `sum<IntExpr> { e -> e }`. kotlinc
   infers the type of a sum from its lambda, and stops with "Arguments depth is
   too high" somewhere between 64 and 128 inferred sums in each other.
-- A Kotlin number or string on the left of an operator goes through `lit`, and
+- A number stands on the left of an arithmetic operator as it is, `2 * x`, unless
+  both sides are numbers. A literal on the left of a comparison goes through
+  `lit`, and
   options such as `skipOther` and `key` are named arguments.
 
 The program imports each declaration that it names, since detekt refuses a
