@@ -455,8 +455,9 @@ properties and `Schema.decimalPlaces` in `Properties.kt`, and `Map.toParams`,
 `Library.with(String, Int)` and the components of `CatalogEntry` in
 `Operations.kt`. `Map.toParams` keeps its signature. `Data.asSequence` gives
 pairs, since `Entry` is gone. [The README](../java/iris-kotlin/README.md) lists
-them and names what callers use from Java directly. The first row of the table
-below is of 0.1.
+them, names what callers use from Java directly and states the contract, and
+`ApiTest` pins their signatures. [Section 6.6](#66-kotlin) gives the evidence.
+The first row of the table below is of 0.1.
 
 | Item | Where | Used by | Proposed tier | Marker or mechanism | Reason | Change needed before 1.0 (candidate) |
 |---|---|---|---|---|---|---|
@@ -1283,6 +1284,99 @@ build file, but the builder shares call sites and handle internals with
 `dev.gecode.iris`, which would then need qualified exports, and a later move
 back would break its users. This is also option (a) for Python, TypeScript and
 C++.
+
+### 6.6 Kotlin
+
+The state of the follow-ups for `dev.gecode:iris-kotlin`, as of task v1-006.
+The builder's tier is not decided here.
+
+| Follow-up | State | Evidence |
+|---|---|---|
+| 1. Package boundaries | Documented: stable, open, not covered and internal, copies, lifetimes and threads | `java/iris-kotlin/README.md`, section "Public API and stability"; `ApiTest` |
+| 2. Data and reading contracts | Covered from Kotlin: libraries, whole-file reads, `readAll`, `catalog`, keys against indices, the caller's maximum of work, retained results, matrix shapes, exact bigints, null for absent values, narrowing with its path and reads on threads | the tests of `java/iris-kotlin`, `java/release-check/kotlin-client` |
+| 3. Structured errors | The errors are Java's records, read as properties: code, spans, path and instance. `ErrorCode` is open, so a `when` needs an `else` | `OperationsTest`, the release check |
+| 4. CLI and machine contracts | Java's `toJson()` and `toDzn()`; the module adds none | [section 6.5](#65-java) |
+| 5. Generated clients | A hand-written client compiles against the published artifacts and fresh Kotlin views with explicit names, types and nullability, and runs. No class of the Java processor takes part | `java/release-check/kotlin-client`, the `client` job of `.github/workflows/java.yml` |
+| 6. Builder trial | Done, recorded below; tier open | this section |
+
+**API changed.** `Data.getInt` takes any `Field<Long>`, where it took an
+`IntField<Long>`. With that, no extension of the data names the package of the
+builder, which `ApiTest` checks.
+
+**The signatures.** `ApiTest` compares the extensions, with their nullability,
+modifiers and type parameters, with a text in the test, and the 91 factories of
+handles with the rule that gives their types. The binary-compatibility
+validation of the Kotlin Gradle plugin was the alternative. It is still
+experimental, and its dump of the JVM's signatures leaves out nullability, which
+is much of what the Kotlin layer adds.
+
+**Handle boundary.** A Kotlin view imports `IntField` and its kin from
+`dev.gecode.iris.build` and calls `int2` and its kin from
+`dev.gecode.iris.kotlin.build`. A stable view thus rests on two packages without
+a tier. The recommendation of [section 6.5](#65-java) covers both: views that
+declare `Field<List<LongArray>>`, made by factories of the data API, name no
+builder package. In Kotlin the factories would move to
+`dev.gecode.iris.kotlin`, so that `optionalInt0` keeps its `Long?`.
+
+**The client check.** The Kotlin client is a named module of its own. It lists
+each extension and each handle of the views of four reader specs, and compares
+what every handle reads with a walk along its path by name. Trial changes of
+the generated views made it fail: a handle renamed, removed or added, a wrong
+path, a present field made nullable and the reverse, a nullable array made
+present and a record handle of another kind. An added extension, a changed
+nullability and a changed type of a factory failed `ApiTest`.
+
+**Open questions.**
+
+- Kotlin has no typed records. `Spec.reader` takes a `@JvmRecord data class` only
+  while every component is present and named as its field.
+  *Recommendation:* wait for the kotlinx.serialization route rather than bend
+  `RecordReader`; the README states the limit.
+- Generated builder programs declare their handles as `private val`.
+  *Recommendation:* keep that. A top-level `internal val n` would be visible in
+  the whole module, and two generated files of one package would clash. Code
+  elsewhere reads the data through a view, or through an equal handle that it
+  declares itself, and a user who wants more edits one word.
+- Narrowing an array through a handle has no form, as in Java:
+  `data["xs"].toIntArray()` takes the name.
+
+**The builder trial.**
+
+- Construction and typed use: the 13 builders `java/iris-examples` has in Kotlin
+  read all 52 format cases, with none skipped.
+- Generated examples: the Kotlin round trip, which covers the 13 format specs,
+  generated 1,091 programs and compared 403 specs as syntax trees, with 221
+  skipped, 688 extra and no differences. It compared 3,743 handles in 656 case
+  reads, and ktfmt, detekt and kotlinc with warnings as errors found nothing.
+- Diagnostics, in a scratch program. Each `BuildException` names the Kotlin line
+  of the statement, with the kinds of the Java trial: a field `"clause list"`
+  and a pattern with more `{}`s than captures are `PRINTABLE`, a handle outside
+  its block `REFERENCE`, one of another depth `HANDLE`, a field of one arm read
+  through a required handle `PRESENCE`, and a second field `n`, an operand that
+  is read later and a library that is not given `LANGUAGE`, with the code of the
+  Specification. A failed check of a read has its spans, its path and the line of
+  the `check`.
+- The compiler refuses a statement of an outer block, a reader of another value
+  type, `Long?` where `Long` is asked and `LongArray` where `IntArray` is. It
+  catches neither a wrong depth nor a wrong path. The messages for a typed read
+  are plain. For a wrong reader or operand they are not, as the friction table
+  says.
+- Friction: the table in
+  [builders.md](builders.md#friction-in-the-kotlin-format-builders). Kotlin's own
+  `check(condition) { message }` weighs most, since it compiles inside a block
+  and leaves the check out of the reader spec.
+
+**Proposed opt-in.** Kotlin has a mechanism that Java lacks. Declare
+`@RequiresOptIn annotation class ExperimentalIrisBuilder` in
+`dev.gecode.iris.kotlin.build` and mark `irisSpec`, `irisBuilder` and the five
+scope classes with it, eight declarations with the overload of `irisSpec`. Every
+builder program calls one of them or names a scope in a helper, so each needs
+`@OptIn(ExperimentalIrisBuilder::class)` or the compiler option `optIn`, and the
+readers, operators and functions need no marker. A scratch program confirmed that the
+compiler refuses both uses without it. The factories of handles stay unmarked,
+so views and their users see nothing. `iris gen builder --lang kotlin` would
+print `@file:OptIn(...)`. Dropping the markers later breaks no program while the
+annotation class stays. Nothing of this is in the module yet.
 
 ## 7. Questions this report leaves open
 

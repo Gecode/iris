@@ -796,7 +796,9 @@ The thirteen hand-written builders in
 [`java/iris-examples`](../java/iris-examples/src/main/kotlin/examples) showed
 these rough edges. The Kotlin builder shares Java's handles, so the first three
 rows of the [Java table](#friction-in-the-format-builders), on paths, depths and
-`optional`, apply to it too. No proposal decides the builder's stability.
+`optional`, apply to it too. The last four rows come from the trial of
+[the API inventory](api-surface.md#66-kotlin), which also compiled mistakes on
+purpose. No proposal decides the builder's stability.
 
 | Friction | Proposal |
 |---|---|
@@ -809,6 +811,10 @@ rows of the [Java table](#friction-in-the-format-builders), on paths, depths and
 | **Types from the Java package.** The argument of a helper is `count: Scalar<ValueKind.Int>` in `BuildTaillard`, which imports `Scalar` and `ValueKind` from `dev.gecode.iris.build`, beside the builder's star import. | Type aliases in `dev.gecode.iris.kotlin.build` for the types that helpers name, such as `typealias IntScalar = Scalar<ValueKind.Int>`. |
 | **Imports of operators.** Taking a `CatalogEntry` apart imports `component1`, `component2` and `component3`, and a property `by data` imports `getValue`. Nothing at the use names them. | Show the imports in the KDoc of each, as the examples do. |
 | **No records.** `BuildTsplib` and `BuildCvrplib` read into records in Java. In Kotlin, `spec.reader` takes a `@JvmRecord data class` only while every field is present and has the component's name: `@FieldPath` has the target `RECORD_COMPONENT`, which Kotlin rejects, and `val name: String?` leaves no annotation that `RecordReader` sees, so creating the reader fails. Both programs join the columns by hand, with a nullable step for each optional section. | Read data classes through their primary constructor, with Kotlin's own nullability, as the planned kotlinx.serialization route would. |
+| **Kotlin's own `check`.** `check(n == late) { "..." }` compiles in a block, as the standard library's `check(Boolean, () -> Any)`. It compares the two handles while the spec is built: usually it throws an `IllegalStateException` without a call site, and where the handles are equal it passes, and the reader spec has no such check. | Member functions `check(Boolean)` and `check(Boolean, () -> Any)` of `StatementScope`, deprecated at level `ERROR`, whose message names `eq`. A member wins over a top-level function. |
+| **Readers that no statement uses.** `atLeast(3)` on a line of its own compiles and adds nothing, as in Java. | Mark the readers and expressions with `@MustUseReturnValues` once Kotlin's check of unused return values is stable. |
+| **Messages for a wrong reader.** `read(n, 1..36)` and `read(w, int())` for a string `w` are refused, but the compiler reports the overload with a block: a `StatementScope.() -> Unit` was expected. | Another name for the block forms would separate the overloads, at the price of a second word for `read`. Leave it. |
+| **Messages for a wrong operand.** `n > 0` is an unresolved `compareTo`, `a && b` asks for a `Boolean`, `1 lt n`, `100 / n` and an `Int` variable give "none of the following candidates is applicable" with every overload, and `check(n gt 0)` without its message is again Kotlin's `check`. None names the function to use. | The KDoc of `StatementScope.check` lists `lt`, `eq`, `and` and `lit`. The overloads of the two rows on numbers and `Int` above remove the most common cases. |
 
 ### Java
 
