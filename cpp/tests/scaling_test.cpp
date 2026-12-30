@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <ctime>
 #include <exception>
 #include <iostream>
 #include <source_location>
@@ -118,13 +119,15 @@ constexpr std::array prepared{
            }},
 };
 
-/// The time of `count` preparations of `spec`
+/// The processor time of `count` preparations of `spec`, which leaves out the
+/// time that other processes take (elapsed time on Windows)
 std::chrono::nanoseconds time(const std::string &spec, int count) {
-  const auto start = std::chrono::steady_clock::now();
+  const std::clock_t start = std::clock();
   for (int run = 0; run < count; run++)
     static_cast<void>(iris::Spec::parse(spec));
-  return std::chrono::duration_cast<std::chrono::nanoseconds>(
-      std::chrono::steady_clock::now() - start);
+  const std::chrono::duration<double> taken(
+      static_cast<double>(std::clock() - start) / CLOCKS_PER_SEC);
+  return std::chrono::duration_cast<std::chrono::nanoseconds>(taken);
 }
 
 void prepares_in_linear_time() {
@@ -133,8 +136,8 @@ void prepares_in_linear_time() {
     const std::string large = family.spec(4000);
     // One preparation of a reader spec eight times as long may take 4 times
     // as long as eight preparations, where a scan of all earlier names, arms
-    // or facts takes eight times. Both take about as long, so other processes
-    // slow both alike, and the least times of all attempts count.
+    // or facts takes eight times. The least times of all attempts count, since
+    // other processes still share the caches.
     auto small_time = std::chrono::nanoseconds::max();
     auto large_time = std::chrono::nanoseconds::max();
     bool linear = false;
