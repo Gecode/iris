@@ -120,18 +120,22 @@ constexpr std::array prepared{
            }},
 };
 
-/// The processor time of `count` preparations of `spec`, which leaves out the
+/// The processor time of `count` runs of `operation`, which leaves out the
 /// time that other processes take (elapsed time on Windows)
-std::chrono::nanoseconds time(const std::string &spec, int count) {
+template <class Operation>
+std::chrono::nanoseconds time(int count, const Operation &operation) {
   const std::clock_t start = std::clock();
   for (int run = 0; run < count; run++)
-    static_cast<void>(iris::Spec::parse(spec));
+    operation();
   const std::chrono::duration<double> taken(
       static_cast<double>(std::clock() - start) / CLOCKS_PER_SEC);
   return std::chrono::duration_cast<std::chrono::nanoseconds>(taken);
 }
 
 void prepares_in_linear_time() {
+  const auto prepare_time = [](const std::string &spec, int count) {
+    return time(count, [&] { static_cast<void>(iris::Spec::parse(spec)); });
+  };
   for (const Family &family : prepared) {
     const std::string small = family.spec(500);
     const std::string large = family.spec(4000);
@@ -143,8 +147,8 @@ void prepares_in_linear_time() {
     auto large_time = std::chrono::nanoseconds::max();
     bool linear = false;
     for (int attempt = 0; !linear && (attempt < 15); attempt++) {
-      small_time = std::min(small_time, time(small, 8));
-      large_time = std::min(large_time, time(large, 1));
+      small_time = std::min(small_time, prepare_time(small, 8));
+      large_time = std::min(large_time, prepare_time(large, 1));
       std::cout << family.name << ": 8 of N=500 " << small_time.count() / 1000
                 << " us; N=4000 " << large_time.count() / 1000 << " us\n";
       linear = large_time <= small_time * 4;
@@ -158,11 +162,8 @@ void locates_rejections_in_linear_time() {
   const iris::Spec spec = iris::Spec::parse(
       "instances { a: int, b: int, check a < b \"order\" }", "order.iris");
   const auto catalog_time = [&](const std::string &input, int count) {
-    const auto start = std::chrono::steady_clock::now();
-    for (int run = 0; run < count; run++)
-      static_cast<void>(spec.catalog_text(input, "input"));
-    return std::chrono::duration_cast<std::chrono::nanoseconds>(
-        std::chrono::steady_clock::now() - start);
+    return time(count,
+                [&] { static_cast<void>(spec.catalog_text(input, "input")); });
   };
   // Long padding makes counting lines the larger part of a pass
   const std::string line = std::string(400, ' ') + "2\n1\n";
