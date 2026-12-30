@@ -1,28 +1,15 @@
-//! Expressions as calls of the Java builder's typed operands.
+//! Expressions as calls of the builder's typed operands.
 //!
-//! An operand has the Java type that the builder gives it. An operation that
+//! An operand has the type that the builder gives it. An operation that
 //! the builder does not type for its operands goes through `dynamic()`, whose
 //! operands take any expression.
-use super::builder::{FieldPath, Writer};
-use super::layout::Node;
-use super::quoted;
+use super::lowering::{FieldPath, Writer};
+use super::tree::{Literal, Node, Step};
 use crate::program::{Binary, DefId, DefKind, Expr, Function, Op, Quantifier, Value};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-/// A literal, which Java writes bare as an argument and in `lit(...)`
-/// elsewhere.
-#[derive(Debug, Clone)]
-pub(super) enum Literal {
-    Int(i64),
-    /// Decimal digits with an optional `-`.
-    BigInt(String),
-    Float(f64),
-    Str(String),
-    Bool(bool),
-}
-
-/// An expression in Java.
+/// An expression of the builder API.
 #[derive(Debug, Clone)]
 pub(super) struct Operand {
     /// The call or name, or the literal in `lit(...)`.
@@ -31,40 +18,6 @@ pub(super) struct Operand {
     pub(super) literal: Option<Literal>,
     /// The field whose record, or element, the operand is.
     pub(super) path: Option<Rc<FieldPath>>,
-}
-
-/// An int as a `long` argument.
-pub(super) fn long_literal(value: i64) -> Node {
-    Node::Atom(if value == i64::MIN {
-        "Long.MIN_VALUE".into()
-    } else if i32::try_from(value).is_ok() {
-        value.to_string()
-    } else {
-        format!("{value}L")
-    })
-}
-
-/// A bigint as a `BigInteger` argument.
-pub(super) fn big_literal(digits: &str) -> Node {
-    match digits.parse() {
-        Ok(value) => Node::atom("BigInteger").method("valueOf", vec![long_literal(value)]),
-        Err(_) => Node::call("new BigInteger", vec![Node::Atom(quoted(digits))]),
-    }
-}
-
-/// The decimal of a float that `Double.toString` gives: the shortest one that reads back as the
-/// same float, except that a single digit gives way to two digits closer to it. Error Prone
-/// rejects another literal of a subnormal number.
-fn float(value: f64) -> String {
-    let shortest = format!("{value:?}");
-    let digits = shortest.split('e').next().unwrap_or_default();
-    if digits.trim_start_matches('-').len() == 1 {
-        let closer = format!("{value:.1e}");
-        if !closer.contains(".0e") && closer.parse() == Ok(value) {
-            return closer;
-        }
-    }
-    shortest
 }
 
 impl Literal {
@@ -78,26 +31,13 @@ impl Literal {
         }
     }
 
-    /// The Java literal, with a bigint as a `BigInteger`.
-    fn bare(&self) -> Node {
-        match self {
-            Self::Int(value) => long_literal(*value),
-            Self::BigInt(digits) => big_literal(digits),
-            Self::Float(value) => Node::Atom(float(*value)),
-            Self::Str(text) => Node::Atom(quoted(text)),
-            Self::Bool(value) => Node::Atom(value.to_string()),
-        }
-    }
-
-    /// The literal where the parameter's kind is known, so that a `long`
+    /// The literal where the parameter's kind is known, so that an int
     /// gives a bigint too.
     pub(super) fn argument(&self) -> Node {
-        match self {
-            Self::BigInt(digits) => digits
-                .parse()
-                .map_or_else(|_| big_literal(digits), long_literal),
-            _ => self.bare(),
-        }
+        Node::Literal(match self {
+            Self::BigInt(digits) => digits.parse().map_or_else(|_| self.clone(), Literal::Int),
+            _ => self.clone(),
+        })
     }
 }
 
@@ -113,7 +53,7 @@ impl Operand {
 
     fn literal(literal: Literal) -> Self {
         Self {
-            node: Node::call("lit", vec![literal.bare()]),
+            node: Node::Call("lit", vec![Node::Literal(literal.clone())]),
             value: literal.value(),
             literal: Some(literal),
             path: None,
@@ -123,7 +63,7 @@ impl Operand {
     /// The name of a handle or a variable.
     pub(super) fn name(&self) -> String {
         match &self.node {
-            Node::Atom(name) => name.clone(),
+            Node::Name(name) => name.clone(),
             node => unreachable!("{node:?} has no name"),
         }
     }
@@ -185,30 +125,15 @@ impl Operand {
     /// The operand for an operation on a dynamic expression.
     fn open_argument(self, comparison: bool, equality: bool) -> Node {
         match &self.literal {
-            Some(literal @ (Literal::Int(_) | Literal::Float(_))) => literal.bare(),
-            Some(literal @ Literal::Str(_)) if comparison => literal.bare(),
-            Some(literal @ Literal::Bool(_)) if equality => literal.bare(),
+            Some(literal @ (Literal::Int(_) | Literal::Float(_))) => Node::Literal(literal.clone()),
+            Some(literal @ Literal::Str(_)) if comparison => Node::Literal(literal.clone()),
+            Some(literal @ Literal::Bool(_)) if equality => Node::Literal(literal.clone()),
             _ => self.node,
         }
     }
 
     fn binary(self, op: Binary, right: Operand) -> Operand {
-        use Binary::{Add, And, Div, Eq, Ge, Gt, Le, Lt, Mul, Ne, Or, Rem, Sub};
-        let method = match op {
-            Or => "or",
-            And => "and",
-            Eq => "eq",
-            Ne => "ne",
-            Lt => "lt",
-            Le => "le",
-            Gt => "gt",
-            Ge => "ge",
-            Add => "plus",
-            Sub => "minus",
-            Mul => "times",
-            Div => "div",
-            Rem => "rem",
-        };
+        use Binary::{Add, And, Eq, Ge, Gt, Le, Lt, Ne, Or, Rem, Sub};
         let comparison = matches!(op, Eq | Ne | Lt | Le | Gt | Ge);
         let typed = match self.value {
             Value::Int => !matches!(op, Or | And),
@@ -222,11 +147,11 @@ impl Operand {
             let value = self.value;
             let argument = right.argument(value);
             let result = if comparison { Value::Bool } else { value };
-            return Operand::new(self.node.method(method, vec![argument]), result);
+            return Operand::new(self.node.then(Step::Binary(op, argument)), result);
         }
         let argument = right.open_argument(comparison, matches!(op, Eq | Ne));
         let result = if comparison { Value::Bool } else { Value::Dyn };
-        Operand::new(self.dynamic().method(method, vec![argument]), result)
+        Operand::new(self.dynamic().then(Step::Binary(op, argument)), result)
     }
 
     fn call(self, function: Function) -> Operand {
@@ -248,7 +173,7 @@ impl Operand {
         };
         Operand {
             path,
-            ..Operand::new(Node::call(function.name(), vec![argument]), value)
+            ..Operand::new(Node::Call(function.name(), vec![argument]), value)
         }
     }
 }
@@ -308,7 +233,7 @@ impl Writer<'_> {
         binders
     }
 
-    /// `expr` in Java.
+    /// `expr` in the builder API.
     pub(super) fn render(&mut self, expr: &Expr) -> Operand {
         let binders = self.binders(expr);
         let mut stack: Vec<Operand> = Vec::new();
@@ -331,12 +256,12 @@ impl Writer<'_> {
                 Op::Ref(def) => self.reference(*def),
                 Op::Name(name) => match ops.next_if(|(_, op)| matches!(op, Op::Member(_))) {
                     Some((_, Op::Member(member))) => {
-                        let arguments = vec![Node::Atom(quoted(name)), Node::Atom(quoted(member))];
-                        Operand::new(Node::call("library", arguments), Value::Dyn)
+                        let arguments = vec![Node::string(name), Node::string(member)];
+                        Operand::new(Node::Call("library", arguments), Value::Dyn)
                     }
                     _ => {
-                        let arguments = vec![Node::Atom(quoted(name))];
-                        Operand::new(Node::call("name", arguments), Value::Dyn)
+                        let arguments = vec![Node::string(name)];
+                        Operand::new(Node::Call("name", arguments), Value::Dyn)
                     }
                 },
                 Op::Neg => {
@@ -344,17 +269,17 @@ impl Writer<'_> {
                     match operand.value {
                         Value::Int | Value::BigInt | Value::Float => {
                             let value = operand.value;
-                            Operand::new(operand.node.method("neg", vec![]), value)
+                            Operand::new(operand.node.then(Step::Neg), value)
                         }
-                        _ => Operand::new(operand.dynamic().method("neg", vec![]), Value::Dyn),
+                        _ => Operand::new(operand.dynamic().then(Step::Neg), Value::Dyn),
                     }
                 }
                 Op::Not => {
                     let operand = pop();
                     if operand.value == Value::Bool {
-                        Operand::new(operand.node.method("not", vec![]), Value::Bool)
+                        Operand::new(operand.node.then(Step::Not), Value::Bool)
                     } else {
-                        Operand::new(operand.dynamic().method("not", vec![]), Value::Dyn)
+                        Operand::new(operand.dynamic().then(Step::Not), Value::Dyn)
                     }
                 }
                 Op::Binary(op) => {
@@ -363,7 +288,7 @@ impl Writer<'_> {
                 }
                 Op::Is(tag) => {
                     let variant = pop().typed(Value::Record);
-                    let arguments = vec![Node::Atom(quoted(tag))];
+                    let arguments = vec![Node::string(tag)];
                     Operand::new(variant.method("is", arguments), Value::Bool)
                 }
                 Op::MemberOf(def) => {
@@ -389,7 +314,7 @@ impl Writer<'_> {
                     let lambda = |body: Node| vec![Node::Lambda(parameter.clone(), Box::new(body))];
                     let body = pop();
                     let filter = filter.then(|| pop().typed(Value::Bool));
-                    let mut over = Node::call("over", vec![pop().node]);
+                    let mut over = Node::Call("over", vec![pop().node]);
                     if let Some(filter) = filter {
                         over = over.method("filter", lambda(filter));
                     }
@@ -424,7 +349,7 @@ impl Writer<'_> {
         self.touch(def);
         let binding = &self.bindings[def];
         Operand {
-            node: Node::atom(binding.name.clone()),
+            node: Node::name(&binding.name),
             value: binding.value,
             literal: None,
             path: binding.path.clone(),
@@ -449,11 +374,11 @@ impl Writer<'_> {
         let record = receiver.typed(Value::Record);
         match handle {
             Some(handle) => Operand {
-                node: record.method("get", vec![handle.node]),
+                node: record.then(Step::Get(handle.node)),
                 ..handle
             },
             None => {
-                let arguments = vec![Node::Atom(quoted(name))];
+                let arguments = vec![Node::string(name)];
                 Operand::new(record.method("member", arguments), Value::Dyn)
             }
         }

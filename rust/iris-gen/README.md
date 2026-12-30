@@ -447,8 +447,10 @@ spec.
 
 The program compiles under the flags of `java/` (`-Xlint:all -Werror`, Error
 Prone and NullAway) and passes google-java-format unchanged, as Spotless runs
-it there. `src/java/layout.rs` implements google-java-format's levels and
-breaks for the Java that the backend writes.
+it there. `src/jvm/lowering.rs` turns the events into a tree of the builder's
+calls that belongs to neither Java nor Kotlin, `src/jvm/doc.rs` is
+google-java-format's layout engine, and `src/java/layout.rs` gives it the levels
+and breaks of the Java that the backend writes.
 
 - A block whose lambdas would nest more than 4 deep becomes a method, which
   takes the local variables of the blocks around it that it uses: javac

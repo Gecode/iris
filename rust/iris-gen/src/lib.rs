@@ -5,6 +5,7 @@
 //! its items can change in any release.
 mod cpp;
 mod java;
+mod jvm;
 mod lower;
 pub mod program;
 mod python;

@@ -2,21 +2,22 @@
 //! read. It is named after the spec's file, so that `jobshop.iris` gives
 //! `Jobshop.nJobs`, and has no package, which the file that keeps it adds.
 use super::layout::field;
-use super::names::view_class as class_name;
-use super::{HandleType, imports};
+use super::names::WORDS;
+use super::{factory, imports, java_type};
+use crate::jvm::{HandleType, names};
 use crate::view::HandleSpec;
 
 /// The class of `handles`, each a constant with the name `names` gives it.
 pub(crate) fn view_class(handles: &[HandleSpec], names: &[String], origin: &str) -> String {
-    let class = class_name(origin);
+    let class = names::view_class(origin, &WORDS);
     let mut constants = String::new();
     for (spec, name) in handles.iter().zip(names) {
         let handle = HandleType::of(spec);
         constants.push_str(&field(
             "public static final",
-            &handle.java_type(true),
+            &java_type(handle, true),
             name,
-            &handle.factory(&spec.path),
+            &factory(handle, &spec.path),
         ));
     }
     let mut text =
