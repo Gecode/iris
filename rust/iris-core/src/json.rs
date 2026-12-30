@@ -1,4 +1,6 @@
-use crate::{Data, Error, InputSpan, Location, render::Order};
+use crate::render::{Order, Sequence};
+use crate::{ContextWitness, Data, Error, InputSpan, Location, PathElement};
+use serde::Serialize;
 use std::io::Write;
 impl Data {
     pub fn to_json(&self) -> Result<Vec<u8>, serde_json::Error> {
@@ -18,77 +20,91 @@ impl Error {
     pub fn to_json(&self) -> Result<Vec<u8>, serde_json::Error> {
         serde_json::to_vec(&self.document())
     }
-    /// The error document as a JSON value.
-    pub(crate) fn document(&self) -> serde_json::Value {
-        let code = self.code.as_str();
-        let class = if code.starts_with("E-SOURCE-")
-            || code.starts_with("E-LIBRARY-")
-            || code == "E-SPEC-UTF8"
-        {
-            "source"
-        } else if code.starts_with("E-EXPORT-") {
-            "export"
-        } else if code.starts_with("E-INPUT-") || code == "E-TRAILING-INPUT" {
-            "input"
-        } else if code.starts_with("E-STRUCTURE-") || code == "E-NO-PROGRESS" {
-            "structure"
-        } else if code.starts_with("E-CHECK-") {
-            "check"
-        } else if code.starts_with("E-CALL-") {
-            "caller"
-        } else {
-            "evaluation"
-        };
-        let spec_location = self.details.spec_location.as_ref();
-        let spec_span = self.details.spec_span.map(|range| {
-            serde_json::json!({
-                "origin": spec_location.and_then(|l| l.origin.as_deref()),
-                "start": usize::from(range.start()),
-                "end": usize::from(range.end()),
-                "line": spec_location.and_then(|l| l.line),
-                "column": spec_location.and_then(|l| l.column),
-            })
-        });
-        let input = input_span(
-            self.details.input_span.as_ref(),
-            self.details.input_location.as_ref(),
-        );
-        let context: Vec<_> = self
-            .details
-            .witnesses
-            .iter()
-            .map(|witness| {
-                serde_json::json!({
-                    "path": witness.path,
-                    "input_span": input_span(
-                        witness.input_span.as_ref(),
-                        witness.input_location.as_ref(),
-                    ),
-                })
-            })
-            .collect();
-        serde_json::json!({
-            "iris": "1.0",
-            "code": code,
-            "class": class,
-            "message": self.details.message,
-            "spec_span": spec_span,
-            "input_span": input,
-            "path": self.details.path,
-            "instance": self.details.instance,
-            "context": context,
-        })
+    /// The error document, which borrows from this error.
+    pub(crate) fn document(&self) -> impl Serialize + '_ {
+        let details = &*self.details;
+        ErrorDocument {
+            class: class(self.code.as_str()),
+            code: self.code.as_str(),
+            context: Sequence(|| details.witnesses.iter().map(witness)),
+            input_span: input_span(details.input_span.as_ref(), details.input_location.as_ref()),
+            instance: details.instance,
+            iris: "1.0",
+            message: &details.message,
+            path: details.path.as_deref(),
+            spec_span: details.spec_span.map(|range| {
+                span(
+                    range.start().into(),
+                    range.end().into(),
+                    details.spec_location.as_ref(),
+                )
+            }),
+        }
     }
 }
-/// The JSON of an input span at `location`.
-fn input_span(span: Option<&InputSpan>, location: Option<&Location>) -> Option<serde_json::Value> {
-    span.map(|span| {
-        serde_json::json!({
-            "origin": location.and_then(|l| l.origin.as_deref()),
-            "start": span.bytes.start,
-            "end": span.bytes.end,
-            "line": location.and_then(|l| l.line),
-            "column": location.and_then(|l| l.column),
-        })
-    })
+/// The members of the documents below are in the order of their names.
+#[derive(Serialize)]
+struct ErrorDocument<'a, C> {
+    class: &'static str,
+    code: &'static str,
+    context: C,
+    input_span: Option<SpanDocument<'a>>,
+    instance: Option<u64>,
+    iris: &'static str,
+    message: &'a str,
+    path: Option<&'a [PathElement]>,
+    spec_span: Option<SpanDocument<'a>>,
+}
+#[derive(Serialize)]
+struct WitnessDocument<'a> {
+    input_span: Option<SpanDocument<'a>>,
+    path: &'a [PathElement],
+}
+#[derive(Serialize)]
+struct SpanDocument<'a> {
+    column: Option<usize>,
+    end: usize,
+    line: Option<usize>,
+    origin: Option<&'a str>,
+    start: usize,
+}
+/// The class of the errors with `code`.
+fn class(code: &str) -> &'static str {
+    if code.starts_with("E-SOURCE-") || code.starts_with("E-LIBRARY-") || code == "E-SPEC-UTF8" {
+        "source"
+    } else if code.starts_with("E-EXPORT-") {
+        "export"
+    } else if code.starts_with("E-INPUT-") || code == "E-TRAILING-INPUT" {
+        "input"
+    } else if code.starts_with("E-STRUCTURE-") || code == "E-NO-PROGRESS" {
+        "structure"
+    } else if code.starts_with("E-CHECK-") {
+        "check"
+    } else if code.starts_with("E-CALL-") {
+        "caller"
+    } else {
+        "evaluation"
+    }
+}
+fn witness(witness: &ContextWitness) -> WitnessDocument<'_> {
+    WitnessDocument {
+        input_span: input_span(witness.input_span.as_ref(), witness.input_location.as_ref()),
+        path: &witness.path,
+    }
+}
+/// The input span at `location`.
+fn input_span<'a>(
+    bytes: Option<&InputSpan>,
+    location: Option<&'a Location>,
+) -> Option<SpanDocument<'a>> {
+    bytes.map(|InputSpan { bytes }| span(bytes.start, bytes.end, location))
+}
+fn span(start: usize, end: usize, location: Option<&Location>) -> SpanDocument<'_> {
+    SpanDocument {
+        column: location.and_then(|location| location.column),
+        end,
+        line: location.and_then(|location| location.line),
+        origin: location.and_then(|location| location.origin.as_deref()),
+        start,
+    }
 }
