@@ -246,8 +246,8 @@ Use the following rules to derive the same public types before input.
    `v is tag`, equality to a literal and integer bounds from comparisons
    with integer literals, including on `size(xs)`, as
    [Integer bounds](#integer-bounds) describes. A comparison that
-   completed on a direct scalar path establishes its presence on both
-   outcomes. A value is present only if every value on its path is, so
+   completed on a direct scalar path, or on `size` of a direct path,
+   establishes the presence of that path on both outcomes. A value is present only if every value on its path is, so
    `present(v.a)` records the presence of v too. Reverse comparisons when
    the literal is on the left. False comparisons contribute their
    complements.
@@ -270,8 +270,11 @@ Use the following rules to derive the same public types before input.
    an instance, `x = v.limit` therefore has its type without the check: x is
    absent in a rejected instance whose arm has no `limit`, `[v.limit] int`
    aborts the file there, and a `limit` with different types in several arms
-   stays a type error. A fact about an
-   iteration is local. Apply guarantees of the element reader to its
+   stays a type error. The facts of a check end with the record in which it
+   stands: after `r: { check present(x) "need x" }` the x of the enclosing
+   record is optional as before. Put the check after r to make x required.
+   What a check says about the fields of its own record shows in the type of
+   that record. A fact about an iteration is local too. Apply guarantees of the element reader to its
    element schema, never to the enclosing scope after a repetition.
    Conversely `check present(rows[0].x)` tells us about that one row.
    Facts from several checks count together: `check present(x)` and then
@@ -284,8 +287,13 @@ Use the following rules to derive the same public types before input.
    cannot strengthen the column. `flatten` still uses the declared type.
 4. At each successful exit make guaranteed fields required and restrict
    a known variant to its tag. A computed field whose expression is a path
-   is required if the checks before it make the value present. The x of rule
-   3 is thus an `int` in the result, although it can be absent while the
+   has the type of the value at that path: what its reader guarantees, and
+   what the facts at the end of the record tell. The check can come before
+   the field or after it, and name the path or the field. If the path goes
+   through arms whose readers guarantee different things, only what they all
+   declare holds. So `x = v` and `check v is cap`,
+   in either order, leave x the arm cap alone. The x of rule
+   3 is an `int` in the result, although it can be absent while the
    instance is read. Retain ordinary scalar types. Bounds
    can justify omitting a run-time test. They introduce no host
    subtypes. Additional proofs may optimise execution only. Preserve
@@ -303,6 +311,12 @@ path. `rows[k].x` is none, whatever is known of k. Presence, tags, literals and
 bounds on such a path serve later conditions and expressions as those on
 other paths do. After `check rows[0] is cap`, `rows[0].limit` has the type that
 the arm cap gives it, and a condition `rows[0] is cap` is true.
+
+A fact about every element holds for each element that a literal index selects.
+After `check all(r in rows: present(r.x)) "missing x"`, the value `rows[0].x`
+is present. A literal index after a projection selects from the array that the
+projection goes through, so `rows.x[0]` is the path `rows[0].x`. If it goes
+through several arrays, the first index belongs to the outermost one.
 
 All elements of an array share one type, which a fact about one of them leaves
 unchanged. The fact shows in a computed field that names the element or a value
@@ -397,7 +411,8 @@ array without elements. The first recorded fact decides:
   decide to be false contradicts them and adds nothing. After `k < 3`, the
   bound of `k > 5` is thus dropped: `k < 4` is true and `k > 4` is false. After
   `check v is cap`, a later `check v is free` leaves v the arm cap alone. So
-  does a later check outside the record in which the first one stands.
+  does a later check outside the record that has v as a field and the first
+  check in it.
 - Equality with an integer literal is three facts, the equality and the two
   bounds, and each of them counts by itself. After `k != 3`, the condition
   `k == 3` leaves `k == 3` false but bounds k by 3 on both sides.

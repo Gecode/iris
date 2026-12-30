@@ -1,0 +1,5 @@
+# Derivation: A newline outside brackets ends an open range, so the 9 on the next line starts a
+#   statement, which no number can.
+operation = "parse"
+section = "spec/1.0/reading.md#source"
+source = "spec:spec/1.0/reading.md#source"

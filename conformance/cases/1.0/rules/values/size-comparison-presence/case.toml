@@ -1,0 +1,4 @@
+# Derivation: The comparison demands the array, so it completes only if xs is present. The field
+#   xs is required in the result, and so is its alias.
+section = "spec/1.0/values.md#what-a-successful-check-establishes"
+source = "spec:spec/1.0/values.md#what-a-successful-check-establishes"

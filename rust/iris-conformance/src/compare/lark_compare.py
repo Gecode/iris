@@ -28,6 +28,7 @@ INLINED = {
     "stmt",
     "arm",
     "reader",
+    "inline",
     "scalar",
     "library_literal",
     "expr",
@@ -201,7 +202,7 @@ class Lowering:
             self.path(children, scope)
         elif node.data == "atom" and self.comprehension(children):
             self.bound(children, scope)
-        elif node.data == "reader" and self.indexed(children):
+        elif node.data in ("reader", "inline") and self.indexed(children):
             self.indexed_reader(children, scope)
         else:
             before: list[str] = []

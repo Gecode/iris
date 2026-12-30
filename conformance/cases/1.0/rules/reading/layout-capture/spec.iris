@@ -1,0 +1,6 @@
+type Order = layouts {
+  "FULL" => full
+  "UPPER" => upper diagonal by rows
+}
+line "{n:1..} {order:Order}"
+m: matrix[n, n] int layout order

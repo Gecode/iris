@@ -1,4 +1,3 @@
-# Derivation: The payload of a keyed arm is a scalar or a block, so the [ is unexpected.
-operation = "parse"
+# Derivation: The payload of a keyed arm is any reader that line accepts, here two numbers.
 section = "spec/1.0/reading.md#keyed-rows-and-matrices"
 source = "spec:spec/1.0/reading.md#keyed-rows-and-matrices"

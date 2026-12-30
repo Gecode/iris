@@ -1,0 +1,4 @@
+type List = [] int
+sections until eof { optional xs: "XS" List }
+check size(xs) > 0 "need an element"
+ys = xs

@@ -1,0 +1,1 @@
+sections until eof { a: "A" keyed 2 by id from 1 line { id: int } }

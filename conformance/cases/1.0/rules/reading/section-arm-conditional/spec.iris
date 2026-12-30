@@ -1,4 +1,4 @@
 sections until eof {
   n: "N" int
-  x: "X" if n > 0 then int else int
+  x: "X" if n > 0 then [2] int else [1] int
 }

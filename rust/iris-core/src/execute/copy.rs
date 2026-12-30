@@ -51,9 +51,8 @@ impl Execution<'_> {
                     }
                     // A row of a matrix is an input value like the matrix.
                     Evaluated::MatrixRow { .. } => self.copied(self.location(&value), target),
-                    _ => (len > first)
-                        .then(|| self.start(element, first))
-                        .flatten()
+                    _ => self
+                        .first_start(element, first..len)
                         .map_or_else(|| self.computed(target), Origin::Start),
                 };
                 self.origins[target].push(origin);
@@ -140,12 +139,14 @@ impl Execution<'_> {
         Ok(())
     }
     /// The origin of the next value of `target`, which copies no single
-    /// value.
+    /// value and starts where its record does.
     fn computed(&mut self, target: usize) -> Origin {
         let location = ValueLocation::new(target, self.origins[target].len());
         let record = self.records.last_mut().expect("an open record");
-        record.computed.push(location);
-        Origin::Computed
+        if record.first_token.is_none() {
+            record.computed.push(location);
+        }
+        Origin::Start(record.start())
     }
     /// The origin of the next value of `target`, a copy of the value at
     /// `location`.

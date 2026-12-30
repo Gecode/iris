@@ -1,4 +1,4 @@
-# Derivation: Without after an arm takes a scalar or a block, so the [ is unexpected.
-operation = "parse"
+# Derivation: An inline arm takes any reader that line accepts. The rest of the line is a bounded
+#   line, so the open array ends with it.
 section = "spec/1.0/reading.md#sections"
 source = "spec:spec/1.0/reading.md#sections"

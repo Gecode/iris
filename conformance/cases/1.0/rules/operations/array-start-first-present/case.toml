@@ -1,0 +1,4 @@
+# Derivation: The keys 1 and 2 have no line, so the array starts at its first entry that has
+#   input, the 5 of key 3: 4. The table of spans gives a failed size the array.
+section = "spec/1.0/operations.md#effective-input-sources-and-context"
+source = "spec:spec/1.0/operations.md#effective-input-sources-and-context"

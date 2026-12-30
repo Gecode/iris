@@ -1,0 +1,4 @@
+# Derivation: The word line stands before a colon at the start of a statement, where a name is
+#   declared. It is reserved, which is a name error at the word.
+section = "spec/1.0/reading.md#source"
+source = "spec:spec/1.0/reading.md#source"

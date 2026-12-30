@@ -1,0 +1,4 @@
+# Derivation: A literal index after a projection selects from the projected array, so rows.x[0] is
+#   the path rows[0].x that the check names, and COST is required. The other row says nothing.
+section = "spec/1.0/values.md#facts-about-one-element"
+source = "spec:spec/1.0/values.md#facts-about-one-element"

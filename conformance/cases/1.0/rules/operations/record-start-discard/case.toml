@@ -1,0 +1,4 @@
+# Derivation: A check of literals selects the record, which starts at the first token that it
+#   reads. That is the discarded word at 1.
+section = "spec/1.0/operations.md#effective-input-sources-and-context"
+source = "spec:spec/1.0/operations.md#effective-input-sources-and-context"

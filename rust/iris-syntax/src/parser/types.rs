@@ -16,13 +16,17 @@ impl Parser<'_> {
     /// A reader of one scalar, where the grammar takes no other. The name of
     /// a reader is one, whose definition preparation checks.
     pub(super) fn scalar_type(&mut self) -> PResult {
-        const OTHERS: &[&str] = &[
-            "[", "{", "line", "matrix", "if", "keyed", "choice", "chars", "raw",
-        ];
-        if OTHERS.iter().any(|other| self.at(other)) {
+        if self.at_structure() {
             return self.fail(C::Syntax, "expected a scalar reader");
         }
         self.read_type()
+    }
+    /// Whether the current token starts a reader that is no scalar.
+    pub(super) fn at_structure(&self) -> bool {
+        const STARTS: &[&str] = &[
+            "[", "{", "line", "matrix", "if", "keyed", "choice", "chars", "raw",
+        ];
+        STARTS.iter().any(|start| self.at(start))
     }
     fn type_contents(&mut self) -> PResult {
         if self.at("[") {

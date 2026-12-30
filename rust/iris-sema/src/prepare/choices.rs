@@ -115,6 +115,7 @@ impl Resolver<'_> {
         let pattern = self.branch_pattern(head.pattern.as_ref(), &mut fields)?;
         self.statements(&head.block, &mut fields.target(), context)
             .and_then(|statements| {
+                self.settle(&mut fields);
                 self.scopes.pop();
                 self.branch_end(&head.tag, pattern, fields, statements, resolved)
             })
@@ -136,6 +137,13 @@ impl Resolver<'_> {
                 ErrorCode::Context,
                 words[0].text_range(),
                 "only the last branch can be the fallback",
+            ));
+        }
+        if tag.text() == "_" {
+            return Err(self.error(
+                ErrorCode::Name,
+                tag.text_range(),
+                "a branch needs a tag, and '_' only discards a read",
             ));
         }
         if resolved.names.contains(tag.text()) {
@@ -298,6 +306,11 @@ fn spelling(pattern: &Pattern) -> Vec<Spelling> {
                     ReaderKind::Int { .. } | ReaderKind::BigInt { .. } => Spelling::Integer,
                     ReaderKind::OneOf { words, .. } => {
                         let mut words = words.as_slice().to_vec();
+                        words.sort();
+                        Spelling::Words(words)
+                    }
+                    ReaderKind::Layouts(table) => {
+                        let mut words = table.words().to_vec();
                         words.sort();
                         Spelling::Words(words)
                     }

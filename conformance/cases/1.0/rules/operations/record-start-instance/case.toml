@@ -1,0 +1,5 @@
+# Derivation: The record of an instance starts at the first token that the instance reads, not at
+#   that of the prefix: 2 for the first instance and 5 for the second.
+operation = "catalog"
+section = "spec/1.0/operations.md#effective-input-sources-and-context"
+source = "spec:spec/1.0/operations.md#effective-input-sources-and-context"

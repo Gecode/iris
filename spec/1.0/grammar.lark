@@ -22,13 +22,16 @@ _sep: _NL | "," _NL?
      | "line" (STRING | block)
      | "line" "of" STRING
      | "sections" "until" (STRING | "eof") ["skip" "other"] "{" _NL? (arm _sep)* arm? "}"
-?arm: ["optional" | "many" | "required" "when" expr] NAME ":" labels scalar ["default" atom]
-    | ["optional" | "many" | "required" "when" expr] NAME ":" labels block
-    | NAME ":" labels "keyed" sum ".." sum "of" (scalar ["default" atom] | block)
+?arm: ["optional" | "many" | "required" "when" expr] NAME ":" labels _payload
+    | NAME ":" labels "keyed" sum ".." sum "of" _payload
     | ["optional" | "required" "when" expr] NAME ":" "after" labels _NL? reader
+_payload: scalar ["default" atom] | inline
+?inline: _structure
 labels: STRING ("|" _NL? STRING)*
 block: "{" _NL? (item _sep)* item? "}"
-?reader: scalar | block
+?reader: scalar | _structure
+       | "keyed" atom "by" NAME "from" INT "line" block
+_structure: block
        | "if" expr "then" reader "else" reader
        | "line" (reader | STRING) | "raw"
        | "chars" [STRING ["as" "indices" "from" INT]]
@@ -36,7 +39,6 @@ block: "{" _NL? (item _sep)* item? "}"
        | "[" numeric_range "]" reader
        | "[" "until" "blank" ["or" "eof"] "]" reader
        | "[" "until" (signed | STRING) "]" reader
-       | "keyed" atom "by" NAME "from" INT "line" block
        | "matrix" "[" expr "," expr "]" scalar ["strict" | "wrapped" | "layout" path]
        | "choice" "{" _NL? (branch _sep)* branch? "}"
 branch: (["line"] STRING | "otherwise") "=>" NAME block

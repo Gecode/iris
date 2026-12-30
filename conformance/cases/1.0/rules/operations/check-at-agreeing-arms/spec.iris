@@ -1,0 +1,5 @@
+v: choice {
+  "a" => a { w: int }
+  "b" => b { w: int }
+}
+check v is a at v.w "need an a"

@@ -22,7 +22,7 @@ use crate::{BigInt, Error, ErrorCode, Library, names};
 pub(crate) use expressions::INTRINSICS;
 use gecode_iris_syntax::{
     DecodedString, Diagnostic, DiagnosticCode, Parse, SourceLocation, SyntaxKind as K, SyntaxNode,
-    SyntaxToken, TextRange, TextSize,
+    SyntaxToken, TextRange, TextSize, is_reserved_name,
 };
 pub use labels::Labels;
 pub use prefixes::Prefixes;
@@ -535,6 +535,10 @@ impl LayoutTable {
         }
         fresh
     }
+    /// The words in declaration order.
+    pub fn words(&self) -> &[String] {
+        self.words.as_slice()
+    }
     /// The cell order `word` names.
     pub fn order(&self, word: &str) -> Option<CellOrder> {
         self.words.position(word).map(|at| self.orders[at])
@@ -640,8 +644,7 @@ pub struct Pattern {
 }
 #[derive(Debug, Clone)]
 pub enum PatternItem {
-    /// Literal text. Padding may precede a leading colon and follow a
-    /// trailing one.
+    /// Literal text, which matches exactly.
     Text(String),
     /// One or more spaces or tabs, or none when `optional` beside a colon.
     Blank { optional: bool },
@@ -868,9 +871,9 @@ fn resolve(resolver: &mut Resolver<'_>) -> Result<Prepared, Error> {
     if let Some(diagnostic) = first_syntax_error(parsed.diagnostics()) {
         return Err(diagnostic.into());
     }
+    // The libraries come before every other error of the reader spec.
+    register(resolver.libraries)?;
     resolver.literal_error = resolver.first_literal_error();
-    // A library's own error has no place among the errors of the spec.
-    register(resolver.libraries).map_err(|error| resolver.literal_error.take().unwrap_or(error))?;
     let resolved = resolver.root(&parsed.syntax());
     let (settings, body, instances) = match (resolved, resolver.literal_error.take()) {
         (Err(error), Some(literal))
@@ -903,11 +906,13 @@ fn first_syntax_error(diagnostics: &[Diagnostic]) -> Option<&Diagnostic> {
 }
 
 /// Fail at the namespace of the first library that repeats an earlier
-/// namespace or claims the intrinsic `iris`.
+/// namespace or has a name that Source reserves, `_` or the intrinsic `iris`.
 fn register(libraries: &[Library]) -> Result<(), Error> {
     for (index, library) in libraries.iter().enumerate() {
         let message = if library.namespace() == "iris" {
             "the iris namespace is reserved"
+        } else if library.namespace() == "_" || is_reserved_name(library.namespace()) {
+            "a library cannot have a reserved name"
         } else if libraries[..index]
             .iter()
             .any(|earlier| earlier.namespace() == library.namespace())
@@ -949,8 +954,6 @@ struct Resolver<'a> {
     requirements: facts::Requirements,
     /// The named boolean tests, by number.
     tests: Vec<facts::NamedTest>,
-    /// What the checks so far have narrowed.
-    narrowed: facts::Narrowed,
     /// The facts that type the expression being prepared: a check also
     /// relies on those of the checks before it.
     trust: scope::Trust,
@@ -988,7 +991,6 @@ impl<'a> Resolver<'a> {
             sections_opened: 0,
             requirements: facts::Requirements::default(),
             tests: Vec::new(),
-            narrowed: facts::Narrowed::default(),
             trust: scope::Trust::Always,
             shapes: shapes::Shapes::default(),
             names: None,

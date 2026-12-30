@@ -1,0 +1,5 @@
+sections until "." { optional a: "A" int }
+r: { check present(a) "need a" }
+sections until eof {
+  required when present(a) cost: "COST" int
+}

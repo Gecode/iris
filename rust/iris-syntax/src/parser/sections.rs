@@ -1,7 +1,7 @@
 //! `sections until (STRING | eof) [skip other] { arm, ... }` and its arms.
 //!
 //! An arm is `[optional | many | required when EXPR] NAME: ...` followed by
-//! labels and a scalar with an optional default, a block, a sparse
+//! labels and a reader, a scalar with an optional default, a sparse
 //! `keyed LOWER..UPPER of PAYLOAD`, or `after LABELS READER`. The modifiers
 //! are contextual, so a field may still be named `optional` or `many`.
 use super::{C, K, PResult, Parser};
@@ -80,16 +80,14 @@ impl Parser<'_> {
         }
         self.arm_reader()
     }
-    /// A block, or a scalar with an optional default.
+    /// Any reader, where a scalar can have a default.
     fn arm_reader(&mut self) -> PResult {
-        if self.at("{") {
-            return self.read_type();
-        }
-        self.scalar_type()?;
-        self.default()
+        let scalar = !self.at_structure();
+        self.read_type()?;
+        if scalar { self.default() } else { Ok(()) }
     }
-    /// `keyed LOWER..UPPER of PAYLOAD`, where the payload is a scalar with
-    /// an optional default or a block.
+    /// `keyed LOWER..UPPER of PAYLOAD`, where the payload is any reader, a
+    /// scalar with an optional default.
     fn sparse_keyed(&mut self) -> PResult {
         self.trivia();
         self.start(K::SparseKeyed);

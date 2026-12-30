@@ -1,0 +1,5 @@
+# Derivation: The bound does not fit an int, which is no error of syntax. The repeated namespace
+#   comes first.
+section = "spec/1.0/errors.md"
+source = "spec:spec/1.0/errors.md"
+libraries = ["library-0.iris-library", "library-1.iris-library"]

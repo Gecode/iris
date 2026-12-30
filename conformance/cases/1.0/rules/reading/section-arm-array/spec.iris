@@ -1,1 +1,1 @@
-sections until eof { a: "A" [2] int }
+sections until eof { a: "A" [] int }

@@ -112,7 +112,7 @@ impl LibraryParser<'_> {
         while self.pos < self.tokens.len() {
             self.keyword("let")?;
             let (name, name_range) = self.name()?;
-            if lexer::is_reserved_name(&name) {
+            if name == "_" || lexer::is_reserved_name(&name) {
                 self.constant_error(
                     "a library constant cannot have a reserved name",
                     range(name_range),

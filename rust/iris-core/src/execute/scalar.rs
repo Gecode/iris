@@ -269,6 +269,7 @@ impl<'a> Execution<'a> {
         let value = self.parse_int(reader.span, bytes.clone())?;
         let value = self.check_int(&limits, value, reader.span, bytes.clone())?;
         self.cursor.offset = bytes.end;
+        self.note_read(bytes.start);
         usize::try_from(value).map_err(|_| {
             self.input_error(
                 "E-INPUT-BOUNDS",
@@ -476,6 +477,7 @@ impl<'a> Execution<'a> {
     }
     /// Append a converted scalar read from `bytes` to `column`.
     pub(super) fn store(&mut self, column: usize, value: Scalar, bytes: Range<usize>) {
+        self.note_read(bytes.start);
         self.push_scalar(column, value, Origin::Token(bytes));
     }
     /// Append a scalar that came from `origin` to `column`.

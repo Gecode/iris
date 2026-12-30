@@ -1,0 +1,12 @@
+rows: [2] {
+  sections until "." {
+    optional x: "X" int
+  }
+}
+check present(rows[0].x) "need the first x"
+y = rows.x[0]
+z = rows.x[1]
+sections until eof {
+  required when present(rows.x[0]) cost: "COST" int
+  required when present(rows.x[1]) fee: "FEE" int
+}

@@ -1,0 +1,4 @@
+# Derivation: Only a scalar arm takes a default, so the word is unexpected after an array.
+operation = "parse"
+section = "spec/1.0/reading.md#sections"
+source = "spec:spec/1.0/reading.md#sections"

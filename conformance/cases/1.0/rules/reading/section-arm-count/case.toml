@@ -1,5 +1,4 @@
-# Derivation: An inline arm takes a scalar reader or a block, so the bracket of a count is the
-#   unexpected token.
-operation = "parse"
+# Derivation: An inline arm takes an array of n elements, so the third number is extra content of
+#   the bounded line.
 section = "spec/1.0/reading.md#sections"
 source = "spec:spec/1.0/reading.md#sections"

@@ -68,15 +68,11 @@ impl ValueLocation {
 enum Origin {
     /// A scalar read from these input bytes.
     Token(Range<usize>),
-    /// A record, array or matrix that starts at this input offset: its
-    /// first element's input, or the cursor on entry when it has none.
+    /// A record, array, matrix or variant that starts at this input offset,
+    /// or a computed value, which starts where its record does.
     Start(usize),
     /// A copy of the value at this location, whose path and input it keeps.
     Value(ValueLocation),
-    /// A computed value of an unfinished record, which is located at its
-    /// field and at the start of that record. Finishing the record replaces
-    /// it by that start.
-    Computed,
     /// No input of its own, as for a settled default or an optional value.
     None,
 }
@@ -84,9 +80,24 @@ enum Origin {
 struct OpenRecord {
     /// The cursor where it was entered.
     entry: usize,
-    column: usize,
-    /// Its values with [`Origin::Computed`].
+    /// The first token that it read.
+    first_token: Option<usize>,
+    /// The values computed before that token, which start where it does.
     computed: Vec<ValueLocation>,
+}
+impl OpenRecord {
+    fn new(entry: usize) -> Self {
+        Self {
+            entry,
+            first_token: None,
+            computed: Vec::new(),
+        }
+    }
+    /// Where the record starts so far: at its first token, or where it was
+    /// entered.
+    fn start(&self) -> usize {
+        self.first_token.unwrap_or(self.entry)
+    }
 }
 #[derive(Debug, Clone)]
 struct Selection {
@@ -417,7 +428,7 @@ impl<'a> Execution<'a> {
         let record = match witness {
             Some(_) => None,
             None => self.records.last().map(|record| {
-                let at = self.record_start(record);
+                let at = record.start();
                 at..at
             }),
         };
@@ -614,81 +625,73 @@ impl<'a> Execution<'a> {
     fn record(&mut self, statements: &'a [Statement], column: usize) -> Result<Selection, Failure> {
         let row = self.columns[column].len();
         let entry = self.cursor.offset;
-        self.entered(entry, column, |this| {
+        let ((), start) = self.entered(entry, |this| {
             this.frame(|this| this.statements(statements, column))
         })?;
-        self.finish_record(column, entry);
+        self.finish_record(column, start);
         Ok(Selection::new(column, row))
     }
-    /// Run `read` inside a record of `column` entered at `entry`.
+    /// Run `read` inside a record entered at `entry`, and return its result
+    /// and where the record starts.
     fn entered<T>(
         &mut self,
         entry: usize,
-        column: usize,
         read: impl FnOnce(&mut Self) -> Result<T, Failure>,
-    ) -> Result<T, Failure> {
-        self.open_record(entry, column);
+    ) -> Result<(T, usize), Failure> {
+        self.records.push(OpenRecord::new(entry));
         let result = read(self);
-        self.close_record();
-        result
+        let start = self.close_record();
+        result.map(|result| (result, start))
     }
-    fn open_record(&mut self, entry: usize, column: usize) {
-        self.records.push(OpenRecord {
-            entry,
-            column,
-            computed: Vec::new(),
-        });
+    /// Leave the innermost record and return where it starts. The record
+    /// around it has read its tokens too.
+    fn close_record(&mut self) -> usize {
+        let record = self.records.pop().expect("an open record");
+        if let Some(first_token) = record.first_token {
+            self.note_read(first_token);
+        }
+        record.start()
     }
-    /// Leave the innermost record, and locate its computed values at its
-    /// start.
-    fn close_record(&mut self) {
-        let innermost = self.records.last().expect("an open record");
-        if !innermost.computed.is_empty() {
-            let start = self.record_start(innermost);
-            let computed = &mut self.records.last_mut().expect("an open record").computed;
-            for value in std::mem::take(computed) {
-                self.origins[value.column].set(value.row, Origin::Start(start));
+    /// Start the innermost record at `token` if it is the first one that the
+    /// record reads.
+    #[inline]
+    fn note_read(&mut self, token: usize) {
+        if let Some(record) = self.records.last_mut()
+            && record.first_token.is_none()
+        {
+            record.first_token = Some(token);
+            for value in std::mem::take(&mut record.computed) {
+                self.origins[value.column].set(value.row, Origin::Start(token));
             }
         }
-        self.records.pop();
     }
-    /// Where `record` starts so far: at its first field's input, or where it
-    /// was entered.
-    fn record_start(&self, record: &OpenRecord) -> usize {
-        let Column::Record { fields, .. } = &self.columns[record.column] else {
-            return record.entry;
-        };
-        let row = self.origins[record.column].len();
-        fields
-            .iter()
-            .find_map(|field| self.start(*field, row))
-            .unwrap_or(record.entry)
-    }
-    /// Count the record whose fields were just written to `column`.
-    fn finish_record(&mut self, column: usize, entry: usize) {
+    /// Count the record whose fields were just written to `column`, which
+    /// starts at `start`.
+    fn finish_record(&mut self, column: usize, start: usize) {
         let Column::Record { len, .. } = &mut self.columns[column] else {
             unreachable!("record column")
         };
         *len += 1;
-        self.finish_collection(column, entry);
+        self.origins[column].push(Origin::Start(start));
     }
-    /// Record where the row just finished in the collection `column` starts:
-    /// at its first element's input, or at `entry` when it has none.
+    /// Record where the row just finished in the array or matrix `column`
+    /// starts: at its first element that has input, or at `entry`.
     fn finish_collection(&mut self, column: usize, entry: usize) {
         let row = self.origins[column].len();
-        let first = match &self.columns[column] {
-            Column::Array { offsets, element }
-            | Column::Matrix {
-                offsets, element, ..
-            } => (offsets[row + 1] > offsets[row])
-                .then(|| self.start(*element, offsets[row]))
-                .flatten(),
-            Column::Record { fields, .. } => {
-                fields.iter().find_map(|field| self.start(*field, row))
-            }
-            _ => unreachable!("collection column"),
+        let (Column::Array { offsets, element }
+        | Column::Matrix {
+            offsets, element, ..
+        }) = &self.columns[column]
+        else {
+            unreachable!("collection column")
         };
+        let first = self.first_start(*element, offsets[row]..offsets[row + 1]);
         self.origins[column].push(Origin::Start(first.unwrap_or(entry)));
+    }
+    /// Where the first value that has input starts, of those in `rows` of
+    /// `column`.
+    fn first_start(&self, column: usize, mut rows: Range<usize>) -> Option<usize> {
+        rows.find_map(|row| self.start(column, row))
     }
     /// Where the input of the value at `row` of `column` starts.
     fn start(&self, column: usize, row: usize) -> Option<usize> {
@@ -698,10 +701,7 @@ impl<'a> Execution<'a> {
             Origin::Value(location) if location.part != ValuePart::Whole => {
                 self.input(location).map(|bytes| bytes.start)
             }
-            // An alias of a computed value has no start of its own. Its input
-            // is the start of its record, which may be the one asking.
             Origin::Value(location) => self.start(location.column, location.row),
-            Origin::Computed => None,
             // A present optional value starts where its element does.
             Origin::None => match &self.columns[column] {
                 Column::Optional { offsets, element } if offsets[row + 1] > offsets[row] => {
@@ -727,9 +727,9 @@ impl<'a> Execution<'a> {
                 unreachable!("a matrix row's column")
             };
             let (_, columns) = shapes[location.row];
-            let at = (columns > 0)
-                .then(|| self.start(*element, offsets[location.row] + index * columns))
-                .flatten()
+            let first = offsets[location.row] + index * columns;
+            let at = self
+                .first_start(*element, first..first + columns)
                 .or_else(|| self.start(location.column, location.row))?;
             return Some(at..at);
         }
@@ -737,14 +737,6 @@ impl<'a> Execution<'a> {
             Origin::Token(bytes) => Some(bytes),
             Origin::Start(at) => Some(at..at),
             Origin::Value(source) => self.input(source),
-            Origin::Computed => {
-                let record = self
-                    .records
-                    .iter()
-                    .rfind(|record| record.computed.contains(&location))?;
-                let at = self.record_start(record);
-                Some(at..at)
-            }
             Origin::None => None,
         }
     }
@@ -1011,10 +1003,10 @@ impl<'a> Execution<'a> {
             } => self.matrix(rows, columns, element, *boundary, layout.as_ref(), column)?,
             R::Pattern { keyword, pattern } => {
                 let entry = self.cursor.offset;
-                self.entered(entry, column, |this| {
+                let ((), start) = self.entered(entry, |this| {
                     this.frame(|this| this.pattern(*keyword, pattern, column))
                 })?;
-                self.finish_record(column, entry);
+                self.finish_record(column, start);
             }
             R::Choice(choice) => self.choice(choice, column)?,
             R::Conditional { .. }

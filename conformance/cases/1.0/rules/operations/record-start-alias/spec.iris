@@ -1,0 +1,2 @@
+n: int
+r: { m = n, a: int, check 1 > 2 "never" }

@@ -1,0 +1,4 @@
+# Derivation: The one cell of the matrix is on the omitted diagonal, so neither the matrix nor its
+#   row has a cell with input. Both start where the cursor was before the matrix: 1.
+section = "spec/1.0/operations.md#effective-input-sources-and-context"
+source = "spec:spec/1.0/operations.md#effective-input-sources-and-context"

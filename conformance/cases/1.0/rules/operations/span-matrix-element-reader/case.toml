@@ -1,0 +1,4 @@
+# Derivation: A matrix takes a scalar, and T denotes an array. The definition is valid by itself,
+#   so the error is at the name in the matrix.
+section = "spec/1.0/operations.md#exact-diagnostic-spans"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"

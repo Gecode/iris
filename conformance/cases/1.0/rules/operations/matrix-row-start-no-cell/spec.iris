@@ -1,0 +1,4 @@
+type T = layouts { "U" => upper by rows }
+t: T
+m: matrix[1, 1] int layout t
+check size(m[0]) > 9 "few"

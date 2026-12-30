@@ -1,0 +1,3 @@
+# Derivation: The fact of the check in r ends with r. The later check then leaves v the arm b.
+section = "spec/1.0/values.md#contradictory-facts"
+source = "spec:spec/1.0/values.md#contradictory-facts"

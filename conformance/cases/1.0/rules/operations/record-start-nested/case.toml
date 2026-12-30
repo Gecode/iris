@@ -1,0 +1,3 @@
+# Derivation: r reads the tokens of s too, so it starts at the discarded word of s: 1.
+section = "spec/1.0/operations.md#effective-input-sources-and-context"
+source = "spec:spec/1.0/operations.md#effective-input-sources-and-context"

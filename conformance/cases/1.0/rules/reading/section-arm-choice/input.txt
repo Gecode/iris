@@ -1,0 +1,2 @@
+MOVE go 4
+MOVE left 90

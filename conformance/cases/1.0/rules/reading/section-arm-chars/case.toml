@@ -1,5 +1,4 @@
-# Derivation: Without after an arm takes a scalar or a block, and chars starts a reader of another
-#   form.
-operation = "parse"
+# Derivation: An inline arm reads the remainder of the line as a bounded line, and chars takes all
+#   of it: here the blank after the label too.
 section = "spec/1.0/reading.md#sections"
 source = "spec:spec/1.0/reading.md#sections"

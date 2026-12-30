@@ -1,0 +1,4 @@
+# Derivation: The arms agree on w, so the path is well typed. It names the token of the arm that
+#   made the condition false.
+section = "spec/1.0/operations.md#failures-and-locations"
+source = "spec:spec/1.0/operations.md#failures-and-locations"

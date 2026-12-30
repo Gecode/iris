@@ -1,0 +1,4 @@
+sections until eof {
+  many a: "A:b" int
+  many c: "C : d" int
+}

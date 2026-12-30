@@ -164,7 +164,7 @@ fn version_1_0_mutates_cases_over_every_operation() {
         text.contains("requests: catalog=4 dzn=4 parse=4 read=4 read_all=4"),
         "{text}"
     );
-    assert!(text.contains("excused record-start=0 "), "{text}");
+    assert!(text.contains("excused exponent-digits=0 "), "{text}");
 }
 
 #[test]

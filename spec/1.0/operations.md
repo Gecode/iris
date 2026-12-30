@@ -46,8 +46,9 @@ file search, callbacks or execution. The intrinsic `iris` namespace supplies
 the most negative and most positive finite binary64 values. Reject duplicate
 namespaces, replacement of `iris`, missing libraries and unknown members
 before reading. Use identical declarations for tools, generators and
-drivers. A constant cannot have a name that [source](reading.md#source)
-reserves. See [ADR 0024](../../docs/adr/0024-host-libraries.md).
+drivers. Neither a library nor a constant can have a name that
+[source](reading.md#source) reserves, or the name `_`. The name of a library is
+checked when the library is registered. See [ADR 0024](../../docs/adr/0024-host-libraries.md).
 
 The [grammar](grammar.lark) entry `start` recognizes reader specs;
 `library_file` recognizes one portable declaration file. Its constants use
@@ -187,8 +188,10 @@ Use a window around the offending scalar when displaying a long line.
 Excerpt width, wording and terminal cell widths are presentation choices.
 
 For a failed check resolve an explicit `at path` in the check's scope
-only on failure. A fault evaluating that path is fatal. Otherwise use
-the following deterministic witness.
+only on failure. A fault evaluating that path is fatal. The condition is
+false there, so its true facts do not count for the type of the path. After
+`check x is a`, the path in `at x.w` is a type error if the arms of x give w
+different types. Without an `at` path use the following deterministic witness.
 
 1. Descend through the decisive operand of a short-circuit expression.
    Do not descend through other operators, such as `!` or `==`, into
@@ -260,6 +263,7 @@ colon, because b can be the upper bound.
 | Duplicate declaration | Second declared name or second setting keyword; second label string for overlapping labels; second prefix string for a repeated or overlapping comment or stop prefix | Null |
 | Incompatible type | The operator, function name, field name, range reader, count expression, conditional `if`, `subtract` keyword or bracketed subscript that requires the incompatible schemas | Null |
 | Sentinel of another type than its element | The element reader; only its prefix for `line`, `[...]` or `matrix[...]`, and the definition's reader for a name | Null |
+| Reader where a scalar is required, as in `matrix[1, 1] T` or `param p: T` | The name that denotes the reader | Null |
 | Forbidden context | Keyword of the construct that violates its enclosing context, including a named reader's definition | Null |
 | Library syntax or constant | Unexpected token or offending literal/name in the supplied declaration | Null |
 | Missing or invalid argument | Parameter's declared name, when one applies | Null |
@@ -296,19 +300,34 @@ to that namespace. Library declarations are separate original sources.
 ### Effective input sources and context
 
 A directly read scalar keeps its token span. A record, array or matrix keeps
-a zero-width start at its first element's token, after padding and skipped
-lines; an empty value keeps its entry cursor. A scalar alias, projection,
-index or flattening keeps the selected value's path and effective input
-source. `min` and `max` keep the first selected extremum's path and source.
-A computed value with no unique selected input uses a zero-width start of
-its defining record and its own field path. A scalar comparison outside a
-binder prefers a direct path operand to such a derived value. Literal-only
-checks select the current record. Missing optional values and values supplied
-by a `default` have a path and no input span. The selection passes over such a
-value as over a literal. An explicit `at` path overrides this selection,
-including its effective source, but not the source span of the `check` keyword,
-and can name such a value. A row of a matrix starts at its first cell. With
-`f = m[1]`, a failed `check size(f) > 5 "short"` has the path `m[1]`.
+a zero-width start, after padding and skipped lines:
+
+- A record starts at the first token that it reads, also inside a nested
+  record. A discarded value, a count, a character of `chars` and the text of
+  an `expect` or `line of` are tokens that it reads. The literal text of a
+  `line` pattern, a section label with its key and a sentinel are not. The
+  record of a choice arm starts at the item that selects the arm. The record
+  of an instance starts at the first token that the instance reads, not at
+  that of the prefix.
+- An array or matrix starts at the first of its elements that has input. An
+  absent or defaulted element and a cell of an omitted diagonal have none.
+- A value without such a token or element keeps its entry cursor.
+
+A scalar alias, projection, index or flattening keeps the selected value's
+path and effective input source. An array of selected values starts at the
+first one that has input. `min` and `max` keep the first selected extremum's
+path and source. A computed value with no unique selected input uses the
+zero-width start of its defining record and its own field path, also when it
+is computed before the record reads its first token. A scalar comparison
+outside a binder prefers a direct path operand to such a derived value.
+Literal-only checks select the current record. Missing optional values and
+values supplied by a `default` have a path and no input span. The selection
+passes over such a value as over a literal. An explicit `at` path overrides
+this selection, including its effective source, but not the source span of
+the `check` keyword, and can name such a value. A row of a matrix starts at
+the first of its cells that has input, and a row without one at the entry
+cursor of the matrix. With `f = m[1]`, a failed `check size(f) > 5 "short"`
+has the path `m[1]`.
 
 The ordered `context` array contains, first, the paths of enclosing
 expression-binder elements, outermost first. Then include the input paths

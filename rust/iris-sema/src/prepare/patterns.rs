@@ -1,5 +1,8 @@
 //! Whole-line patterns: literal text, blanks and captures.
-use super::{Pattern, PatternItem, ReaderKind, Resolver, Target, span, statements::Fields, tokens};
+use super::{
+    Pattern, PatternItem, ReaderKind, Resolver, Target, readers::layout_tree, span,
+    statements::Fields, tokens,
+};
 use crate::{Error, ErrorCode, names::RecordSources};
 use gecode_iris_syntax::{DecodedString, DiagnosticCode, SyntaxKind as K, SyntaxNode};
 
@@ -155,6 +158,7 @@ impl Resolver<'_> {
                 | ReaderKind::Decimal { .. }
                 | ReaderKind::Word
                 | ReaderKind::OneOf { .. }
+                | ReaderKind::Layouts(_)
                 | ReaderKind::Rest
         ) {
             return Err(self.error(
@@ -169,7 +173,7 @@ impl Resolver<'_> {
                 &name,
                 &reader.schema,
                 reader.schema.clone(),
-                None,
+                layout_tree(&reader),
                 RecordSources::default(),
                 target,
             ),

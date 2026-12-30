@@ -1,1 +1,1 @@
-{"iris":"1.0","code":"E-SOURCE-SYNTAX","class":"source","message":"","spec_span":{"origin":null,"start":43,"end":44,"line":3,"column":10},"input_span":null,"path":null,"instance":null,"context":[]}
+{"iris":"1.0","code":"E-INPUT-LINE-EXTRA","class":"input","message":"","spec_span":{"origin":null,"start":39,"end":42,"line":3,"column":6},"input_span":{"origin":null,"start":10,"end":11,"line":2,"column":7},"path":["x"],"instance":null,"context":[]}

@@ -1,0 +1,5 @@
+# Derivation: After a label, keyed starts the bounds of a sparse arm. A dense keyed reader takes
+#   lines of its own, which no bounded line has, so the word by is unexpected.
+operation = "parse"
+section = "spec/1.0/reading.md#sections"
+source = "spec:spec/1.0/reading.md#sections"

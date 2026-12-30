@@ -1,0 +1,1 @@
+{"iris":"1.0","schema":{"record":[["rows",{"array":{"record":[["x",{"optional":"int"}]]}}],["y","int"],["z",{"optional":"int"}],["cost","int"],["fee",{"optional":"int"}]]},"data":{"cost":3,"rows":[{"x":1},{}],"y":1}}

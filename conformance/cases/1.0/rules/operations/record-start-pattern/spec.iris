@@ -1,0 +1,4 @@
+r: {
+  line "n = {a:int}"
+  check 1 > 2 "never"
+}

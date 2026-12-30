@@ -8,8 +8,14 @@ one instance while scanning continues. All other language errors abort.
 witness selection. A code describes a failed invariant, not an implementation
 exception. The first failing executed operation wins. Preparation validates
 source encoding before syntax, then resolves declarations and checks types in
-source order before admitting arguments or opening input. Library declarations
-are validated in supplied order before resolving references to them.
+source order before admitting arguments or opening input.
+
+A library declaration that is malformed, or that declares an invalid constant,
+fails on its own, before any reader spec uses it. A preparation then reports the
+encoding and syntax errors of the reader spec first, next the name of a library
+in supplied order, and then every other error of the reader spec in source
+order. So a library whose name is taken comes before a repeated setting, an
+unrepresentable number and a malformed pattern.
 
 Encoding, characters, strings and syntax are each validated over the whole
 source before the next. After the encoding, one scan from the start of the

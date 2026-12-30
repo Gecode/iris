@@ -1,0 +1,4 @@
+# Derivation: A fact about every element holds in the column that a computed field projects,
+#   before the check and after it.
+section = "spec/1.0/values.md#what-a-successful-check-establishes"
+source = "spec:spec/1.0/values.md#what-a-successful-check-establishes"

@@ -73,15 +73,44 @@ def as_name(error: UnexpectedInput) -> bool:
     return True
 
 
+# The words that start a section arm, where they are modifiers and no names.
+MODIFIERS = ("OPTIONAL", "MANY", "REQUIRED")
+
+
+def declared_word(error: UnexpectedInput, source: str) -> range | None:
+    """The word at the start of a statement that `error` finds before `:` or `=`.
+
+    It stands where a name is declared, so a reserved word there is no error of
+    syntax, although the grammar has it as a keyword.
+    """
+    if not isinstance(error, UnexpectedToken) or error.token.type not in ("COLON", "EQUAL"):
+        return None
+    if not error.token_history:
+        return None
+    word = error.token_history[-1]
+    if not word.isidentifier() or word.type in ("NAME", *MODIFIERS):
+        return None
+    before = source[: word.start_pos].rstrip(" \t")
+    return range(word.start_pos, word.end_pos) if before[-1:] in ("", "\n", "{", ",") else None
+
+
 def recognize(grammar: Lark, path: str) -> str | None:
     try:
         source = Path(path).read_bytes().decode("utf-8")
-        if "\0" in source:
-            return "NUL is forbidden in source"
-        grammar.parse(source, on_error=as_name)
-    except (UnexpectedInput, UnicodeError) as error:
+    except UnicodeError as error:
         return str(error)
-    return None
+    if "\0" in source:
+        return "NUL is forbidden in source"
+    while True:
+        try:
+            grammar.parse(source, on_error=as_name)
+        except UnexpectedInput as error:
+            word = declared_word(error, source)
+            if word is None:
+                return str(error)
+            source = source[: word.start] + "_" * len(word) + source[word.stop :]
+        else:
+            return None
 
 
 def check_libraries(grammar: Lark | None, case: CaseSource) -> str | None:

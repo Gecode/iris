@@ -196,18 +196,13 @@ result. Such a request compares nothing, and the run counts these cases apart
 from the outcomes. The readers share the maximum of nesting, so a nesting stop
 where another reader does not stop is a difference.
 
-[The open questions](../../docs/1.0-open-questions.md) leave a few differences
-to the readers. Each has a rule in `src/differential/rules.rs` that cites its
-heading there, and the run prints how many cases each rule excused:
+The Specification leaves a few differences to the readers, which
+[the open questions](../../docs/1.0-open-questions.md) list. Each has a rule in
+`src/differential/rules.rs` that cites its heading there, and the run prints
+how many cases each rule excused:
 
 | Rule | Excuses |
 |---|---|
-| `record-start` | A failed check whose zero-width witness spans lie at different places |
-| `library-name` | `E-SOURCE-LIBRARY` for a library whose name is a reserved word or `_`, or `E-LIBRARY-CONSTANT` for the first constant called `_`, where the other reader accepts the name |
-| `library-order` | An invalid library reported by one reader and a later error of the reader spec by the other, or, before a library called `iris` or named twice, a number or pattern error by one and another error after the syntax that starts earlier by the other |
-| `layouts-capture` | `E-SOURCE-TYPE` at the reader of a capture that is declared with `layouts`, from one reader |
-| `colon-blanks` | Any difference on an input with a blank beside a colon where a pattern has the colon and no blank |
-| `row-start` | Failed checks, equal except that the first row of a matrix has a zero-width input span in one reader and none in the other, for a reader spec with `layouts` |
 | `exponent-digits` | dzn that differs in the leading zeros of exponents |
 
 Any other difference fails the run. When a question is settled, remove its

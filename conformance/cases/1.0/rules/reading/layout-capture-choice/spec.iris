@@ -1,0 +1,5 @@
+type Order = layouts { "FULL" => full, "UPPER" => upper by rows }
+items: [] choice {
+  "{order:Order}" => layout_of {}
+  "{n:int}" => number {}
+}

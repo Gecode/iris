@@ -1,0 +1,2 @@
+type T = [2] int
+m: matrix[1, 1] T

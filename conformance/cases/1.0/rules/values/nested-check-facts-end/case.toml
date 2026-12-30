@@ -1,0 +1,4 @@
+# Derivation: The facts of a check end with its record, so a stays optional outside r, and no fact
+#   decides the condition of COST: the field is optional in the schema although this input has it.
+section = "spec/1.0/values.md#what-a-successful-check-establishes"
+source = "spec:spec/1.0/values.md#what-a-successful-check-establishes"

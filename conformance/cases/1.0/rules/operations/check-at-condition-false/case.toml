@@ -1,0 +1,4 @@
+# Derivation: The condition is false where the at path is resolved, so v can have either arm
+#   there. Their w differ in type, which is an error at the field name.
+section = "spec/1.0/operations.md#failures-and-locations"
+source = "spec:spec/1.0/operations.md#failures-and-locations"

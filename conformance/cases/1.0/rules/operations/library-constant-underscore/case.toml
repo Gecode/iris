@@ -1,0 +1,5 @@
+# Derivation: A library constant cannot have the name _, although the reader spec does not use the
+#   constant.
+section = "spec/1.0/operations.md#prepare-once"
+source = "spec:spec/1.0/operations.md#prepare-once"
+libraries = ["library-0.iris-library"]

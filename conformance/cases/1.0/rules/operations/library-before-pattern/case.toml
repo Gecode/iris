@@ -1,0 +1,5 @@
+# Derivation: The pattern has a capture without a reader, which is an error of the decoded pattern
+#   and no error of syntax. The name of the library comes first.
+section = "spec/1.0/errors.md"
+source = "spec:spec/1.0/errors.md"
+libraries = ["library-0.iris-library"]

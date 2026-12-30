@@ -1,0 +1,4 @@
+# Derivation: The literal text of a pattern is not a token that the record reads, so r starts at
+#   the capture: 4.
+section = "spec/1.0/operations.md#effective-input-sources-and-context"
+source = "spec:spec/1.0/operations.md#effective-input-sources-and-context"

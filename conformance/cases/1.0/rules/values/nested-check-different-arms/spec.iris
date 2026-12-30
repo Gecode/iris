@@ -1,0 +1,7 @@
+v: choice {
+  "a" => a { r: { sections until "." { optional x: "X" int }
+                  check present(x) "need x" } }
+  "b" => b { r: { sections until "." { optional x: "X" int } } }
+}
+w = v
+r = v.r

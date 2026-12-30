@@ -1,0 +1,4 @@
+# Derivation: Both libraries have names that are taken. The first in supplied order is reported.
+section = "spec/1.0/errors.md"
+source = "spec:spec/1.0/errors.md"
+libraries = ["library-0.iris-library", "library-1.iris-library"]

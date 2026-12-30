@@ -1,0 +1,4 @@
+# Derivation: A fact about every element holds for the element that a literal index selects:
+#   rows[0].x is present, so y is an int, and the condition of COST holds.
+section = "spec/1.0/values.md#facts-about-one-element"
+source = "spec:spec/1.0/values.md#facts-about-one-element"

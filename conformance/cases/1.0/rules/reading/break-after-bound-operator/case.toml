@@ -1,0 +1,5 @@
+# Derivation: The > of a decimal bound belongs to the reader and is no binary operator of an
+#   expression, so no break follows it. The error is at the end of its line.
+operation = "parse"
+section = "spec/1.0/reading.md#source"
+source = "spec:spec/1.0/reading.md#source"

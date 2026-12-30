@@ -1,0 +1,4 @@
+type Group = { cells: [2] { sections until "." { optional x: "X" int } } }
+groups: [2] Group
+check present(groups[1].cells[0].x) "need it"
+y = groups.cells[1][0].x

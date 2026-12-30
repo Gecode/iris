@@ -1,0 +1,4 @@
+# Derivation: The first cell of row 0 is on the omitted diagonal, so the row starts at its second
+#   cell, 4.
+section = "spec/1.0/operations.md#effective-input-sources-and-context"
+source = "spec:spec/1.0/operations.md#effective-input-sources-and-context"

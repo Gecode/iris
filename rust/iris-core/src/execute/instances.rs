@@ -1,7 +1,7 @@
 //! The whole-file loop: the prefix once, then the body of `instances` once
 //! per instance. Read, read-all and catalog share it and differ only in what
 //! they keep of each completed instance.
-use super::{Evaluated, Execution};
+use super::{Evaluated, Execution, OpenRecord};
 use crate::{
     CatalogEntry, Data, Error, Failure, InstanceKey, Selector,
     record::{Column, RecordData},
@@ -205,14 +205,12 @@ impl<'a> Execution<'a> {
         sink: &mut Sink<'_>,
     ) -> Result<(), Failure> {
         let entry = self.cursor.offset;
-        self.entered(entry, 0, |this| {
-            this.instances_from(entry, prefix, instances, sink)
-        })
+        self.entered(entry, |this| this.instances_from(prefix, instances, sink))
+            .map(|((), _)| ())
     }
-    /// [`instances`](Self::instances) from the prefix entered at `entry`.
+    /// [`instances`](Self::instances) in the record of the prefix.
     fn instances_from(
         &mut self,
-        entry: usize,
         prefix: &'a [Statement],
         instances: &'a Instances,
         sink: &mut Sink<'_>,
@@ -236,10 +234,6 @@ impl<'a> Execution<'a> {
             .get(instances.first_field)
             .copied()
             .unwrap_or(self.columns.len());
-        let prefix_computed = self
-            .records
-            .last()
-            .map_or(0, |record| record.computed.len());
         let mut index = 0;
         loop {
             let more = match (count, instances.start) {
@@ -250,22 +244,23 @@ impl<'a> Execution<'a> {
             if !more {
                 break;
             }
+            // An instance's record starts anew, at its own first token.
+            *self.records.last_mut().expect("the root record") =
+                OpenRecord::new(self.cursor.offset);
             self.instance = Some(index);
             let key = self
                 .instance_body(instances, count.is_none())
                 .map_err(|failure| in_instance(failure, index))?;
             let rejection = self.rejection.take();
             self.instance = None;
-            self.finish_record(0, entry);
+            let start = self.records.last().expect("the root record").start();
+            self.finish_record(0, start);
             sink.accept(index, key, rejection, &self.columns);
             // Only the prefix stays for the next instance.
             if let Column::Record { len, .. } = &mut self.columns[0] {
                 *len = 0;
             }
             self.origins[0].pop();
-            if let Some(record) = self.records.last_mut() {
-                record.computed.truncate(prefix_computed);
-            }
             for column in first..self.columns.len() {
                 self.columns[column].clear();
                 self.origins[column].clear();

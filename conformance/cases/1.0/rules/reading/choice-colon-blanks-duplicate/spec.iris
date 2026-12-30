@@ -1,0 +1,4 @@
+x: choice {
+  line "a:{n:int}" => tight {}
+  line "a : {n:int}" => loose {}
+}

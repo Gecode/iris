@@ -137,9 +137,9 @@ line \"a c\" => c {{}}
 otherwise => other {{ text: line raw }}
 }}"
     );
-    let input = "a b 1\na \t b x\na b\na\na :x\n7 b\na  c\nfill9\nfill\nab\n";
+    let input = "a b 1\na \t b x\na b\na\na: x\na :x\n7 b\na  c\nfill9\nfill\nab\n";
     let expected = [
-        "number", "rest", "rest", "a", "colon", "leading", "c", "fill9", "other", "other",
+        "number", "rest", "rest", "a", "colon", "other", "leading", "c", "fill9", "other", "other",
     ];
     assert_eq!(tags(&source, input), expected);
     // Branches with equal leading text keep their order.

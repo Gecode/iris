@@ -1,0 +1,4 @@
+# Derivation: Blanks beside a colon do not distinguish the patterns of a choice, since a run of
+#   them there matches none too.
+section = "spec/1.0/reading.md#alternatives"
+source = "spec:spec/1.0/reading.md#alternatives"

@@ -1,0 +1,4 @@
+# Derivation: A label is not a token that the record reads, so r starts at the value of the
+#   section: 3.
+section = "spec/1.0/operations.md#effective-input-sources-and-context"
+source = "spec:spec/1.0/operations.md#effective-input-sources-and-context"

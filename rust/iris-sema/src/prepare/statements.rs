@@ -2,9 +2,7 @@
 //! and the splicing of inline blocks and patterns into the enclosing record.
 use super::{
     Block, Expression, ExpressionKind, Field, Instances, LineContext, Parameter, Reader,
-    ReaderKind, Resolver, Schema, Settings, Statement, Target,
-    facts::Alias,
-    keyword,
+    ReaderKind, Resolver, Schema, Settings, Statement, Target, keyword,
     readers::{LayoutTree, block_start, layout_tree, public},
     scope::{Entry, Known, Trust},
     settings::Placement,
@@ -22,8 +20,9 @@ use gecode_iris_syntax::{
 /// Where the statements of a scope write their fields.
 pub(super) struct Fields<'f> {
     pub fields: &'f mut Vec<Field>,
-    /// The public schema of each field, which checks narrow.
-    pub public: &'f mut Vec<Schema>,
+    /// The public schema of each field, before the facts of the record
+    /// narrow it, and the number of its value.
+    pub public: &'f mut Vec<(Schema, usize)>,
     /// The number of the record the fields belong to.
     pub record: usize,
     /// The scope an inline block or pattern splices its fields into.
@@ -37,7 +36,7 @@ pub(super) struct Fields<'f> {
 #[derive(Default)]
 pub(super) struct NewFields {
     fields: Vec<Field>,
-    public: Vec<Schema>,
+    public: Vec<(Schema, usize)>,
     record: usize,
 }
 impl NewFields {
@@ -57,7 +56,7 @@ impl NewFields {
             .fields
             .iter()
             .zip(self.public)
-            .map(|(field, schema)| Field {
+            .map(|(field, (schema, _))| Field {
                 name: field.name.clone(),
                 schema,
             })
@@ -67,6 +66,13 @@ impl NewFields {
             fields: self.fields,
             public,
         }
+    }
+    /// The public schema of each field, to be narrowed, with the number of
+    /// its value.
+    pub fn settled(&mut self) -> impl Iterator<Item = (&mut Schema, usize)> {
+        self.public
+            .iter_mut()
+            .map(|(schema, value)| (schema, *value))
     }
     pub fn into_fields(self) -> Vec<Field> {
         self.fields
@@ -136,6 +142,7 @@ impl Resolver<'_> {
                 &mut statements,
             )?;
         }
+        self.settle(&mut fields);
         self.scopes.pop();
         Ok((
             std::mem::take(&mut self.settings),
@@ -242,6 +249,7 @@ impl Resolver<'_> {
         self.produce(span(node), || Producer::Record(fields.record()));
         self.statements(node, &mut fields.target(), context)
             .map(|statements| {
+                self.settle(&mut fields);
                 self.scopes.pop();
                 fields.block(statements)
             })
@@ -464,9 +472,12 @@ impl Resolver<'_> {
             name: name.text().into(),
             schema: schema.clone(),
         });
-        target.public.push(public);
         let field = target.fields.len() - 1;
         let slot = self.scopes.bind_value(name.text(), schema.clone());
+        if public != *schema {
+            self.scopes.deliver(public.clone());
+        }
+        target.public.push((public, self.scopes.last_value()));
         self.scopes.know(
             slot,
             Known {
@@ -558,13 +569,7 @@ impl Resolver<'_> {
         let Declared { local, name, .. } = declared;
         let expression = self.expression(&declared.value)?;
         let alias = self.alias(&expression);
-        // An element that a literal index selects shares its type with the
-        // others, so what a later check tells of it narrows this field.
-        let element = match &alias {
-            Some(Alias::Path(path)) if !*local && path.is_indexed() => Some(path.clone()),
-            _ => None,
-        };
-        let certain = self.certain(&expression);
+        let origin = self.place(&expression);
         let sources = self.expression_sources(&expression);
         let field = if *local {
             let slot = self
@@ -582,24 +587,18 @@ impl Resolver<'_> {
         } else {
             // A computed value has no inferred decimal scale.
             let schema = expression.schema.unscaled();
-            let public = if certain {
-                schema.required().clone()
-            } else {
-                schema.clone()
-            };
-            Some(self.declare_field(name, &schema, public, None, sources, target))
+            Some(self.declare_field(name, &schema, schema.clone(), None, sources, target))
         };
         let slot = self.scopes.next_slot() - 1;
         let record = field.map(|field| (target.record, field));
-        if let (Some(path), Some(field)) = (element, record) {
-            self.narrowed.add_copy(path, field);
+        if let Some(path) = origin {
+            self.scopes.repeats(path);
         }
         self.scopes.know(
             slot,
             Known {
                 field: record,
                 alias,
-                certain,
                 ..Known::default()
             },
         );
@@ -610,17 +609,18 @@ impl Resolver<'_> {
         });
         Ok(())
     }
-    fn check(&mut self, node: &SyntaxNode, target: &mut Fields<'_>) -> Result<Statement, Error> {
+    fn check(&mut self, node: &SyntaxNode, target: &Fields<'_>) -> Result<Statement, Error> {
         self.trust = Trust::Accepted;
         let mut children = node.children();
         let condition = children.next().expect("check condition");
         let expression = self.expression(&condition)?;
         self.require(&expression, &Schema::Bool)?;
-        self.establish(&expression, target);
+        // The path locates a false condition, so its facts do not hold there.
         let at = children
             .next()
             .map(|path| self.check_location(&path))
             .transpose()?;
+        self.establish(&expression, target.record);
         self.trust = Trust::Always;
         let message = DecodedString::new(string_token(node).text()).text;
         Ok(Statement::Check {

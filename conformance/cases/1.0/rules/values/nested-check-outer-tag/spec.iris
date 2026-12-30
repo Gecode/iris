@@ -1,0 +1,6 @@
+v: choice {
+  "a" => a {}
+  "b" => b {}
+}
+r: { check !(v is a) || v is a "true" }
+check v is b "need b"

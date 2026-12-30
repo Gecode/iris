@@ -1,0 +1,1 @@
+{"iris":"1.0","schema":{"record":[["v",{"variant":[["cap",{"record":[["limit","int"]]}],["free",{"record":[]}]]}],["x","int"]]},"data":{"v":{"$tag":"cap","limit":7},"x":7}}

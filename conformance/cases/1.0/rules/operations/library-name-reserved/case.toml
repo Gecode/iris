@@ -1,0 +1,5 @@
+# Derivation: A library cannot have a name that Source reserves. The name int is checked when the
+#   library is registered, and the error is at it in the declaration.
+section = "spec/1.0/operations.md#prepare-once"
+source = "spec:spec/1.0/operations.md#prepare-once"
+libraries = ["library-0.iris-library"]

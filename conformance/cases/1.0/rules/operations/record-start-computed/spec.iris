@@ -1,0 +1,5 @@
+r: {
+  k = 1 + 2
+  _: int
+  check k > 5 "small"
+}

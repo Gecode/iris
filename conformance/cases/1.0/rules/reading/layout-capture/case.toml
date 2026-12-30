@@ -1,0 +1,4 @@
+# Derivation: A capture is a field, so a name that denotes a layouts type is a reader for it, and
+#   layout can name the capture.
+section = "spec/1.0/reading.md#patterns"
+source = "spec:spec/1.0/reading.md#patterns"

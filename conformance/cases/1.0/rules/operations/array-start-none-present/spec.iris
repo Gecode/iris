@@ -1,0 +1,3 @@
+n: int
+sections until eof { weights: "n" keyed 1..3 of int }
+check size(weights) > 9 "few"

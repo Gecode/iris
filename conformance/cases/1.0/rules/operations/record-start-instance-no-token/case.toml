@@ -1,0 +1,5 @@
+# Derivation: An instance that reads no token before its check starts where the cursor was on
+#   entry: after the prefix, at 1.
+operation = "read_all"
+section = "spec/1.0/operations.md#effective-input-sources-and-context"
+source = "spec:spec/1.0/operations.md#effective-input-sources-and-context"

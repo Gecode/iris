@@ -1,0 +1,4 @@
+# Derivation: The blanks beside the colon of the pattern match zero or more blanks. Every line
+#   matches.
+section = "spec/1.0/reading.md#patterns"
+source = "spec:spec/1.0/reading.md#patterns"

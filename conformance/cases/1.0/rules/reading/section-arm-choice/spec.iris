@@ -1,0 +1,6 @@
+sections until eof {
+  many move: "MOVE" choice {
+    "left" => turn { degrees: int }
+    "go" => walk { distance: 0.. }
+  }
+}

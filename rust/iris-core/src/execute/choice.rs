@@ -4,7 +4,7 @@
 //! The branches are tested by spelling alone, without consuming input. The
 //! first match commits: its captures are converted and its body read, and a
 //! failure there never tries a later branch.
-use super::{Execution, Origin};
+use super::{Execution, OpenRecord, Origin};
 use crate::{Failure, record::Column};
 use gecode_iris_sema::prepare::{Branch, Choice, ChoiceScope};
 use std::ops::Range;
@@ -98,7 +98,9 @@ impl<'a> Execution<'a> {
         let branch = &choice.branches[selected.arm];
         let record = self.open_arm(column, selected.arm);
         let start = selected.item.start;
-        self.open_record(start, record);
+        // The arm reads the item that selects it.
+        self.records.push(OpenRecord::new(start));
+        self.note_read(start);
         let read = self.frame(|this| {
             this.arm_pattern(choice, branch, record, selected)
                 .and_then(|()| this.statements(&branch.block.statements, record))

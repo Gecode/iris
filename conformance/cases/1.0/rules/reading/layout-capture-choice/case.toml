@@ -1,0 +1,4 @@
+# Derivation: A choice matches the capture of a layouts type by the words of the type. The word 7
+#   is none of them, so the second pattern matches it.
+section = "spec/1.0/reading.md#alternatives"
+source = "spec:spec/1.0/reading.md#alternatives"

@@ -12,16 +12,15 @@ pub(super) struct Origins {
 }
 const TAG_BITS: u32 = 3;
 const NONE: u64 = 0;
-const COMPUTED: u64 = 1;
 /// The offset in the bits above the tag.
-const START: u64 = 2;
+const START: u64 = 1;
 /// The length in the 16 bits above the tag and the start above it.
-const TOKEN: u64 = 3;
+const TOKEN: u64 = 2;
 /// A whole value: its column in the 20 bits above the tag and its row
 /// above it.
-const VALUE: u64 = 4;
+const VALUE: u64 = 3;
 /// The index in `spilled`.
-const SPILLED: u64 = 5;
+const SPILLED: u64 = 4;
 const LENGTH_BITS: u32 = 16;
 const COLUMN_BITS: u32 = 20;
 
@@ -53,7 +52,6 @@ impl Origins {
         let packed = *self.packed.get(row)?;
         Some(match packed & ((1 << TAG_BITS) - 1) {
             NONE => Origin::None,
-            COMPUTED => Origin::Computed,
             START => Origin::Start((packed >> TAG_BITS) as usize),
             TOKEN => {
                 let (start, len) = unpack(packed, LENGTH_BITS);
@@ -85,7 +83,6 @@ impl Origins {
     fn pack(&mut self, origin: Origin) -> u64 {
         let packed = match &origin {
             Origin::None => Some(NONE),
-            Origin::Computed => Some(COMPUTED),
             Origin::Start(at) => pack(START, *at, 0, 0),
             Origin::Token(bytes) => pack(TOKEN, bytes.start, bytes.len(), LENGTH_BITS),
             Origin::Value(location) if location.part == ValuePart::Whole => {
@@ -114,7 +111,6 @@ mod tests {
         };
         let kept = [
             Origin::None,
-            Origin::Computed,
             Origin::Start(0),
             Origin::Start(usize::MAX >> 4),
             Origin::Token(7..7),

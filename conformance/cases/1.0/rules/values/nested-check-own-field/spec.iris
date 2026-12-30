@@ -1,0 +1,5 @@
+r: {
+  sections until eof { optional a: "A" int }
+  check present(a) "need a"
+}
+y = r.a

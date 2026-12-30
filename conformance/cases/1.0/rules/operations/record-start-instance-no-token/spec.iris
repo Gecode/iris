@@ -1,0 +1,6 @@
+n: int
+instances n {
+  m = n + 1
+  check m > 5 "small"
+  a: int
+}

@@ -1,0 +1,4 @@
+# Derivation: The weight of the first row is absent, so the array of the weights starts at that of
+#   the second: 8.
+section = "spec/1.0/operations.md#effective-input-sources-and-context"
+source = "spec:spec/1.0/operations.md#effective-input-sources-and-context"

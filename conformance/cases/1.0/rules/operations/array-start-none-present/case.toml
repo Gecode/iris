@@ -1,0 +1,3 @@
+# Derivation: No entry has input, so the array starts where the cursor was before the sections: 1.
+section = "spec/1.0/operations.md#effective-input-sources-and-context"
+source = "spec:spec/1.0/operations.md#effective-input-sources-and-context"

@@ -1,0 +1,8 @@
+sections until eof {
+  optional a: "A" int
+  optional b: "B" int
+}
+x = a
+y = x
+c = b
+check present(a) "need a"

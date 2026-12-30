@@ -1,0 +1,4 @@
+# Derivation: A computed value starts with its record, at the first token that the record reads,
+#   also when that comes after it: 2.
+section = "spec/1.0/operations.md#effective-input-sources-and-context"
+source = "spec:spec/1.0/operations.md#effective-input-sources-and-context"

@@ -1,0 +1,8 @@
+rows: [2] {
+  sections until "." {
+    optional x: "X" int
+  }
+}
+before = rows.x
+check all(r in rows: present(r.x)) "need every x"
+after = rows.x

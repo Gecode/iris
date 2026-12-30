@@ -1,0 +1,4 @@
+# Derivation: The word sections stands before = at the start of a statement, where a name is
+#   declared.
+section = "spec/1.0/reading.md#source"
+source = "spec:spec/1.0/reading.md#source"

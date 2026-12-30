@@ -1,0 +1,4 @@
+# Derivation: An inline arm reads the remainder of its line as a bounded line, in which line
+#   cannot start another one.
+section = "spec/1.0/reading.md#sections"
+source = "spec:spec/1.0/reading.md#sections"

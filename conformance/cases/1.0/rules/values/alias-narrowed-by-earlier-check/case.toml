@@ -1,0 +1,3 @@
+# Derivation: The check comes before the field, which then has the arm cap alone.
+section = "spec/1.0/values.md#what-a-successful-check-establishes"
+source = "spec:spec/1.0/values.md#what-a-successful-check-establishes"

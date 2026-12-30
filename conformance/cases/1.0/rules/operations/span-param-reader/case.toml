@@ -1,0 +1,4 @@
+# Derivation: A parameter takes a scalar, and T denotes an array. The error is at the name after
+#   the colon.
+section = "spec/1.0/operations.md#exact-diagnostic-spans"
+source = "spec:spec/1.0/operations.md#exact-diagnostic-spans"

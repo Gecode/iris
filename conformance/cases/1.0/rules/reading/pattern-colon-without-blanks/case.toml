@@ -1,0 +1,4 @@
+# Derivation: The pattern has no blanks beside its colon, and other literal text matches exactly,
+#   so the line does not match.
+section = "spec/1.0/reading.md#patterns"
+source = "spec:spec/1.0/reading.md#patterns"

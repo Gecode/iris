@@ -1,1 +1,1 @@
-sections until eof { a: "A" chars "ab" }
+sections until eof { a: "A" chars " ab" }

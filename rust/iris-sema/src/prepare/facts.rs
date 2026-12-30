@@ -12,15 +12,15 @@
 //! it at run time. A known tag also selects the arm whose fields an expression
 //! sees.
 use super::{
-    BinaryOperator, ComparisonOperator, Expression, ExpressionKind as E, Field, Function,
-    LogicalOperator, Quantifier, Resolver, Schema, UnaryOperator,
+    BinaryOperator, ComparisonOperator, Expression, ExpressionKind as E, Function, LogicalOperator,
+    Quantifier, Resolver, Schema, UnaryOperator, VariantArm,
     scope::{Scopes, Trust},
-    statements::Fields,
+    statements::NewFields,
 };
 use crate::BigInt;
 use std::{
     borrow::Cow,
-    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap},
     ops::Bound,
 };
 
@@ -48,6 +48,9 @@ pub(super) enum Step {
     /// The element that this literal index selects.
     Index(i64),
     Each,
+    /// Every element of an array that a projection such as `rows.x` goes
+    /// through. A later index selects from the first such array.
+    Open,
     /// The variant has the arm with this tag.
     Tag(String),
     /// The scalar equals this literal.
@@ -151,14 +154,34 @@ impl Path {
             steps: Vec::new(),
         }
     }
-    /// Whether this path goes through one element of an array.
-    pub(super) fn is_indexed(&self) -> bool {
-        self.first_index().is_some()
+    /// The position of the first array that a projection goes through.
+    fn first_open(&self) -> Option<usize> {
+        self.steps.iter().position(|step| *step == Step::Open)
     }
-    /// The position of the first step that is a literal index.
-    fn first_index(&self) -> Option<usize> {
+    /// Whether a literal index selects an element on this path.
+    fn is_indexed(&self) -> bool {
         let mut steps = self.steps.iter();
-        steps.position(|step| matches!(step, Step::Index(_)))
+        steps.any(|step| matches!(step, Step::Index(_)))
+    }
+    /// This path with every element in place of each that an index selects,
+    /// which every fact that can cover this path has in common.
+    fn generic(&self) -> Self {
+        let mut path = self.clone();
+        for step in &mut path.steps {
+            if matches!(step, Step::Index(_)) {
+                *step = Step::Each;
+            }
+        }
+        path
+    }
+    /// The path under which [`Requirements`] files the conditions that a fact
+    /// with this path covers.
+    fn covered(self) -> Self {
+        if self.steps.contains(&Step::Each) {
+            self.generic()
+        } else {
+            self
+        }
     }
     /// The path of the first `kept` steps.
     fn prefix(&self, kept: usize) -> Self {
@@ -171,14 +194,6 @@ impl Path {
     /// way to it.
     fn presence(&self) -> impl Iterator<Item = Self> + '_ {
         (0..=self.steps.len()).map(|kept| self.prefix(kept))
-    }
-    /// Whether this is a literal or bound fact, about the value of a scalar
-    /// or a size.
-    fn tells_value(&self) -> bool {
-        matches!(
-            self.steps.last(),
-            Some(Step::Equal(_) | Step::Unequal(_) | Step::AtLeast(_) | Step::AtMost(_))
-        )
     }
     /// The bound that this fact gives, if it is a bound fact.
     fn bound(&self) -> Option<&Step> {
@@ -307,36 +322,21 @@ pub(super) struct Requirement {
     tests: Vec<usize>,
     /// The number of the value that the arm binds.
     value: usize,
-    /// The record's number and the field's index.
-    pub field: (usize, usize),
-}
-/// What the checks have narrowed so far, so that none does it again.
-#[derive(Debug, Default)]
-pub(super) struct Narrowed {
-    /// The steps of a presence or tag fact below a field of a record.
-    fields: HashSet<(usize, usize, Vec<Step>)>,
-    /// The computed fields of each record that repeat the value at a path
-    /// through a literal index. The array has one type for all elements, so
-    /// what a fact tells of one element shows in these fields alone.
-    copies: HashMap<(usize, Path), Vec<usize>>,
-    /// How many of the copies of its first steps a fact has narrowed.
-    copied: HashMap<(usize, Path, usize), usize>,
-}
-impl Narrowed {
-    /// Note that `field` of `record` repeats the value at `path`.
-    pub(super) fn add_copy(&mut self, path: Path, (record, field): (usize, usize)) {
-        self.copies.entry((record, path)).or_default().push(field);
-    }
+    /// The number of its record.
+    record: usize,
 }
 /// The `required when` arms, with the keys of the facts that can decide
 /// each condition, so that a check visits only the arms it can decide.
 #[derive(Debug, Default)]
 pub(super) struct Requirements {
     all: Vec<Requirement>,
-    /// The requirements by their record and the key of a fact.
+    /// The requirements by their record and the key of a fact. A condition
+    /// about an element that an index selects is also under its
+    /// [generic](Path::generic) key, for the facts about every element.
     decided_by: HashMap<(usize, Path), Vec<usize>>,
     /// The requirements by their record, the path of an integer or a size,
-    /// and the integers that their conditions compare it with.
+    /// and the integers that their conditions compare it with, with generic
+    /// paths as above.
     compared: HashMap<(usize, Path), BTreeMap<BigInt, Vec<usize>>>,
 }
 /// What can decide a condition.
@@ -472,20 +472,17 @@ impl Resolver<'_> {
             guaranteed,
         }
     }
-    /// Apply what a passed check of `condition` guarantees to the public
-    /// schema and to the rest of the scope. A fact that contradicts those
-    /// before it adds nothing.
-    pub(super) fn establish(&mut self, condition: &Expression, target: &mut Fields<'_>) {
+    /// Record what a passed check of `condition` in `record` guarantees to the
+    /// rest of the scope. A fact that contradicts those before it adds
+    /// nothing.
+    pub(super) fn establish(&mut self, condition: &Expression, record: usize) {
         let mut guaranteed = FactList::default();
         for fact in self.facts(condition).when_true {
             if !self.known(Trust::Accepted, &guaranteed).contradict(&fact) {
                 guaranteed.push(fact);
             }
         }
-        for fact in &guaranteed.facts {
-            self.narrow(fact, target);
-        }
-        self.require_guaranteed(&mut guaranteed, target);
+        self.require_guaranteed(&mut guaranteed, record);
         // Outside an instance both lists hold the same facts.
         for fact in guaranteed.facts {
             if !self.scopes.in_instance {
@@ -496,103 +493,46 @@ impl Resolver<'_> {
     }
     /// The tag that a known fact gives the variant `expression` names.
     pub(super) fn known_tag(&self, expression: &Expression, trust: Trust) -> Option<String> {
-        let key = self.path(expression)?.with(Step::AnyTag);
-        match self.scopes.fact(&key, trust)?.1.steps.last() {
-            Some(Step::Tag(tag)) => Some(tag.clone()),
-            _ => unreachable!("a tag fact"),
+        let path = self.path(expression)?;
+        let none = FactList::default();
+        self.known(trust, &none).tag(&path).map(str::to_owned)
+    }
+    /// Give each field of the record that ends its public schema: a field that
+    /// a path computes has the type of the value there, and the facts at the
+    /// end of the record narrow it.
+    pub(super) fn settle(&self, fields: &mut NewFields) {
+        let none = FactList::default();
+        let known = self.known(Trust::Accepted, &none);
+        for (public, value) in fields.settled() {
+            if let Some(place) = self.scopes.origin(value) {
+                // A computed value has no decimal scale.
+                *public = self.delivered(place).unscaled();
+            }
+            known.narrow(public, &Path::of(value));
         }
     }
-    /// Whether the value of `expression`, a path, is present in every
-    /// instance that the checks before it accept, by its type and the facts
-    /// they give.
-    pub(super) fn certain(&self, expression: &Expression) -> bool {
-        if !matches!(*expression.schema, Schema::Optional(_)) {
-            return true;
-        }
-        let path = self.path(expression);
-        if path.is_some_and(|path| self.scopes.fact(&path, Trust::Accepted).is_some()) {
-            return true;
-        }
-        let required =
-            |fields: &[Field], slot: usize| !matches!(fields[slot].schema, Schema::Optional(_));
-        match &expression.kind {
-            E::Binding { level, slot } => self
-                .scopes
-                .known(*level, *slot)
-                .is_some_and(|known| known.certain),
-            E::Field { base, slot } => {
-                self.certain(base)
-                    && match base.schema.required() {
-                        Schema::Record(fields) => required(fields, *slot),
-                        // A projection is present where its array is.
-                        _ => true,
-                    }
-            }
-            E::Member { base, member } => {
-                self.certain(base)
-                    && match base.schema.required() {
-                        Schema::Variant(arms) => {
-                            let tag = self.known_tag(base, Trust::Accepted);
-                            arms.iter().enumerate().all(|(index, arm)| {
-                                tag.as_ref().is_some_and(|tag| *tag != arm.tag)
-                                    || member
-                                        .slot(index)
-                                        .is_some_and(|slot| required(&arm.fields, slot))
-                            })
-                        }
-                        _ => true,
-                    }
-            }
-            _ => false,
-        }
-    }
-    /// Make the field of `target`'s record that `fact`, which a passed check
-    /// guarantees, tells present required in its public schema, and a
-    /// variant that it gives a tag that arm alone. A fact about another
-    /// record, also an enclosing one, narrows nothing.
-    fn narrow(&mut self, fact: &Path, target: &mut Fields<'_>) {
-        // A fact about a value tells nothing of presence. The presence of a
-        // compared scalar is a fact of its own.
-        if fact.tells_value() {
-            return;
-        }
-        let field = match fact.root {
-            Root::Value(value) => self.scopes.owner(value),
-            Root::Binder(_) => None,
+    /// The type of the values at `place` in every result that the checks
+    /// accept, by what their readers guarantee and the facts tell.
+    fn delivered(&self, place: &Path) -> Schema {
+        let Root::Value(value) = place.root else {
+            unreachable!("a field is no binder")
         };
-        if let Some((record, field)) = field
-            && record == target.record
-            && self
-                .narrowed
-                .fields
-                .insert((record, field, fact.steps.clone()))
-        {
-            require(&mut target.public[field], &fact.steps);
-        }
-        let Some(index) = fact.first_index() else {
-            return;
+        let delivered = match self.scopes.origin(value) {
+            Some(origin) => Cow::Owned(self.delivered(origin)),
+            None => Cow::Borrowed(self.scopes.delivered(value)),
         };
-        for kept in index + 1..=fact.steps.len() {
-            let path = (target.record, fact.prefix(kept));
-            let Some(fields) = self.narrowed.copies.get(&path) else {
-                continue;
-            };
-            let key = (target.record, fact.clone(), kept);
-            let copied = self.narrowed.copied.entry(key).or_default();
-            for field in &fields[*copied..] {
-                require(&mut target.public[*field], &fact.steps[kept..]);
-            }
-            *copied = fields.len();
-        }
+        let none = FactList::default();
+        self.known(Trust::Accepted, &none).reach(
+            self.scopes.declared(value),
+            &delivered,
+            is_required(&delivered),
+            Path::of(value),
+            &place.steps,
+        )
     }
-    /// Add the `required when` arm with `condition` that binds the value with
-    /// the number `value` and fills `field`.
-    pub(super) fn add_requirement(
-        &mut self,
-        condition: &Expression,
-        value: usize,
-        field: (usize, usize),
-    ) {
+    /// Add the `required when` arm of `record` with `condition` that binds the
+    /// value with the number `value`.
+    pub(super) fn add_requirement(&mut self, condition: &Expression, value: usize, record: usize) {
         let condition = self.decision(condition);
         let mut deciders = Deciders::default();
         condition.deciders(&mut deciders);
@@ -606,7 +546,7 @@ impl Resolver<'_> {
             condition,
             tests: tests.into_iter().collect(),
             value,
-            field,
+            record,
         };
         let index = self.requirements.all.len();
         let file = |arms: &mut Vec<usize>| {
@@ -615,32 +555,34 @@ impl Resolver<'_> {
             }
         };
         let requirements = &mut self.requirements;
+        let record = requirement.record;
+        let generic = |path: &Path| path.is_indexed().then(|| path.generic());
         for key in deciders.keys {
-            let key = (requirement.field.0, key);
-            file(requirements.decided_by.entry(key).or_default());
+            for key in generic(&key).into_iter().chain([key]) {
+                file(requirements.decided_by.entry((record, key)).or_default());
+            }
         }
         for (path, value) in deciders.compared {
-            let values = requirements
-                .compared
-                .entry((requirement.field.0, path))
-                .or_default();
-            file(values.entry(value).or_default());
+            for path in generic(&path).into_iter().chain([path]) {
+                let values = requirements.compared.entry((record, path)).or_default();
+                file(values.entry(value.clone()).or_default());
+            }
         }
         self.requirements.all.push(requirement);
     }
-    /// Make each `required when` field of `target`'s record required whose
+    /// Record that each `required when` arm of `record` is present whose
     /// condition the visible facts decide true, of the requirements after
     /// the first `first`. Its presence is a fact for those after it. A later
     /// check visits those that its own facts can decide, so each fact counts
     /// from where it is established.
-    pub(super) fn require_decided(&mut self, first: usize, target: &mut Fields<'_>) {
+    pub(super) fn require_decided(&mut self, first: usize, record: usize) {
         let none = FactList::default();
         let mut tests = Tests::default();
         for arm in first..self.requirements.all.len() {
-            if self.requirements.all[arm].field.0 != target.record {
+            if self.requirements.all[arm].record != record {
                 continue;
             }
-            if let Some(present) = self.require_if_decided(arm, &none, &mut tests, target) {
+            if let Some(present) = self.require_if_decided(arm, &none, &mut tests) {
                 if !self.scopes.in_instance {
                     self.scopes.record(present.clone(), Trust::Always);
                 }
@@ -648,10 +590,10 @@ impl Resolver<'_> {
             }
         }
     }
-    /// Make each `required when` field of `target`'s record required whose
-    /// condition the visible facts and `guaranteed` decide true, and add its
-    /// presence to `guaranteed`, where it can decide others.
-    fn require_guaranteed(&self, guaranteed: &mut FactList, target: &mut Fields<'_>) {
+    /// Add to `guaranteed` the presence of each `required when` arm of
+    /// `record` whose condition the visible facts and `guaranteed` decide
+    /// true, where it can decide others.
+    fn require_guaranteed(&self, guaranteed: &mut FactList, record: usize) {
         if self.requirements.all.is_empty() {
             return;
         }
@@ -659,9 +601,8 @@ impl Resolver<'_> {
         let mut next = 0;
         while let Some(fact) = guaranteed.facts.get(next) {
             next += 1;
-            for arm in self.decided_by(fact, target.record) {
-                if let Some(present) = self.require_if_decided(arm, guaranteed, &mut tests, target)
-                {
+            for arm in self.decided_by(fact, record) {
+                if let Some(present) = self.require_if_decided(arm, guaranteed, &mut tests) {
                     guaranteed.push(present);
                 }
             }
@@ -681,7 +622,7 @@ impl Resolver<'_> {
         if self.scopes.fact(&key, Trust::Accepted).is_some() {
             return Vec::new();
         }
-        let arms = self.requirements.decided_by.get(&(record, key));
+        let arms = self.requirements.decided_by.get(&(record, key.covered()));
         arms.cloned().unwrap_or_default()
     }
     /// The requirements of `record` whose conditions `fact`, which gives
@@ -697,7 +638,7 @@ impl Resolver<'_> {
         }
         let mut path = fact.clone();
         path.steps.pop();
-        let Some(values) = self.requirements.compared.get(&(record, path)) else {
+        let Some(values) = self.requirements.compared.get(&(record, path.covered())) else {
             return BTreeSet::new();
         };
         let value = Bound::Included(bound.bound().expect("a bound"));
@@ -713,23 +654,21 @@ impl Resolver<'_> {
             .flat_map(|(_, arms)| arms.iter().copied())
             .collect()
     }
-    /// Require the field of the requirement `arm` if the facts decide its
-    /// condition true, and return the fact that the field is present, unless
-    /// it is required already. `tests` keeps the named tests that the facts
-    /// decide, since a chain of them can be long.
+    /// The fact that the requirement `arm` is present, if the facts decide its
+    /// condition true and it is not a fact already. `tests` keeps the named
+    /// tests that the facts decide, since a chain of them can be long.
     fn require_if_decided(
         &self,
         arm: usize,
         guaranteed: &FactList,
         tests: &mut Tests,
-        target: &mut Fields<'_>,
     ) -> Option<Path> {
         let requirement = &self.requirements.all[arm];
-        let public = &mut target.public[requirement.field.1];
-        if !matches!(public, Schema::Optional(_)) {
+        let known = self.known(Trust::Accepted, guaranteed);
+        let present = Path::of(requirement.value);
+        if known.present(&present) {
             return None;
         }
-        let known = self.known(Trust::Accepted, guaranteed);
         for test in &requirement.tests {
             if !tests.values.contains_key(test) {
                 let value = known.decide(&self.tests[*test].decision, tests);
@@ -739,9 +678,8 @@ impl Resolver<'_> {
         if known.decide(&requirement.condition, tests) != Some(true) {
             return None;
         }
-        require(public, &[]);
         tests.reopen();
-        Some(Path::of(requirement.value))
+        Some(present)
     }
     /// How facts decide `condition`.
     fn decision(&self, condition: &Expression) -> Decision {
@@ -869,36 +807,49 @@ impl Resolver<'_> {
     /// The direct path `expression` names, following aliases. An index has
     /// one where it is a literal.
     fn path(&self, expression: &Expression) -> Option<Path> {
-        match &expression.kind {
+        self.place(expression)
+            .filter(|path| path.first_open().is_none())
+    }
+    /// The path that `expression` names, with an [open](Step::Open) step for
+    /// each array that a projection goes through. An index after a projection
+    /// selects from the first of them, so `rows.x[0]` is `rows[0].x`.
+    pub(super) fn place(&self, expression: &Expression) -> Option<Path> {
+        let (base, step) = match &expression.kind {
             E::Binding { level, slot } => {
                 let known = self.scopes.known(*level, *slot);
                 let root = known.map_or(Root::Binder(*level), |known| Root::Value(known.value));
-                Some(match self.known_alias(*level, *slot) {
+                return Some(match self.known_alias(*level, *slot) {
                     Some(Alias::Path(path)) => path.clone(),
                     _ => Path {
                         root,
                         steps: Vec::new(),
                     },
-                })
+                });
             }
-            E::Field { base, slot } if matches!(base.schema.required(), Schema::Record(_)) => {
-                let mut path = self.path(base)?;
-                path.steps.push(Step::Field(*slot));
-                Some(path)
-            }
-            E::Member { base, member } if matches!(base.schema.required(), Schema::Variant(_)) => {
-                let mut path = self.path(base)?;
-                path.steps.push(Step::Member(member.name.clone()));
-                Some(path)
-            }
+            E::Field { base, slot } => (base, Step::Field(*slot)),
+            E::Member { base, member } => (base, Step::Member(member.name.clone())),
             E::Index { base, index, .. } => {
                 let Some(Literal::Int(index)) = Literal::of(index) else {
                     return None;
                 };
-                Some(self.path(base)?.with(Step::Index(index)))
+                let mut path = self.place(base)?;
+                match path.first_open() {
+                    Some(open) => path.steps[open] = Step::Index(index),
+                    None => path.steps.push(Step::Index(index)),
+                }
+                return Some(path);
             }
-            _ => None,
+            _ => return None,
+        };
+        let mut path = self.place(base)?;
+        // The outer arrays of the base are those that its own projections go
+        // through.
+        let open = path.steps.iter().filter(|step| **step == Step::Open);
+        for _ in open.count()..depth(&base.schema) {
+            path.steps.push(Step::Open);
         }
+        path.steps.push(step);
+        Some(path)
     }
     fn facts(&self, expression: &Expression) -> Facts {
         match &expression.kind {
@@ -1005,8 +956,8 @@ impl Resolver<'_> {
         }
     }
     /// The facts of `left operator right`: a completed comparison demanded
-    /// both operands, and one with a literal tells the value or its bounds
-    /// on each outcome.
+    /// both operands, also an array whose size it compares, and one with a
+    /// literal tells the value or its bounds on each outcome.
     fn comparison_facts(
         &self,
         operator: ComparisonOperator,
@@ -1015,7 +966,7 @@ impl Resolver<'_> {
     ) -> Facts {
         let operands: Vec<_> = [left, right]
             .into_iter()
-            .filter_map(|operand| self.path(operand))
+            .filter_map(|operand| self.path(sized(operand)))
             .flat_map(|path| path.presence().collect::<Vec<_>>())
             .collect();
         let mut facts = Facts {
@@ -1080,6 +1031,149 @@ impl<'f> KnownFacts<'f> {
         };
         self.decide(&told, &Tests::default()) == Some(!holds)
     }
+    /// The paths of the facts that tell of the value at `path`: itself, and
+    /// where an index selects an element, also those about every element, as
+    /// far as facts have them.
+    fn covering(self, path: &Path) -> Vec<Path> {
+        if !path.is_indexed() {
+            return vec![path.clone()];
+        }
+        let root = Path {
+            root: path.root,
+            steps: Vec::new(),
+        };
+        // The path itself comes first.
+        let mut covering = vec![root];
+        for step in &path.steps {
+            let mut every = Vec::new();
+            if matches!(step, Step::Index(_)) {
+                every.extend(covering.iter().map(|known| known.with(Step::Each)));
+            }
+            for known in &mut covering {
+                known.steps.push(step.clone());
+            }
+            covering.append(&mut every);
+            // What is known of a value comes with the presence of each value
+            // on the way to it, but a size has no presence.
+            if *step != Step::Size {
+                let mut itself = true;
+                covering.retain(|known| std::mem::take(&mut itself) || self.first(known).is_some());
+            }
+        }
+        covering
+    }
+    /// The first fact about the value at `path` with the key `step`.
+    fn about(self, path: &Path, step: &Step) -> Option<((usize, usize), &'f Path)> {
+        self.covering(path)
+            .iter()
+            .filter_map(|path| self.first(&path.with(step.clone())))
+            .min_by_key(|(at, _)| *at)
+    }
+    /// Whether a fact tells that the value at `path` is present.
+    fn present(self, path: &Path) -> bool {
+        self.first(path).is_some()
+            || path.is_indexed()
+                && self
+                    .covering(path)
+                    .iter()
+                    .any(|path| self.first(path).is_some())
+    }
+    /// The tag that a fact gives the variant at `path`.
+    fn tag(self, path: &Path) -> Option<&'f str> {
+        match self.about(path, &Step::AnyTag)?.1.steps.last() {
+            Some(Step::Tag(tag)) => Some(tag),
+            _ => unreachable!("a tag fact"),
+        }
+    }
+    /// Narrow `schema`, the type of the value at `path`, to what the facts
+    /// tell: required values, and of a variant with a known tag that arm
+    /// alone. One about a single element makes its array required, but not
+    /// the type that all elements have.
+    fn narrow(self, schema: &mut Schema, path: &Path) {
+        // Every fact about a value inside comes with the presence of this one.
+        if !self.present(path) {
+            return;
+        }
+        demand(schema);
+        match schema {
+            Schema::Record(fields) => {
+                for (slot, field) in fields.iter_mut().enumerate() {
+                    self.narrow(&mut field.schema, &path.with(Step::Field(slot)));
+                }
+            }
+            Schema::Variant(arms) => {
+                if let Some(tag) = self.tag(path)
+                    && arms.iter().any(|arm| arm.tag == tag)
+                {
+                    arms.retain(|arm| arm.tag == tag);
+                }
+                for field in arms.iter_mut().flat_map(|arm| &mut arm.fields) {
+                    let member = path.with(Step::Member(field.name.clone()));
+                    self.narrow(&mut field.schema, &member);
+                }
+            }
+            Schema::Array(element) => self.narrow(element, &path.with(Step::Each)),
+            _ => {}
+        }
+    }
+    /// The type of the values that `steps` select from the value at `at`,
+    /// whose reader has the schema `declared` and delivers `delivered`, and
+    /// which is present by its type if `required`.
+    fn reach(
+        self,
+        declared: &Schema,
+        delivered: &Schema,
+        required: bool,
+        at: Path,
+        steps: &[Step],
+    ) -> Schema {
+        let required = required || self.present(&at);
+        let (declared, delivered) = (declared.required(), delivered.required());
+        let schema = if let Some((step, rest)) = steps.split_first() {
+            let inside = |declared: &Schema, delivered: &Schema, lacking: bool, step: &Step| {
+                let required = is_required(delivered) && !lacking;
+                self.reach(declared, delivered, required, at.with(step.clone()), rest)
+            };
+            match (step, declared, delivered) {
+                (Step::Field(slot), Schema::Record(declared), Schema::Record(delivered)) => {
+                    let (declared, delivered) = (&declared[*slot], &delivered[*slot]);
+                    inside(&declared.schema, &delivered.schema, false, step)
+                }
+                (Step::Member(name), Schema::Variant(declared), Schema::Variant(delivered)) => {
+                    let tag = self.tag(&at);
+                    let (declared, lacking) = members(declared, tag, name);
+                    let (delivered, lacking) = match members(delivered, tag, name) {
+                        // A check that contradicts the reader names an arm
+                        // that it never delivers.
+                        (delivered, _) if delivered.is_empty() => (declared.clone(), lacking),
+                        delivered => delivered,
+                    };
+                    // Where the arms deliver different guarantees, only the
+                    // type that they all declare holds.
+                    let first = delivered[0].required();
+                    let agree = delivered.iter().all(|other| other.required() == first);
+                    let schema = if agree { first } else { declared[0].required() };
+                    inside(declared[0], schema, lacking, step)
+                }
+                (Step::Open, Schema::Array(declared), Schema::Array(delivered)) => {
+                    Schema::Array(Box::new(inside(declared, delivered, false, &Step::Each)))
+                }
+                (Step::Index(_), Schema::Array(declared), Schema::Array(delivered)) => {
+                    inside(declared, delivered, false, step)
+                }
+                (Step::Index(_), Schema::Matrix(cell), _) => {
+                    let row = Schema::Array(cell.clone());
+                    inside(&row, &row, false, step)
+                }
+                _ => unreachable!("a path through the declared schema"),
+            }
+        } else {
+            let mut schema = delivered.clone();
+            self.narrow(&mut schema, &at);
+            schema
+        };
+        if required { schema } else { schema.optional() }
+    }
     /// The first fact with `key`, visible or else `guaranteed`, with its
     /// place in their order.
     fn first(self, key: &Path) -> Option<((usize, usize), &'f Path)> {
@@ -1111,15 +1205,12 @@ impl<'f> KnownFacts<'f> {
                     None
                 }
             }
-            Decision::Present(path) => self.first(path).map(|_| true),
-            Decision::Tag(path, tag) => {
-                let (_, fact) = self.first(&path.with(Step::AnyTag))?;
-                Some(matches!(fact.steps.last(), Some(Step::Tag(known)) if known == tag))
-            }
+            Decision::Present(path) => self.present(path).then_some(true),
+            Decision::Tag(path, tag) => self.tag(path).map(|known| known == tag),
             Decision::Equal(path, literal) => {
-                let value = self.first(&path.with(Step::AnyEqual));
-                let unequal = path.with(Step::Unequal(literal.clone()));
-                match (value, self.first(&unequal)) {
+                let value = self.about(path, &Step::AnyEqual);
+                let unequal = Step::Unequal(literal.clone());
+                match (value, self.about(path, &unequal)) {
                     (None, None) => {
                         let value = literal.integer()?;
                         let (least, greatest) = self.bounds(path);
@@ -1156,44 +1247,57 @@ impl<'f> KnownFacts<'f> {
     }
     /// The tightest lower and upper bound of the integer or size at `path`.
     fn bounds(self, path: &Path) -> (Option<&'f BigInt>, Option<&'f BigInt>) {
-        let side = |any| {
-            let key = path.with(any);
-            let known = self.scopes.bound(&key, self.trust).into_iter();
-            tightest(known.chain(self.guaranteed.bound(&key, usize::MAX)))?.bound()
+        let covering = self.covering(path);
+        let side = |any: Step| {
+            tightest(covering.iter().flat_map(|path| {
+                let key = path.with(any.clone());
+                let known = self.scopes.bound(&key, self.trust).into_iter();
+                known.chain(self.guaranteed.bound(&key, usize::MAX))
+            }))?
+            .bound()
         };
         (side(Step::AnyAtLeast), side(Step::AnyAtMost))
     }
 }
-/// Make the value at `steps` below `schema` required, with every optional
-/// layer on the way up to an element that a literal index selects, and a
-/// variant with a known tag that arm alone.
-fn require(schema: &mut Schema, steps: &[Step]) {
+/// The schemas of the member `name` in the arms that a variant with the known
+/// `tag` can have, and whether one of them lacks it or has it optional.
+fn members<'s>(arms: &'s [VariantArm], tag: Option<&str>, name: &str) -> (Vec<&'s Schema>, bool) {
+    let known = arms.iter().position(|arm| Some(arm.tag.as_str()) == tag);
+    let arms = known.map_or(arms, |arm| &arms[arm..=arm]);
+    let schemas: Vec<_> = arms
+        .iter()
+        .flat_map(|arm| arm.fields.iter().find(|field| field.name == name))
+        .map(|field| &field.schema)
+        .collect();
+    let lacking = schemas.len() < arms.len() || !schemas.iter().copied().all(is_required);
+    (schemas, lacking)
+}
+/// Whether a value of `schema` is present by its type.
+fn is_required(schema: &Schema) -> bool {
+    !matches!(schema, Schema::Optional(_))
+}
+/// Make `schema` required.
+fn demand(schema: &mut Schema) {
     if let Schema::Optional(inner) = schema {
         *schema = std::mem::replace(&mut **inner, Schema::Bool);
     }
-    match (steps.split_first(), schema) {
-        (Some((Step::Field(slot), rest)), Schema::Record(fields)) => {
-            require(&mut fields[*slot].schema, rest);
-        }
-        (Some((Step::Member(name), rest)), Schema::Variant(arms)) => {
-            for field in arms
-                .iter_mut()
-                .flat_map(|arm| &mut arm.fields)
-                .filter(|field| field.name == *name)
-            {
-                require(&mut field.schema, rest);
-            }
-        }
-        (Some((Step::Each, rest)), Schema::Array(element)) => require(element, rest),
-        // The first of two tags stays.
-        (Some((Step::Tag(tag), _)), Schema::Variant(arms))
-            if arms.iter().any(|arm| arm.tag == *tag) =>
-        {
-            arms.retain(|arm| arm.tag == *tag);
-        }
-        // No other fact narrows a schema. One about a single element makes
-        // its array required, but not the type that all elements have.
-        _ => {}
+}
+/// The number of arrays around the records or variants of `schema`.
+fn depth(schema: &Schema) -> usize {
+    match schema.required() {
+        Schema::Array(element) => 1 + depth(element),
+        _ => 0,
+    }
+}
+/// The operand of `size`, or `expression` itself.
+fn sized(expression: &Expression) -> &Expression {
+    match &expression.kind {
+        E::Call {
+            function: Function::Size,
+            argument,
+            ..
+        } => argument,
+        _ => expression,
     }
 }
 /// The last of `facts` that is a bound on the same side of the same value as

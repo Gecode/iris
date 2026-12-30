@@ -1,0 +1,4 @@
+# Derivation: The path goes through two arrays. The first index belongs to groups and the second
+#   to cells.
+section = "spec/1.0/values.md#facts-about-one-element"
+source = "spec:spec/1.0/values.md#facts-about-one-element"

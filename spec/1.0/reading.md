@@ -13,6 +13,10 @@ no production uses `is` or `at`, so either can name the arm. At the start of a s
 syntax error at its colon. Immediately after `instances`,
 `key` introduces a key path. Write `instances (key)` to use a count
 called key. The grammar checker leaves reserved-name checks to resolution.
+A reserved word before `:` or `=` at the start of a statement stands where a
+name is declared, so `line: int` is a name error at `line`. Where an expression
+can start, `true` and `false` are literals, and `true(1)` is a syntax error at
+the parenthesis.
 A word that starts a built-in reader never names one: where only a scalar
 reader fits, as in `param p: line int`, the word of any other reader is an
 unexpected token. Another reserved word there is a name error.
@@ -45,7 +49,9 @@ comment lines after it, can also stand where a statement cannot be complete:
 
 A break anywhere else is a syntax error or ends the statement. A line that
 starts with an operator therefore never continues the line before it, and an
-option such as `layout` stays on the line of its reader. Put a long condition
+option such as `layout` stays on the line of its reader. The operator of a
+decimal bound and the `..` of a range belong to a reader, so no break follows
+the `>` of `decimal places 2 > 0`, outside brackets. Put a long condition
 in parentheses, or name a part of it with `let`.
 
 Put settings and parameters before the first executable
@@ -197,6 +203,7 @@ A capture has the form
 `{name:T}` with a built-in token reader, a numeric range, `rest` or a
 named scalar reader. For example, `line "p {n:1..} {i:0..<n}"` reads a
 positive size and an index into it. The closing brace ends the range.
+A name can denote a `layouts` type, and a `layout` can then name the capture.
 The word of another built-in reader, as in `{x:raw}`, makes the pattern
 invalid. Any other word is the name of a reader, so a reserved word such as
 that of `{x:check}` is a name error at the word.
@@ -211,14 +218,15 @@ Trim outer space and tab. Match runs of pattern space and tab to one
 or more horizontal blanks, except immediately beside a literal colon and
 before an empty final `rest`, where zero also suffices. Thus
 `line "v {s:rest}"` accepts `v` with `s` empty. Other literal text must match
-exactly.
+exactly, so blanks can stand beside a colon only where the pattern has them:
+`line "a : {x:int}"` accepts `a:5`, and `line "a:{x:int}"` rejects `a : 5`.
 A token capture ends at the next horizontal blank or the end of the
 line. When followed immediately by literal text, end it at the **first**
 occurrence of the first literal scalar within the token instead.
 Require the delimiter. Convert that one slice, with no search for a
-later split. This reads `box=2x3` and both `NAME : abc` and
-`NAME:abc`. Use the same rule for a literal colon preceded by optional
-padding. Pattern separators are independent of extra token separators.
+later split. This reads `box=2x3`, and with `"{key:word} : {v:word}"` both
+`NAME : abc` and `NAME:abc`, since a literal colon preceded by padding ends a
+capture in the same way. Pattern separators are independent of extra token separators.
 `line of "*"` requires one or more copies of exactly one specified
 scalar after trimming. It rejects `* note`.
 
@@ -347,14 +355,15 @@ items: [] choice {
    whole-line matching or omit it on every pattern for tokens.
    The final `otherwise` has no prefix. A fallback alone uses token mode.
    Require at least one branch, distinct tags and at most one fallback,
-   which must come last. Test patterns in source order using the splitting rules above. A token pattern
+   which must come last. A tag cannot be `_`. Test patterns in source order using the splitting rules above. A token pattern
    cannot contain whitespace or `rest`. Match the entire item.
 2. Match captures by spelling only. Integer readers recognize signed
    digit sequences, decimal and float readers their respective numeric
-   syntax, and word readers any nonempty token. A vocabulary recognizes
-   its listed words. Ignore numeric range, precision and machine limits
-   while matching. Reject identical patterns after normalizing whitespace
-   and replacing captures by their spelling rules. Broader overlaps are
+   syntax, and word readers any nonempty token. A vocabulary and a `layouts`
+   type recognize their listed words. Ignore numeric range, precision and machine limits
+   while matching. Reject identical patterns after normalizing whitespace,
+   without any beside a colon, and replacing captures by their spelling
+   rules. Broader overlaps are
    legal.
 3. Commit to the first match. Convert, bind and validate its captures
    left to right, then run its body once. A too-large integer still
@@ -397,7 +406,8 @@ For `Count: 2\nPoints\n3 4\n5 6\nEND\n` the result is
    a signed decimal integer token respectively. A bad remaining capture
    fails even with `skip other`.
 2. Otherwise dispatch by label. Match a literal prefix with pattern
-   padding, ending at a token boundary or a colon. An `after` label
+   padding, ending at a token boundary or a colon. Blanks are optional on both
+   sides of a colon in a label, whether the label has them or not. An `after` label
    requires the whole trimmed line. It wins over an equal inline label
    on a bare line. This distinguishes `rows` from `rows 5`. Require
    labels to be disjoint after whitespace normalization, except for
@@ -410,8 +420,9 @@ For `Count: 2\nPoints\n3 4\n5 6\nEND\n` the result is
    zero or once and always yields a value. A `required when` arm is
    optional unless its boolean holds at close. Its declared field is
    optional. Reject a duplicate before reading its payload.
-4. An inline arm reads the remainder as a bounded line, with a scalar
-   reader or a block. An `after` arm consumes the header, then reads its
+4. An inline arm reads the remainder as a bounded line, with any reader that
+   `line` accepts, written out or named: `xs: "X" [] int` reads the rest of
+   the line as an array. An `after` arm consumes the header, then reads its
    body with any reader. At either header,
    check prerequisites before the payload. Infer them from references
    to earlier arms anywhere in the reader, even in a conditional branch,
@@ -445,8 +456,8 @@ reads one key and one payload on each matching line. The inclusive int
 bounds give the legal keys. Evaluate them once at the first header or
 close if unseen. A reversed range is empty. Require a representable
 length. Place the payload at key minus lower bound. Check each key before
-its payload, as for dense rows. The payload is a scalar reader or a block,
-which can group several fields.
+its payload, as for dense rows. The payload is any reader that `line` accepts,
+and a block can group several fields.
 At close, unfilled slots are absent or take the stated scalar default.
 The arm contributes one array even if no line matched.
 

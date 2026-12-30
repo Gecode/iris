@@ -1,0 +1,2 @@
+n: int
+r: { xs: [until 0] int, check 1 > 2 "never" }

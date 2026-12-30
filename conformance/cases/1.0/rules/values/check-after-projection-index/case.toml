@@ -1,0 +1,4 @@
+# Derivation: The check names the path rows[0].x through a projection. The condition on that path
+#   is then known to be true, so cost is an int.
+section = "spec/1.0/values.md#facts-about-one-element"
+source = "spec:spec/1.0/values.md#facts-about-one-element"

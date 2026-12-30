@@ -1,0 +1,4 @@
+# Derivation: The syntax of the reader spec comes before the names of the libraries.
+section = "spec/1.0/errors.md"
+source = "spec:spec/1.0/errors.md"
+libraries = ["library-0.iris-library"]

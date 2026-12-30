@@ -1,0 +1,5 @@
+# Derivation: A library is reported before every error of the reader spec that is not one of its
+#   encoding or syntax, so the name iris comes before the repeated comment.
+section = "spec/1.0/errors.md"
+source = "spec:spec/1.0/errors.md"
+libraries = ["library-0.iris-library"]

@@ -32,9 +32,6 @@ pub(super) struct Known {
     /// Where the value carries the layout tables of `layouts` readers, which
     /// a matrix `layout` path can select from.
     pub layouts: Option<LayoutTree>,
-    /// Whether an optional value is present in every instance that the
-    /// checks before it accept.
-    pub certain: bool,
     /// The section arm that binds the value.
     pub arm: Option<BoundArm>,
 }
@@ -102,8 +99,14 @@ pub(super) struct Definition {
 pub(super) struct Scopes {
     scopes: Vec<Scope>,
     definitions: Vec<Definition>,
-    /// The record field that stores each value, by its number.
-    owners: Vec<Option<(usize, usize)>>,
+    /// The declared schema of each value, by its number.
+    declared: Vec<Arc<Schema>>,
+    /// The schema that a successful read delivers of each value that a reader
+    /// binds, by its number.
+    delivered: HashMap<usize, Schema>,
+    /// What each value computed by a path repeats, by its number: a path
+    /// that, unlike an alias, can project an array.
+    origins: HashMap<usize, Path>,
     /// Whether the statements belong to an instance.
     pub in_instance: bool,
 }
@@ -132,18 +135,16 @@ impl Scopes {
     }
     /// Bind a value in the innermost scope and return its slot.
     pub fn bind_value(&mut self, name: &str, schema: impl Into<Arc<Schema>>) -> usize {
+        let schema = schema.into();
         let scope = self.scopes.last_mut().expect("a scope");
         let slot = scope.known.len();
         scope.known.push(Known {
-            value: self.owners.len(),
+            value: self.declared.len(),
             ..Known::default()
         });
-        self.owners.push(None);
+        self.declared.push(schema.clone());
         scope.names.insert(name.into(), scope.entries.len());
-        scope.entries.push(Entry::Value {
-            slot,
-            schema: schema.into(),
-        });
+        scope.entries.push(Entry::Value { slot, schema });
         slot
     }
     /// The slot the next value bound in the innermost scope takes.
@@ -154,7 +155,6 @@ impl Scopes {
     /// number of its value.
     pub fn know(&mut self, slot: usize, known: Known) {
         let old = &mut self.scopes.last_mut().expect("a scope").known[slot];
-        self.owners[old.value] = known.field;
         *old = Known {
             value: old.value,
             ..known
@@ -173,10 +173,35 @@ impl Scopes {
         known.arm = Some(arm);
         known.value
     }
-    /// The record field that stores the value with number `value`, if a
-    /// field does.
-    pub fn owner(&self, value: usize) -> Option<(usize, usize)> {
-        self.owners[value]
+    /// The number of the value that was bound last.
+    pub fn last_value(&self) -> usize {
+        self.declared.len() - 1
+    }
+    /// The declared schema of the value with number `value`.
+    pub fn declared(&self, value: usize) -> &Schema {
+        &self.declared[value]
+    }
+    /// The schema that a successful read delivers of the value with number
+    /// `value`, by what its reader guarantees.
+    pub fn delivered(&self, value: usize) -> &Schema {
+        let declared = &self.declared[value];
+        self.delivered.get(&value).unwrap_or(declared)
+    }
+    /// Note that the reader of the value that was bound last delivers
+    /// `schema`.
+    pub fn deliver(&mut self, schema: Schema) {
+        self.delivered.insert(self.last_value(), schema);
+    }
+    /// The path that the value with number `value` repeats, if a path
+    /// computes it.
+    pub fn origin(&self, value: usize) -> Option<&Path> {
+        self.origins.get(&value)
+    }
+    /// Note that the last value of the innermost scope repeats the value at
+    /// `path`.
+    pub fn repeats(&mut self, path: Path) {
+        let known = self.scopes.last().expect("a scope").known.last();
+        self.origins.insert(known.expect("a value").value, path);
     }
     /// What is known about `slot` of the scope at `level`, while that scope
     /// is open.

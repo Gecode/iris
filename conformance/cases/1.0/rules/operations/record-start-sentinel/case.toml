@@ -1,0 +1,4 @@
+# Derivation: The sentinel is not a token that r reads. Nothing else is read before the check, so
+#   r starts where the cursor was on entry: 1.
+section = "spec/1.0/operations.md#effective-input-sources-and-context"
+source = "spec:spec/1.0/operations.md#effective-input-sources-and-context"

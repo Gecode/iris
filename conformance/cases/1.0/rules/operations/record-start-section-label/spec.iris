@@ -1,0 +1,4 @@
+r: {
+  sections until eof { a: "N" int }
+  check 1 > 2 "never"
+}

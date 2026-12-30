@@ -1,0 +1,4 @@
+# Derivation: The first cell is on the omitted diagonal and has no input. The matrix starts at the
+#   first of its cells that has, the 3 at 4, after the padding.
+section = "spec/1.0/operations.md#effective-input-sources-and-context"
+source = "spec:spec/1.0/operations.md#effective-input-sources-and-context"

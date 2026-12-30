@@ -1,0 +1,6 @@
+rows: [2] {
+  a: int
+  sections until "." { optional w: "w" int }
+}
+ws = rows.w
+check size(ws) > 9 "few"

@@ -1,0 +1,6 @@
+v: choice {
+  "c" => cap { limit: int }
+  "f" => free {}
+}
+x = v.limit
+check present(x) "need a limit"

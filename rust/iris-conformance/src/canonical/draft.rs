@@ -101,12 +101,6 @@ fn name(value: &Value) -> Result<&str, String> {
     Ok(name)
 }
 
-/// The tag of a choice arm: a name, or `_`, which every reader accepts until
-/// question 11 of docs/1.0-open-questions.md is decided.
-fn tag(value: &Value) -> Result<&str, String> {
-    if value == "_" { Ok("_") } else { name(value) }
-}
-
 pub(crate) fn decode_data(bytes: &[u8]) -> Result<Value, String> {
     let mut document = decode_json(bytes)?;
     require(document["iris"] == "1.0", "expected Iris 1.0")?;
@@ -165,7 +159,7 @@ fn pairs(schema: &Value) -> Result<Vec<(&str, &Value)>, String> {
 
 /// The arms of a variant, with their tags.
 fn arms(schema: &Value) -> Result<Vec<(&str, &Value)>, String> {
-    named_schemas(schema, tag)
+    named_schemas(schema, name)
 }
 
 fn named_schemas(

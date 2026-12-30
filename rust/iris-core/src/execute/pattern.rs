@@ -24,6 +24,7 @@ impl<'a> Execution<'a> {
             ));
         }
         self.cursor.offset = token.end;
+        self.note_read(token.start);
         Ok(())
     }
     /// Consume one line of copies of `symbol` after trimming its padding.
@@ -44,6 +45,7 @@ impl<'a> Execution<'a> {
                 line,
             ));
         }
+        self.note_read(line.start);
         self.cursor.offset = self.cursor.rest_of_line().end;
         self.end_line(keyword)
     }
@@ -95,7 +97,8 @@ impl<'a> Execution<'a> {
                 }
                 None => {
                     let limits = self.limits(reader)?;
-                    self.convert(reader, &limits, bytes)?;
+                    self.convert(reader, &limits, bytes.clone())?;
+                    self.note_read(bytes.start);
                 }
             }
         }
@@ -138,28 +141,11 @@ impl<'a> Execution<'a> {
             self.cursor.charge()?;
             match item {
                 PatternItem::Text(text) => {
-                    for piece in text.split_inclusive(':') {
-                        let (literal, colon) = match piece.strip_suffix(':') {
-                            Some(literal) => (literal, true),
-                            None => (piece, false),
-                        };
-                        self.charge_bytes(literal.len())?;
-                        if !bytes[at..].starts_with(literal.as_bytes()) {
-                            return Ok(None);
-                        }
-                        at += literal.len();
-                        if colon {
-                            let end = blanks(at);
-                            self.charge_bytes(end - at)?;
-                            at = end;
-                            if bytes.get(at) != Some(&b':') {
-                                return Ok(None);
-                            }
-                            let end = blanks(at + 1);
-                            self.charge_bytes(end - at)?;
-                            at = end;
-                        }
+                    self.charge_bytes(text.len())?;
+                    if !bytes[at..].starts_with(text.as_bytes()) {
+                        return Ok(None);
                     }
+                    at += text.len();
                 }
                 PatternItem::Blank { optional } => {
                     let end = blanks(at);

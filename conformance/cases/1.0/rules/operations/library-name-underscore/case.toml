@@ -1,0 +1,4 @@
+# Derivation: A library cannot have the name _, which only discards a read.
+section = "spec/1.0/operations.md#prepare-once"
+source = "spec:spec/1.0/operations.md#prepare-once"
+libraries = ["library-0.iris-library"]

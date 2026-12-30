@@ -1,0 +1,4 @@
+# Derivation: An inline arm takes a token choice. The label selects the arm of the section and the
+#   next token that of the choice.
+section = "spec/1.0/reading.md#sections"
+source = "spec:spec/1.0/reading.md#sections"
