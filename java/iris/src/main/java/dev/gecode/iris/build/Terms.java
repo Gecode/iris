@@ -1,5 +1,6 @@
 package dev.gecode.iris.build;
 
+import dev.gecode.iris.internal.access.Handles;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
@@ -30,7 +31,7 @@ final class Terms {
 
   /** The operations of an expression. */
   static List<Op> ops(Operand operand) {
-    return switch (operand) {
+    return switch (Handles.require(operand)) {
       case Term<?> term -> term.ops();
       case Entry<?, ?, ?> entry -> List.of(new Op.Ref(entry.handle.path()));
       case IntParam param -> List.of(new Op.Parameter(param.name()));
@@ -102,7 +103,7 @@ final class Terms {
   }
 
   static <S> S select(Expr<?> record, FieldExpr<S> field) {
-    List<String> path = ((Entry<?, ?, ?>) field).handle.path();
+    List<String> path = ((Entry<?, ?, ?>) Handles.require(field)).handle.path();
     return typed(field, join(ops(record), List.of(), new Op.Select(path)));
   }
 

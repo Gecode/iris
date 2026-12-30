@@ -9,6 +9,7 @@ import dev.gecode.iris.build.BuildException.Kind;
 import dev.gecode.iris.build.State.Definition;
 import dev.gecode.iris.build.State.Meaning;
 import dev.gecode.iris.build.Token.Level;
+import dev.gecode.iris.internal.access.Handles;
 import java.math.BigInteger;
 import java.util.List;
 import java.util.function.Function;
@@ -65,6 +66,10 @@ public final class Iris {
   // ---------------------------------------------------------------------------------------------
   // Handles
   // ---------------------------------------------------------------------------------------------
+
+  private static Handle handle(Entry<?, ?, ?> field) {
+    return Handles.require(field).handle;
+  }
 
   private static Handle handle(String path, HandleType type, int depth, boolean optional) {
     return new Handle(Names.path(path), type, depth, optional, false);
@@ -1145,7 +1150,7 @@ public final class Iris {
    * @param reader reads its value
    */
   public static void param(IntParam parameter, ScalarPayload<ValueKind.Int> reader) {
-    parameter(parameter.name(), reader);
+    parameter(Handles.require(parameter).name(), reader);
   }
 
   /**
@@ -1155,7 +1160,7 @@ public final class Iris {
    * @param reader reads its value
    */
   public static void param(BigIntParam parameter, ScalarPayload<ValueKind.BigInt> reader) {
-    parameter(parameter.name(), reader);
+    parameter(Handles.require(parameter).name(), reader);
   }
 
   /**
@@ -1165,7 +1170,7 @@ public final class Iris {
    * @param reader reads its value
    */
   public static void param(FloatParam parameter, ScalarPayload<ValueKind.Float> reader) {
-    parameter(parameter.name(), reader);
+    parameter(Handles.require(parameter).name(), reader);
   }
 
   /**
@@ -1175,7 +1180,7 @@ public final class Iris {
    * @param reader reads its value
    */
   public static void param(StringParam parameter, ScalarPayload<ValueKind.Text> reader) {
-    parameter(parameter.name(), reader);
+    parameter(Handles.require(parameter).name(), reader);
   }
 
   private static void parameter(String name, ScalarPayload<?> reader) {
@@ -1199,11 +1204,12 @@ public final class Iris {
   public static <K extends ValueKind> void read(Entry<K, ?, ?> field, Reader<? extends K> reader) {
     StackTraceElement site = Site.caller();
     Block block = open(Takes.STATEMENTS, "a statement", site);
-    String name = block.fieldName(field.handle, site);
+    Handle handle = handle(field);
+    String name = block.fieldName(handle, site);
     block.statement(site);
     block.text(name + ": ");
-    reader.body.write(block, block.place().field(field.handle), site);
-    block.field(field.handle, site);
+    reader.body.write(block, block.place().field(handle), site);
+    block.field(handle, site);
   }
 
   /**
@@ -1228,11 +1234,12 @@ public final class Iris {
   public static <S> void compute(Entry<?, ?, S> field, Expr<S> value) {
     StackTraceElement site = Site.caller();
     Block block = open(Takes.STATEMENTS, "a statement", site);
-    String name = block.fieldName(field.handle, site);
+    Handle handle = handle(field);
+    String name = block.fieldName(handle, site);
     block.statement(site);
     block.text(name + " = ");
     block.expression(Terms.ops(value), Level.ANY, site);
-    block.field(field.handle, site);
+    block.field(handle, site);
   }
 
   /**
@@ -1461,7 +1468,7 @@ public final class Iris {
    */
   public static <K extends ValueKind> void arm(
       Entry<K, ?, ?> field, String label, Payload<? extends K> payload) {
-    section(field.handle, labels(label), null, payload);
+    section(handle(field), labels(label), null, payload);
   }
 
   /**
@@ -1474,7 +1481,7 @@ public final class Iris {
    */
   public static <K extends ValueKind> void arm(
       Entry<K, ?, ?> field, Labels labels, Payload<? extends K> payload) {
-    section(field.handle, labels, null, payload);
+    section(handle(field), labels, null, payload);
   }
 
   /**
@@ -1488,7 +1495,7 @@ public final class Iris {
    */
   public static <K extends ValueKind> void arm(
       Entry<K, ?, ?> field, String label, Occurs occurs, Payload<? extends K> payload) {
-    section(field.handle, labels(label), occurs, payload);
+    section(handle(field), labels(label), occurs, payload);
   }
 
   /**
@@ -1502,7 +1509,7 @@ public final class Iris {
    */
   public static <K extends ValueKind> void arm(
       Entry<K, ?, ?> field, Labels labels, Occurs occurs, Payload<? extends K> payload) {
-    section(field.handle, labels, occurs, payload);
+    section(handle(field), labels, occurs, payload);
   }
 
   /**
@@ -2319,7 +2326,7 @@ public final class Iris {
    */
   public static <K extends ValueKind> Capture capture(
       Entry<K, ?, ?> field, Scalar<? extends K> reader) {
-    return new Capture(field.handle, reader);
+    return new Capture(handle(field), reader);
   }
 
   /**
@@ -2540,11 +2547,12 @@ public final class Iris {
   public static Reader<ValueKind.Record> keyed(
       IntOperand count, IntField<?> id, long base, Runnable body) {
     List<Op> ops = Terms.ops(count);
+    Handle position = handle(id);
     return new Reader<>((block, place, site) -> {
       Block opened = block.record(place);
       block.text("keyed ");
       block.expression(ops, Level.ATOM, site);
-      block.text(" by " + opened.fieldName(id.handle, site) + " from " + base + " line ");
+      block.text(" by " + opened.fieldName(position, site) + " from " + base + " line ");
       nested(block, opened, body);
     });
   }

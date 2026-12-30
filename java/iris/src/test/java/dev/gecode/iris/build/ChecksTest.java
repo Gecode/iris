@@ -8,7 +8,9 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.gecode.iris.Data;
 import dev.gecode.iris.ErrorCode;
+import dev.gecode.iris.Params;
 import dev.gecode.iris.build.BuildException.Kind;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
@@ -45,6 +47,37 @@ class ChecksTest {
     BuildException failure = assertThrows(BuildException.class, () -> spec(body));
     assertEquals(kind, failure.kind(), failure.getMessage());
     return failure;
+  }
+
+  // Null handles
+
+  @Test
+  @SuppressWarnings("NullAway") // As a static handle that is declared below the spec.
+  void aNullHandleSaysToDeclareItAboveTheSpec() {
+    IntField<Long> n = int0("n");
+    IntField<Long> late = null;
+    IntParam lateParam = null;
+    List<Runnable> bodies =
+        List.of(
+            () -> read(late, intType()),
+            () -> compute(late, n),
+            () -> compute(n, late),
+            () -> check(n.gt(late), "message"),
+            () -> readLine("{}", capture(late, intType())),
+            () -> sections(untilEof(), () -> arm(late, "N", intType())),
+            () -> read(record1("rows"), keyed(1, late, 1, () -> {})),
+            () -> param(lateParam, intType()));
+    for (Runnable body : bodies) {
+      assertNullHandle(() -> spec(body));
+    }
+    assertNullHandle(() -> Params.of().with(lateParam, 1L));
+    Data data = spec(() -> read(n, intType())).read("1");
+    assertNullHandle(() -> data.get(late));
+  }
+
+  private static void assertNullHandle(Executable use) {
+    String message = requireNonNull(assertThrows(NullPointerException.class, use).getMessage());
+    assertTrue(message.endsWith("declare handles above the reader spec that uses them"), message);
   }
 
   // Scope

@@ -1,5 +1,6 @@
 package dev.gecode.iris;
 
+import dev.gecode.iris.internal.access.Handles;
 import dev.gecode.iris.internal.prepare.Shape;
 import dev.gecode.iris.internal.read.Storage;
 import dev.gecode.iris.internal.read.Work;
@@ -50,7 +51,7 @@ public final class Data {
    *     of arrays or presence than the handle
    */
   public <V extends @Nullable Object> V get(Field<V> field) {
-    return field.readFrom(this);
+    return Handles.require(field).readFrom(this);
   }
 
   /**

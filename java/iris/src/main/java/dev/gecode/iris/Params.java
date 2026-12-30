@@ -1,5 +1,6 @@
 package dev.gecode.iris;
 
+import dev.gecode.iris.internal.access.Handles;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -85,6 +86,7 @@ public final class Params {
    * @throws IllegalArgumentException if a string has an unpaired surrogate, which is not text
    */
   public <T> Params with(Param<T> parameter, T value) {
+    Handles.require(parameter);
     return with(parameter.name(), parameter.format(value));
   }
 

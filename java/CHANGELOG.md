@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A null handle or expression, passed to a statement of the spec builder, to
+  `Data.get` or to `Params.with`, throws a `NullPointerException` that says to
+  declare handles above the reader spec that uses them. A static handle is
+  null until its initializer has run.
 - `Spec.source()` returns the text of a reader spec, parsed or built.
 - `RecordReader.read` takes a `Selector` in the forms that `Spec.read` has,
   and `RecordReader.readAll` returns the records of every instance as a list.
