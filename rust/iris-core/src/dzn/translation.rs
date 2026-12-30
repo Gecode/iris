@@ -484,7 +484,7 @@ fn write_matrix(out: &mut String, value: RecordRef<'_>, work: &mut Work) -> Resu
         })
     } else if let Ok(matrix) = value.as_float_matrix() {
         write_array2d(out, matrix.shape(), matrix.cells(), work, |out, cell| {
-            write_float(out, *cell);
+            float::push(out, *cell);
         })
     } else {
         let matrix = value.as_bigint_matrix().expect("a planned matrix");
@@ -589,7 +589,7 @@ fn write_scalar(
             push(out, value.as_int().expect("an int"));
         }
         Schema::BigInt => push_quoted(out, value.as_bigint().expect("a bigint").as_str()),
-        Schema::Float => write_float(out, value.as_float().expect("a float")),
+        Schema::Float => float::push(out, value.as_float().expect("a float")),
         Schema::Bool => out.push_str(if value.as_bool().expect("a bool") {
             "true"
         } else {
@@ -607,43 +607,4 @@ fn write_scalar(
         _ => unreachable!("a planned scalar"),
     }
     Ok(())
-}
-
-/// A float as the shortest round-trip decimal, which the Specification
-/// requires to have a decimal point and a fractional digit: `1e+300`
-/// becomes `1.0e+300`.
-fn write_float(out: &mut String, value: f64) {
-    let text = float::format(value);
-    match text.find('e') {
-        Some(exponent) if !text[..exponent].contains('.') => {
-            out.push_str(&text[..exponent]);
-            out.push_str(".0");
-            out.push_str(&text[exponent..]);
-        }
-        _ => out.push_str(&text),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::write_float;
-
-    #[test]
-    fn floats_always_have_a_fractional_digit() {
-        for (value, expected) in [
-            (1e300, "1.0e+300"),
-            (1e17, "1.0e+17"),
-            (-1e-5, "-1.0e-05"),
-            (f64::from_bits(1), "5.0e-324"),
-            (1.5e300, "1.5e+300"),
-            (f64::MAX, "1.7976931348623157e+308"),
-            (2.0, "2.0"),
-            (-0.0, "-0.0"),
-            (0.0001, "0.0001"),
-        ] {
-            let mut out = String::new();
-            write_float(&mut out, value);
-            assert_eq!(out, expected);
-        }
-    }
 }
