@@ -90,6 +90,9 @@ pub(crate) struct Work {
     remaining: Option<u64>,
     /// The units charged so far, counted with or without a budget.
     used: u64,
+    /// How often units were charged.
+    #[cfg(test)]
+    pub charges: u64,
 }
 impl Work {
     pub fn new(options: &ReadOptions) -> Self {
@@ -102,18 +105,27 @@ impl Work {
             control: Control::new(options),
             remaining: options.max_work.map(|work| work.saturating_sub(used)),
             used,
+            #[cfg(test)]
+            charges: 0,
         }
     }
     /// Charge one unit, failing when cancelled or when the budget is spent.
     pub fn charge(&mut self) -> Result<(), Failure> {
+        self.charge_units(1)
+    }
+    /// Charge `units` at once, failing when cancelled or when fewer are left.
+    pub fn charge_units(&mut self, units: u64) -> Result<(), Failure> {
         self.control.check()?;
         if let Some(remaining) = &mut self.remaining {
-            if *remaining == 0 {
-                return Err(HostError::ResourceLimit.into());
-            }
-            *remaining -= 1;
+            *remaining = remaining
+                .checked_sub(units)
+                .ok_or(HostError::ResourceLimit)?;
         }
-        self.used += 1;
+        self.used += units;
+        #[cfg(test)]
+        {
+            self.charges += 1;
+        }
         Ok(())
     }
     pub fn used(&self) -> u64 {

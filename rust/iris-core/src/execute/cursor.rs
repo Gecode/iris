@@ -195,6 +195,32 @@ impl<'a> Cursor<'a> {
             }
         }
     }
+    /// The end of the scalars at the start of `bytes` that are separators,
+    /// or that are not, and their number.
+    fn run(&self, bytes: Range<usize>, separators: bool) -> (usize, u64) {
+        let Range { start: mut at, end } = bytes;
+        let mut scalars = 0;
+        if self.settings.separators.is_empty() {
+            for byte in &self.bytes[at..end] {
+                if matches!(byte, b' ' | b'\t') != separators {
+                    break;
+                }
+                // Continuation bytes belong to the scalar before them.
+                scalars += u64::from(byte & 0xC0 != 0x80);
+                at += 1;
+            }
+            return (at, scalars);
+        }
+        while at < end {
+            let len = self.separator(at);
+            if (len > 0) != separators {
+                break;
+            }
+            at += scalar_len(self.bytes[at]);
+            scalars += 1;
+        }
+        (at, scalars)
+    }
     /// The first offset from `at` before `limit` that is not a space or tab.
     fn skip_padding(&self, mut at: usize, limit: usize) -> usize {
         while at < limit && matches!(self.bytes[at], b' ' | b'\t') {
@@ -241,25 +267,13 @@ impl<'a> Cursor<'a> {
                 None if self.at_end() => return Ok(None),
                 None => self.line_at(self.offset)?.content_end,
             };
-            loop {
-                let len = if self.offset < limit {
-                    self.separator(self.offset)
-                } else {
-                    0
-                };
-                if len == 0 {
-                    break;
-                }
-                self.charge()?;
-                self.offset += len;
+            let (start, separators) = self.run(self.offset..limit, true);
+            let (end, scalars) = self.run(start..limit, false);
+            self.offset = start;
+            if separators + scalars > 0 {
+                self.work.charge_units(separators + scalars)?;
             }
-            if self.offset < limit {
-                let start = self.offset;
-                let mut end = start;
-                while end < limit && self.separator(end) == 0 {
-                    self.charge()?;
-                    end += scalar_len(self.bytes[end]);
-                }
+            if start < end {
                 return Ok(Some(start..end));
             }
             if self.bound.is_some() {
@@ -396,6 +410,32 @@ mod tests {
         let cursor = super::Cursor::new(input, "input", &settings, &ReadOptions::default());
         for (at, line) in [(5, 3), (0, 1), (7, 4), (2, 2), (2, 2), (1, 1), (6, 4)] {
             assert_eq!(cursor.location(at).line, Some(line), "offset {at}");
+        }
+    }
+
+    /// A token costs a unit for each scalar and separator, charged at once.
+    #[test]
+    fn charges_a_token_at_once() {
+        let listed = Settings {
+            separators: vec![',', 'é'],
+            ..Settings::default()
+        };
+        for (settings, input) in [
+            (Settings::default(), "123456789  -12 åäö€"),
+            (listed, "123456789,é-12 åäö€"),
+        ] {
+            let options = ReadOptions::default();
+            let mut cursor = super::Cursor::new(input.as_bytes(), "input", &settings, &options);
+            let mut seen = Vec::new();
+            while let Some(token) = cursor.next_token().unwrap() {
+                cursor.offset = token.end;
+                seen.push((&input[token], cursor.work.used(), cursor.work.charges));
+            }
+            // The line start costs the first unit.
+            assert_eq!(
+                seen,
+                [("123456789", 10, 2), ("-12", 15, 3), ("åäö€", 20, 4)]
+            );
         }
     }
 
