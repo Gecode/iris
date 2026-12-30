@@ -5,7 +5,6 @@
 #include <cstddef>
 #include <optional>
 #include <span>
-#include <string>
 #include <utility>
 
 namespace iris::detail {
@@ -351,7 +350,7 @@ Deciding deciding(const Decision *decision) {
 
 std::optional<String> integer_of(const FactLiteral &literal) {
   if (literal.operand == Operand::Int)
-    return String(std::to_string(literal.integer));
+    return to_string(literal.integer);
   if (literal.operand == Operand::BigInt)
     return literal.text;
   return std::nullopt;

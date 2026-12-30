@@ -256,6 +256,7 @@ known = flatten(weights)
 rows = flatten(stations.samples.row)
 check all(s in stations where present(s.name): size(s.name) > 0) "unnamed"
 check any(w in known: w > 1) "too light"
+check size(known) < 1000000000000000000 "a bound longer than a short string"
 )",
                                               "sections.iris", {}, memory);
     const iris::Data data = spec.read_text(
