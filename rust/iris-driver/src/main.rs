@@ -27,7 +27,6 @@ struct Request {
     libraries: Vec<PathBuf>,
     params: Params,
     selector: Option<Selector>,
-    dzn: bool,
 }
 /// Why the driver gives no outcome.
 enum Failure {
@@ -101,7 +100,6 @@ fn parse_request() -> Result<Request, String> {
     let mut libraries = Vec::new();
     let mut selector = None;
     let selects = matches!(operation, Operation::Read { .. } | Operation::Dzn { .. });
-    let mut dzn = matches!(operation, Operation::Dzn { .. });
     while let Some(option) = args.next() {
         let option = option.to_str().ok_or("options must be Unicode")?;
         if option == "--library" {
@@ -126,13 +124,15 @@ fn parse_request() -> Result<Request, String> {
             .ok_or_else(|| format!("missing value for {option}"))?;
         let value = value.to_str().ok_or("option values must be Unicode")?;
         match option {
-            "--format" => {
-                dzn = match value {
-                    "json" => false,
-                    "dzn" => true,
-                    _ => return Err("expected catalog format json or dzn".into()),
-                };
-            }
+            "--format" => match value {
+                "json" => {}
+                "dzn" => {
+                    return Err(
+                        "catalog data has no dzn form in Iris 1.0 (spec/1.0/data.md)".into(),
+                    );
+                }
+                _ => return Err("expected catalog format json".into()),
+            },
             "--version" => {
                 unsupported_version = value.parse::<LanguageVersion>().is_err();
             }
@@ -161,7 +161,6 @@ fn parse_request() -> Result<Request, String> {
         libraries,
         params,
         selector,
-        dzn,
     })
 }
 fn required_path(
@@ -190,11 +189,6 @@ fn read_document(
     bytes: &[u8],
     libraries: &[Library],
 ) -> Result<(u8, Vec<u8>), Failure> {
-    if matches!(request.operation, Operation::Catalog { .. }) && request.dzn {
-        return Err(Failure::Misuse(
-            "catalog data has no dzn form in Iris 1.0 (spec/1.0/data.md)".into(),
-        ));
-    }
     let input = match &request.operation {
         Operation::Read { input }
         | Operation::ReadAll { input }
@@ -319,11 +313,16 @@ fn main() -> ExitCode {
         Err(Failure::Output(message)) => (3, message),
         Err(Failure::Stop { kind, message }) => {
             if let Err(error) = write_stop(&kind, &message) {
-                eprintln!("iris-driver: {error}");
+                print_diagnostic(&error.to_string());
             }
             (3, message)
         }
     };
-    eprintln!("iris-driver: {message}");
+    print_diagnostic(&message);
     ExitCode::from(status)
+}
+/// Prints `message` on standard error. A diagnostic that cannot be written
+/// is lost; the exit status still tells the outcome.
+fn print_diagnostic(message: &str) {
+    let _ = writeln!(io::stderr().lock(), "iris-driver: {message}");
 }

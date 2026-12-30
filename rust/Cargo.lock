@@ -517,6 +517,7 @@ dependencies = [
  "gecode-iris-core",
  "gecode-iris-syntax",
  "lsp-server",
+ "regex",
  "serde_json",
  "tempfile",
  "toml",
