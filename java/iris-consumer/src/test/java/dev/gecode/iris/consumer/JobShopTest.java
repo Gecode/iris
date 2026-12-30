@@ -18,6 +18,8 @@ import dev.gecode.iris.Selector;
 import dev.gecode.iris.Span;
 import dev.gecode.iris.Spec;
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -123,6 +125,22 @@ class JobShopTest {
     assertEquals(ErrorCode.E_INPUT_MISSING, failure.code());
     assertEquals(new Span("instance", 22, 22, 3, 1), failure.error().inputSpan());
     assertEquals("jobs[1]", path(failure.error()));
+  }
+
+  /** The columns of all these instances would take 96 MB, more than the heap of these tests. */
+  @Test
+  void aSelectionKeepsOneInstance() {
+    Spec spec = Spec.parse("instances {\n  n: 0..\n  xs: [n] int\n}\n");
+    byte[] instance =
+        ("200000\n" + "7 ".repeat(200_000) + "\n").getBytes(StandardCharsets.US_ASCII);
+    ByteBuffer input = ByteBuffer.allocate(30 * instance.length);
+    while (input.hasRemaining()) {
+      input.put(instance);
+    }
+    ReadOptions options = ReadOptions.of().withMaxWork(1_000_000_000);
+    Data last = spec.read(input.array(), "instances", Selector.index(29), options);
+    assertEquals(200_000, last.root().getArray("xs").size());
+    assertEquals(30, spec.catalog(input.array(), "instances", options).size());
   }
 
   /** The limits of a solver come from a portable library, and one of them from a parameter. */
