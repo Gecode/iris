@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `Data.getInt` in Kotlin takes any `Field<Long>` in place of an
+  `IntField<Long>`, so that no extension of the data names the package of the
+  spec builder.
 - `IrisError` has the component `callSite`, the statement of a spec builder
   that the error belongs to, so a rejection in a `Catalog` has it as well as
   an `IrisException`. The canonical document leaves it out, and the

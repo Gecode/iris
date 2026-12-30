@@ -1,8 +1,8 @@
 package dev.gecode.iris.kotlin
 
 import dev.gecode.iris.Data
+import dev.gecode.iris.Field
 import dev.gecode.iris.Value
-import dev.gecode.iris.build.IntField
 import java.math.BigInteger
 
 /**
@@ -47,7 +47,7 @@ public fun Value.toDoubleArray(): DoubleArray =
  * @throws dev.gecode.iris.NarrowingException if the int does not fit an [Int]
  * @throws IllegalArgumentException if the handle does not fit the data
  */
-public fun Data.getInt(field: IntField<Long>): Int {
+public fun Data.getInt(field: Field<Long>): Int {
     get(field) // Checks the handle.
     val names = field.path().split('.')
     val record = names.dropLast(1).fold<String, Value>(root()) { value, name -> value[name] }
