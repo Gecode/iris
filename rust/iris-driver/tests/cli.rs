@@ -94,6 +94,7 @@ fn requests_are_judged_before_any_file_is_read() {
         &["read", "spec.iris"],
         &["read", "spec.iris", "--version", "1.0"],
         &["parse", "spec.iris", "input.txt"],
+        &["parse", "spec.iris", "--params", r#"{"n":"1"}"#],
     ] {
         misuse(args);
     }

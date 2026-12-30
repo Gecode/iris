@@ -796,7 +796,7 @@ and call site. The configuration turns
 Wrangler's usage metrics off.
 
 [`test/conformance-driver.ts`](test/conformance-driver.ts) speaks the
-[driver protocol](../conformance/README.md#four-driver-commands) through the
+[driver protocol](../conformance/README.md#driver-protocol) through the
 public API, with each `--library` file read by `Library.parse` and passed
 to `Spec.parse` in order, and `dzn` through `spec.dzn`. It refuses catalog dzn, which has no form in Iris 1.0
 ([data.md](../spec/1.0/data.md)), with exit status 2, as the Rust driver does. Its exported `respond` answers one

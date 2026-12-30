@@ -1,40 +1,42 @@
 # iris-driver
 
-The live Rust driver reports Iris 1.0 and uses its schema, data and error
-documents. Every draft case must pass, among them the 272 cases of the steps
-of the opening job shop, DIMACS CNF and PSPLIB, QAPLIB and time windows,
-Nonogram and DIMACS colouring, TSPLIB and CVRPLIB, WCNF and ordered choices,
-whole files and instances, and libraries, parameters and dzn. It answers `parse`, `read`,
-`read_all`, `catalog` and `dzn`, takes `--selector` for `read` and `dzn`, and
-registers each `--library FILE` in order for every operation. `catalog
---format dzn` exits with status 2: the Specification gives catalog data no dzn
-form. The `cli` test compares `iris check`, `read` and `list` with the driver
-on every case of `conformance/cases/1.0` and `formats`, and prints the counts:
+The conformance driver of the Rust reference implementation. It answers the
+requests of the [driver protocol](../../conformance/README.md#driver-protocol)
+for Iris 1.0: `parse`, `read`, `read_all`, `catalog` and `dzn`, with their
+options, exit statuses and documents. It is a tool for this repository, so it
+is neither published nor part of the release archives;
+[`iris`](../iris-cli/README.md) is the command for users.
+
+From `rust/`:
 
 ```sh
+cargo run --locked -p iris-driver -- read path/to/spec.iris path/to/input.txt --version 1.0
 cargo test --locked -p iris-driver --test cli -- --nocapture
+cargo test --locked -p iris-driver --test read_conformance -- --nocapture
 ```
+
+A read stops after ten million units of work, with status 3 and a stop
+document.
+
+The `cli` test exercises the protocol as a caller: the default version, the
+requests that are misuse, which the driver refuses before it reads a file,
+the version refusal, selectors, libraries and the two kinds of stop. It also
+compares `iris check`, `read` and `list` with the driver on every case of
+`conformance/cases/1.0` and `formats`, checks every document that either prints
+against `spec/schema/1.0`, and prints the counts.
+
+`read_conformance` requires the 272 cases of the steps in
+[docs/1.0-reader-cases.md](../../docs/1.0-reader-cases.md), `development_gaps`
+runs every draft and format case and checks that no gap remains,
+`format_library` checks the thirteen readers of `formats/`, and `nesting` the
+[nesting maximum](../../conformance/README.md#nesting).
 
 The ignored `formatted_specs_cpp` test formats every accepted reader spec of
 the repository at each width from 20 to 100 and gives each distinct text to
 the C++ driver that `IRIS_CPP_DRIVER` names. The C++ `ctest` runs it as
 `formatted-specs`.
 
-See [development checks](../../conformance/gaps/README.md) for active checks,
-unfinished cases and the saved 0.1 test run. The API descriptions and examples
-below describe revision `e32d9f308c9593116505843ef1f3cb432250cd56`.
-
-## Archived 0.1 API
-
-The conformance driver of the Rust reference implementation. It implements the
-[driver contract](../../conformance/README.md) with `parse`, `read`, `catalog`
-and `dzn`, and the tests in this crate run the whole suite through it. It is a
-tool for this repository, so it is neither published nor part of the release
-archives; `iris` is the command for users.
-
-```sh
-cargo run --locked -p iris-driver -- parse path/to/spec.iris --version 0.1
-cargo test --locked -p iris-driver --test read_conformance -- --nocapture
-```
-
 `iris-cli-under-test` is the `iris` command for the tests that compare the two.
+
+The 0.1 driver is at revision `e32d9f308c9593116505843ef1f3cb432250cd56`; see
+[development checks](../../conformance/gaps/README.md).

@@ -3,7 +3,8 @@
 This directory holds the language-neutral conformance contract for Iris.
 [PLAN.md §7](../PLAN.md#7-conformance-suite) describes the suite; milestone
 M2 builds the runner, Gecode adapter and cases. This README is authoritative
-for the case format and driver protocol. The standalone runner is available in
+for the case format and the [driver protocol](#driver-protocol). The standalone
+runner is available in
 [rust/iris-conformance](../rust/iris-conformance/), with a
 [Gecode adapter](adapters/gecode/README.md) and 15 [smoke cases](cases/0.1/smoke/).
 
@@ -185,7 +186,74 @@ strings, split commas, or apply shell expansion. For example
 are decoded once into the string values. Omitted params need no option; `{}` and
 omission have the same meaning.
 
+## Driver protocol
+
+A driver answers one request for each run. These are the requests of Iris 1.0:
+
+```text
+DRIVER parse SPEC           [--params JSON] [--library FILE]... [--version V]
+DRIVER read SPEC INPUT      [--params JSON] [--library FILE]... [--version V] [--selector JSON]
+DRIVER read_all SPEC INPUT  [--params JSON] [--library FILE]... [--version V]
+DRIVER catalog SPEC INPUT   [--params JSON] [--library FILE]... [--version V] [--format json]
+DRIVER dzn SPEC INPUT       [--params JSON] [--library FILE]... [--version V] [--selector JSON]
+```
+
+`SPEC`, `INPUT` and each `FILE` are paths, with no required extension, and
+the operands come before the options. `parse` prepares the reader spec
+and reads no input. `read` returns one instance, `read_all` every instance and
+`catalog` the entry of every instance. `dzn` renders what `read` returns.
+
+- `--version V` names the language version, `1.0` when it is omitted. The
+  runner always supplies it.
+- `--params JSON` holds the [parameters](#parameters) as an object of strings.
+  An omitted option and `{}` mean the same, and `parse` takes no other value.
+- `--library FILE` registers the library that the file declares. Repeat it to
+  register several, in order.
+- `--selector JSON` selects the instance to read: an object with exactly one
+  member, `{"index":N}` with a zero-based N from 0 to 2^63 - 1, `{"key_int":K}`
+  with a signed 64-bit integer or `{"key_string":K}` with a string. The type
+  of a key is part of the request, and an index is never a key.
+- `--format json` is what `catalog` writes in any case. Catalog data has no dzn
+  form in Iris 1.0, so `--format dzn` is misuse.
+
+| Exit | stdout | Meaning |
+|---|---|---|
+| `0` | One document, or the complete dzn bytes | Success. `parse` writes the [parse-success object](#parse-success), and `read`, `read_all` and `catalog` write a document of the [data schema](../spec/schema/1.0/data.schema.json). A catalog with rejected instances is a success. |
+| `1` | One document of the [error schema](../spec/schema/1.0/error.schema.json) | An Iris error: of the reader spec, a library, the call, the input, a check or the export. |
+| `2` | Empty; diagnostic on stderr | Misuse: a request that this section does not allow. |
+| `3` | A stop document, or empty; diagnostic on stderr | A [stop of the host](../spec/1.0/errors.md#resource-and-io-stops), which says nothing about the input. |
+
+A driver judges a request before it reads a file. An unknown operation, a
+missing or extra operand, an unknown option, a repeated option other than
+`--library`, an option of another operation and a malformed option value are
+misuse, whatever the version. A well-formed request for a version that the
+driver does not read then fails with `E-CALL-VERSION`, status 1. A selector
+that is well formed but selects no single instance, or whose type is not the
+declared key's, is an Iris error of the call too.
+
+The stop document is `{"iris":"1.0","stop":{"kind":K,"message":M}}`. `K` is
+`"resource"` for a stop at an implementation's limit and `"io"` for a file that
+the driver cannot read. The runner checks the document, reports its kind and
+message, and fails the case: a stop is never an outcome that a case can expect
+or a known failure. Empty stdout is for a failure that is neither, such as an
+answer that cannot be written.
+
+A document may end in JSON whitespace, and nothing else accompanies it. The
+`message` of an Iris error or a stop is for people: only the message of a
+failed check, which the reader spec gives, is compared
+([Draft 1.0 cases](#draft-10-cases)). Every status other than these four, a
+signal, a timeout and output that breaks these rules fail the case.
+
+The Rust, C++ and Java drivers and the test drivers of Python and TypeScript
+implement this protocol. The `cli` test of
+[iris-driver](../rust/iris-driver/README.md) exercises the whole table and
+checks every document that a case yields against its schema.
+
 ## Four driver commands
+
+This is the protocol of the frozen Iris 0.1 suite, which the drivers of the
+saved revision and the Gecode adapter implement. The rules after the table hold
+for both versions.
 
 ```text
 DRIVER parse SPEC             [--params JSON] [--version V]
@@ -197,7 +265,7 @@ DRIVER dzn SPEC INPUT         [--params JSON] [--version V]
 `SPEC` and `INPUT` are file paths, with no required extension. `JSON` is inline JSON
 text, not a pathname.
 `--version` defaults to `0.1`. The runner always supplies its selected
-language version explicitly. The current reader implementations support 0.1.
+language version explicitly.
 Options may follow the positional arguments as shown. Unknown/repeated options, missing
 arguments, a nonempty parse parameter map, and unsupported versions are driver misuse.
 Parse must parse and resolve only, without reading input, executing defaults or
@@ -213,7 +281,7 @@ continues to mean read-then-render. No fifth command is needed.
 | `0` | Exactly one operation-success JSON document, or the complete dzn byte sequence | Successful parse/read/catalog/dzn. JSON may have trailing JSON whitespace, with no other text. Empty dzn is valid. |
 | `1` | Exactly one canonical error document | A language error, including a parse error during any operation. |
 | `2` | Empty; diagnostic on stderr | Driver misuse. Never a language outcome or known failure. |
-| `3` | Empty, or in 1.0 a stop document; diagnostic on stderr | Host/adapter failure, including inability to serialize non-Unicode reference data. Never a language outcome; only the exact `unrepresentable` exception below may be exempted. |
+| `3` | Empty; diagnostic on stderr | Host/adapter failure, including inability to serialize non-Unicode reference data. Never a language outcome; only the exact `unrepresentable` exception below may be exempted. |
 
 Other exit statuses, signal termination, timeout, stdout/stderr read failure, and
 violations of these output rules are hard driver failures. stderr is diagnostic only and
@@ -232,7 +300,7 @@ The protocol-only parse-success object is:
 
 It goes in `expected.json` with `operation = "parse"`. Require exactly these two
 members, the selected language version, and the boolean `true`; ignore object order and
-insignificant JSON whitespace. This is neither a data document nor a modification to the
+insignificant JSON whitespace. In 1.0 `iris` is `"1.0"`. This is neither a data document nor a modification to the
 canonical data/error schemas. Parse failure remains ordinary canonical error JSON in
 `error.json`.
 
@@ -656,23 +724,13 @@ strings and version-refusal requests. Generated case metadata stores a
 The 1.0 metadata schema is `spec/schema/1.0/case.schema.json`. These inputs
 are forbidden in 0.1. `read_all` is the additional 1.0 operation.
 
-The draft driver transport uses the existing argv protocol, plus
-`read_all SPEC INPUT`, `--selector JSON` for read/dzn and one
-`--library FILE` per supplied declaration, in order. Selector JSON has exactly
-one of `index`, `key_int` or `key_string`. `requested_version` replaces only
+The runner poses each case through the [driver protocol](#driver-protocol):
+the `selector` as `--selector`, and one `--library` for each of the
+`libraries`, in order. `requested_version` replaces only
 the driver's `--version` value, allowing an unsupported-version test without
-changing the selected suite or expectation schema. Catalog takes no selector.
-`catalog --format dzn` is driver misuse (exit 2), since Iris 1.0 gives catalog
-data no dzn form; `iris read --index N`, `--key K`, `--all` and `--library
-FILE` and `iris list --json` pose the same requests from the command line.
-The existing 0.1 argv protocol and comparison remain unchanged.
-
-A resource stop and a file that the driver cannot read exit with status 3 and
-write the stop document `{"iris":"1.0","stop":{"kind":K,"message":M}}`, where
-`K` is `"resource"` or `"io"`, to stdout. The runner checks the document,
-reports its kind and message, and fails the case: a stop is never an outcome
-that a case can expect or a known failure. Empty stdout stays valid at exit 3,
-for a failure that is neither.
+changing the selected suite or expectation schema. `iris read --index N`,
+`--key K`, `--all` and `--library FILE` and `iris list --json` pose the same
+requests from the command line.
 
 The message of a failed check is the string that ends the check statement, so
 drivers must agree on it. A case leaves the `message` of an expected

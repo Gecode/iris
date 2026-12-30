@@ -674,7 +674,7 @@ render it from the development environment, run
 ## Conformance
 
 `tests/conformance_driver.py` is the conformance driver. It speaks the
-[driver protocol](../conformance/README.md#four-driver-commands) through the
+[driver protocol](../conformance/README.md#driver-protocol) through the
 public API only. Run the 1.0 cases from the repository root, with `PY` set to
 the interpreter of an environment where the package is installed. `-I` keeps
 the source tree off `sys.path`, so the installed package is what runs:
