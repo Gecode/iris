@@ -74,6 +74,9 @@ class ScalingTest {
           new Family(
               "named tests",
               n -> "k: int\n" + repeat(n, "let b# = k == #") + repeat(n, "check !b# \"m\"")),
+          new Family("names for one boolean", n -> "k: int\nb0 = k > 0\n" + repeat(n, "b@ = b#")),
+          new Family(
+              "elements of one record", n -> "r0: { x: int }\n" + repeat(n, "r@ = r#\nx# = r#.x")),
           new Family("types", n -> repeat(n, "type T# = 0..#") + repeat(n, "a#: T#")),
           new Family(
               "arms that a condition requires",

@@ -201,11 +201,14 @@ final class Settlement {
       // The known arm lacks the field, so that no result has a value here.
       fields = variant.arms().select(name, -1);
     }
-    ChosenArms guaranteed = selected((Shape.VariantShape) delivered.content(), name, tag);
-    if (guaranteed == null) {
-      guaranteed = selected(variant.arms().select(name, -1));
-    }
-    Shape field = selected(fields).present().getFirst();
+    ChosenArms chosen = selected(fields);
+    Shape.VariantShape left = (Shape.VariantShape) delivered.content();
+    // A check that contradicts the reader names an arm that it never delivers, or one that lacks
+    // the field.
+    boolean never = tag != null && left.only() >= 0 && left.only() != left.arm(tag);
+    ChosenArms possible = never ? null : selected(left, name, tag);
+    ChosenArms guaranteed = possible == null ? chosen : possible;
+    Shape field = chosen.present().getFirst();
     // Where the arms deliver different guarantees, only the type that they declare holds.
     Shape common = guaranteed.agrees() ? guaranteed.present().getFirst() : field;
     return reach(field, common, !guaranteed.optional(), member, steps);
