@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -60,7 +61,7 @@ public final class Driver {
    * arguments do not come from the command line, so that no locale has changed them.
    */
   static int runExact(String[] args, OutputStream out, PrintStream err) {
-    return run(args, out, err, Driver::load, (exact, index) -> exact[index]);
+    return run(args, out, err, Driver::load, _ -> {}, (exact, index) -> exact[index]);
   }
 
   private static Spec load(String path, List<Library> libraries) throws IOException {
@@ -80,14 +81,40 @@ public final class Driver {
    * @return the exit status of the protocol
    */
   public static int run(String[] args, OutputStream out, PrintStream err, SpecLoader loader) {
-    return run(args, out, err, loader, CommandLine::utf8);
+    return run(args, out, err, loader, _ -> {});
+  }
+
+  /**
+   * Runs the request {@code args} as {@link #run(String[], OutputStream, PrintStream, SpecLoader)}
+   * does, and gives {@code errors} the exception behind a language error before its document is
+   * written. The document leaves out the call site of a built spec, which the exception has.
+   *
+   * @param args the driver command and its arguments
+   * @param out where the document goes
+   * @param err where diagnostics go
+   * @param loader gives the spec for the request's spec path
+   * @param errors receives the exception that the request answers with
+   * @return the exit status of the protocol
+   */
+  public static int run(
+      String[] args,
+      OutputStream out,
+      PrintStream err,
+      SpecLoader loader,
+      Consumer<IrisException> errors) {
+    return run(args, out, err, loader, errors, CommandLine::utf8);
   }
 
   private static int run(
-      String[] args, OutputStream out, PrintStream err, SpecLoader loader, Text text) {
+      String[] args,
+      OutputStream out,
+      PrintStream err,
+      SpecLoader loader,
+      Consumer<IrisException> errors,
+      Text text) {
     Response response;
     try {
-      response = respond(Request.of(args, text), loader);
+      response = respond(Request.of(args, text), loader, errors);
     } catch (Misuse e) {
       err.println("iris-driver: " + e.getMessage());
       return MISUSE;
@@ -129,7 +156,8 @@ public final class Driver {
   /** A document for standard output, with the exit status of the request. */
   private record Response(String document, int status) {}
 
-  private static Response respond(Request request, SpecLoader loader) throws IOException {
+  private static Response respond(
+      Request request, SpecLoader loader, Consumer<IrisException> errors) throws IOException {
     if (!request.version().equals(Spec.languageVersion())) {
       return new Response(unsupportedVersion(request.version()).toJson(), LANGUAGE_ERROR);
     }
@@ -141,6 +169,7 @@ public final class Driver {
       Spec spec = loader.load(request.spec(), List.copyOf(libraries));
       return new Response(answer(request, spec), 0);
     } catch (IrisException e) {
+      errors.accept(e);
       return new Response(e.error().toJson(), LANGUAGE_ERROR);
     }
   }
