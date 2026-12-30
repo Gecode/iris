@@ -40,7 +40,7 @@ struct Spelling {
 };
 
 /// Return `text` with each run of spaces and tabs as one space and none
-/// beside a colon, where a match allows any padding
+/// beside a colon, where a blank may match nothing
 String normalized(std::string_view text) {
   String runs;
   for (const char c : text) {
@@ -123,8 +123,8 @@ Seq<Spelling> spelling(const Seq<PlanPatternPart> &parts) {
 
 /// Return the literal text of the prepared pattern `parts` before its first
 /// capture, as a text of Prefixes: every item that matches the pattern
-/// starts with it. It leaves out a final blank, which matches nothing before
-/// an empty `rest`.
+/// starts with it, though not only those. It leaves out a final blank, which
+/// matches nothing before an empty `rest`.
 String leading_text(const Seq<PlanPatternPart> &parts) {
   String leading;
   bool blank = false;
@@ -187,6 +187,10 @@ void Preparer::start_branch(const Reader &reader, const Branch &branch,
   if (branch.fallback && (&branch != &reader.branches.back()))
     fail(ErrorCode::SourceContext, "only the last branch can be the fallback",
          *branch.fallback);
+  if (branch.tag.text == "_")
+    fail(ErrorCode::SourceName,
+         "a branch needs a tag, and `_` only discards a read",
+         branch.tag.range);
   if (find_name(plan.column, branch.tag.text))
     fail(ErrorCode::SourceDuplicate, "this tag already names a branch",
          branch.tag.range);

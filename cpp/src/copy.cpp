@@ -159,19 +159,17 @@ void Executor::copy_array(const Evaluated &value, std::size_t column,
   for (std::size_t index = 0; index < size; index++)
     copy_element(value, index, element, mode, range);
   columns_.columns[column].offsets.push_back(columns_.size(element));
-  // A copy of a whole stored array keeps its location; a computed one
-  // starts at its first element, or at its record without one
+  // A copy of a whole stored array keeps its location; a computed one starts
+  // at its first element with input, or at its record without one
   if (value.stored && (value.element == no_node) && value.fields.empty()) {
     locate_copy(value, column, mode);
-  } else if (size == 0) {
+  } else if (const std::optional<std::size_t> at =
+                 first_start(element, first, columns_.size(element))) {
+    added(column,
+          {.kind = OriginKind::Start, .bytes = {.start = *at, .end = *at}});
+  } else {
     added(column,
           (mode == CopyMode::Move) ? Origin{} : copied(std::nullopt, column));
-  } else {
-    const std::optional<std::size_t> at =
-        start({.column = element, .row = first});
-    added(column, at ? Origin{.kind = OriginKind::Start,
-                              .bytes = {.start = *at, .end = *at}}
-                     : Origin{});
   }
 }
 
@@ -234,26 +232,35 @@ void Executor::finish_collection(std::size_t column, std::size_t entry) {
     // The offsets of an array or matrix start with 0
     const Column &values = columns_.columns[column];
     const std::size_t row = values.offsets.size() - 2;
-    std::optional<std::size_t> first;
-    if (values.offsets[row + 1] > values.offsets[row])
-      first = start({.column = columns_.node(column).children.front(),
-                     .row = values.offsets[row]});
-    const std::size_t at = first.value_or(entry);
+    const std::size_t at =
+        first_start(columns_.node(column).children.front(), values.offsets[row],
+                    values.offsets[row + 1])
+            .value_or(entry);
     origin = {.kind = OriginKind::Start, .bytes = {.start = at, .end = at}};
   }
   added(column, origin);
 }
 
+std::optional<std::size_t> Executor::first_start(std::size_t column,
+                                                 std::size_t first,
+                                                 std::size_t end) const {
+  for (std::size_t row = first; row < end; row++)
+    if (const std::optional<std::size_t> at =
+            start({.column = column, .row = row}))
+      return at;
+  return std::nullopt;
+}
+
 std::optional<std::size_t> Executor::start(Cell cell) const {
-  if (cell.matrix_row() != nullptr) {
-    // A row starts at its first cell, and an empty one at its matrix
+  if (const std::size_t *index = cell.matrix_row()) {
+    // A row starts at its first cell with input, and one without at its
+    // matrix
     const Column &values = columns_.columns[cell.column];
     const std::size_t width = values.shapes[cell.row].columns;
-    if (width == 0)
-      return start({.column = cell.column, .row = cell.row});
-    return start(
-        {.column = columns_.node(cell.column).children.front(),
-         .row = values.offsets[cell.row] + (*cell.matrix_row() * width)});
+    const std::size_t first = values.offsets[cell.row] + (*index * width);
+    const std::optional<std::size_t> at = first_start(
+        columns_.node(cell.column).children.front(), first, first + width);
+    return at ? at : start({.column = cell.column, .row = cell.row});
   }
   if (!plan_.kept[cell.column] || (cell.row >= origins_[cell.column].size()))
     return std::nullopt;

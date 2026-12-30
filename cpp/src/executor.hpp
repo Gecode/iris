@@ -468,11 +468,15 @@ private:
   /// Note that the value at `from` moved to the end of `column`, and return
   /// its origin there
   Origin relocated(const Cell &from, std::size_t column);
-  /// Note the array that `column` just appended, which starts at its
-  /// first element or else at `entry`
+  /// Note the array or matrix that `column` just appended, which starts at
+  /// its first element with input or else at `entry`
   void finish_collection(std::size_t column, std::size_t entry);
   /// Return where the input of a value starts, if it is known
   [[nodiscard]] std::optional<std::size_t> start(Cell cell) const;
+  /// Return where the first of the values of `column` from `first` to before
+  /// `end` that has input starts, if one has
+  [[nodiscard]] std::optional<std::size_t>
+  first_start(std::size_t column, std::size_t first, std::size_t end) const;
   /// Return whether `column` holds values of the row or payload being moved
   [[nodiscard]] bool moving(std::size_t column) const;
 

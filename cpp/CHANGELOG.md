@@ -29,10 +29,25 @@
 - `param _` is an `E-SOURCE-NAME` error at the `_`, as Rust and Java report:
   only a read can discard its result. It used to be accepted, so the first
   error of such a reader spec was a later one or none.
-- Without `after` a section arm takes a scalar reader or a block, as the
-  payload of a keyed arm does. A matrix element and a parameter take a scalar
-  reader. Another reader there is a syntax error at its first token, and so is
-  the token after an `after` without a label.
+- Without `after` a section arm, and the payload of a keyed arm, takes any
+  reader that `line` accepts, so `xs: "X" [] int` reads the rest of the label's
+  line. A `line` or a dense `keyed` there is an error, and only a scalar has a
+  `default`. A matrix element and a parameter take a scalar reader; another
+  reader there is a syntax error at its first token, and so is the token after
+  an `after` without a label.
+- A colon in a pattern matches blanks beside it only where the pattern has
+  them: `line "a:{x:int}"` no longer reads `a : 5`, which `"a : {x:int}"`
+  does. A section label still allows blanks on both sides of a colon.
+- A record starts at the first token that it reads, an array or matrix at its
+  first element that has input, and a row of a matrix at its first such cell.
+  A failed check without a better witness points there.
+- A library cannot have a reserved word or `_` as its name, nor a constant the
+  name `_`. An invalid library is reported after the syntax errors of the
+  reader spec and before its other errors. A tag cannot be `_`.
+- The `at` path of a check does not know what the condition tests, so
+  `check x is a at x.w` is a type error where the arms differ on `w`.
+- A name that denotes no scalar reader is the span of the type error where a
+  matrix element or a parameter needs one.
 - The context of a failed check lists each input value that a computed
   subscript of the witness uses, so `check xs[n - 1] > 5` names `n`, also for
   a witness that `size` selects. A local value adds the input value it selects,

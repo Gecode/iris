@@ -639,8 +639,10 @@ witnesses of sizes and literal checks with dynamic subscripts as context,
 a matrix indexed by row and cell, copied records, float and decimal
 defaults, the narrowing of `required when` arms by a check, the work of
 comparing long strings and bigints, syntax errors before the other source
-errors, subnormal literals, captures before a padded colon, a vocabulary of
-2,000 words, and the resource stop of nesting far beyond the maximum.
+errors, subnormal literals, captures before a padded colon, the blanks of a
+pattern's colon, the readers of section arms, the starts of values, a
+vocabulary of 2,000 words, and the resource stop of nesting far beyond the
+maximum.
 `nesting` reads every form of [`conformance/nesting.toml`](../conformance/nesting.toml)
 at the deepest that the maximum admits and requires the resource stop one
 deeper, on a 512 KiB thread stack in debug and optimized builds. An

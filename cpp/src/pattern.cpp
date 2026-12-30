@@ -298,27 +298,11 @@ bool match_pattern(std::string_view input, Bytes line,
   for (std::size_t i = 0; i < parts.size(); i++) {
     const PlanPatternPart &part = parts[i];
     switch (part.kind) {
-    case PatternPartKind::Literal: {
-      // A colon may have blanks on both sides
-      const std::string_view text = part.text;
-      std::size_t from = 0;
-      while (from < text.size()) {
-        const std::size_t colon = text.find(':', from);
-        const std::size_t piece =
-            ((colon == std::string_view::npos) ? text.size() : colon) - from;
-        if (!rest(at).starts_with(text.substr(from, piece)))
-          return false;
-        at += piece;
-        if (colon == std::string_view::npos)
-          break;
-        at = blanks(at);
-        if (!rest(at).starts_with(':'))
-          return false;
-        at = blanks(at + 1);
-        from = colon + 1;
-      }
+    case PatternPartKind::Literal:
+      if (!rest(at).starts_with(part.text))
+        return false;
+      at += part.text.size();
       break;
-    }
     case PatternPartKind::Blank: {
       const std::size_t end = blanks(at);
       // A final `rest` may be empty, and then needs no blanks before it

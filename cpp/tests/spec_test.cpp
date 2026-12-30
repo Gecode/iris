@@ -1638,6 +1638,161 @@ void ends_captures_at_a_padded_colon() {
   }
 }
 
+/// The expression of `text` that starts at the last `part` in it, as its span
+std::pair<std::size_t, std::size_t> last(std::string_view text,
+                                         std::string_view part) {
+  const std::size_t at = text.rfind(part);
+  return {at, at + part.size()};
+}
+
+void reads_any_line_reader_in_section_arms() {
+  // An arm without `after` reads the rest of its label's line
+  const iris::Spec arms = iris::Spec::parse(R"(sections until eof {
+  ints: "I" [] int
+  pair: "P" { a: int, b: int }
+  grid: "G" matrix[2, 2] int
+  either: "E" if true then [2] int else [2] int
+  pick: "C" choice { "x" => x { v: int } }
+  letters: "L" chars " abc"
+  text: "R" raw
+  d: "D" int default 7
+}
+)");
+  const iris::Data data = arms.read_text(
+      "I 1 2 3\nP 4 5\nG 1 2 3 4\nE 6 7\nC x 8\nL abc\nR any text\n");
+  check(data["ints"].size() == 3 && data["pair"]["b"].integer() == 5 &&
+            data["grid"].schema().kind() == iris::Kind::Matrix &&
+            data["either"][1].integer() == 7 &&
+            data["pick"].arm()["v"].integer() == 8 &&
+            data["letters"].size() == 4 && data["text"].text() == " any text" &&
+            data["d"].integer() == 7,
+        "the readers of section arms");
+  const iris::Spec keyed = iris::Spec::parse(
+      "sections until eof { xs: \"X\" keyed 1..2 of [2] int }\n");
+  check(keyed.read_text("X 2 3 4\nX 1 5 6\n")["xs"][1][1].integer() == 4,
+        "an array as the payload of a keyed arm");
+
+  // The label's line is one already, and only a scalar has a default
+  for (const std::string_view reader :
+       {"line int", "keyed 2 by i from 1 line { i: int }"}) {
+    const std::string spec = "type t = " + std::string(reader) +
+                             "\nsections until eof { x: \"X\" t }";
+    check(prepare_error(spec).code() == iris::ErrorCode::SourceContext, spec);
+  }
+  constexpr std::string_view array =
+      "sections until eof { x: \"X\" [2] int default 1 }";
+  const auto [start, end] = last(array, "default");
+  check(source_error_at(prepare_error(array), iris::ErrorCode::SourceSyntax,
+                        start, end),
+        "a default of an array");
+}
+
+void rejects_the_name_without_a_value() {
+  // `_` names nothing that a result or an expression can use
+  constexpr std::string_view tag = "v: choice { \"a\" => _ { x: int } }";
+  const auto [start, end] = last(tag, "_");
+  check(source_error_at(prepare_error(tag), iris::ErrorCode::SourceName, start,
+                        end),
+        "a tag `_`");
+  check(iris::Library::try_parse("library m\nlet _ = 1\n")
+                .error_or(iris::Error(iris::ErrorCode::SourceSyntax, ""))
+                .code() == iris::ErrorCode::LibraryConstant,
+        "a constant `_`");
+}
+
+void requires_the_blanks_of_a_pattern() {
+  const iris::Spec tight = iris::Spec::parse("p: line \"a:{x:int}\"\n");
+  check(tight.read_text("a:5")["p"]["x"].integer() == 5, "no blanks");
+  for (const std::string_view input : {"a : 5", "a: 5", "a :5"})
+    check(!tight.try_read_text(input), input);
+  const iris::Spec spaced = iris::Spec::parse("p: line \"a : {x:int}\"\n");
+  for (const std::string_view input : {"a : 5", "a: 5", "a :5", "a:5"})
+    check(spaced.read_text(input)["p"]["x"].integer() == 5, input);
+  // A label takes them whether it has them or not
+  for (const std::string_view label : {"A:", "A :"}) {
+    const iris::Spec labelled = iris::Spec::parse(
+        "sections until eof { x: \"" + std::string(label) + "\" int }\n");
+    for (const std::string_view input : {"A:5", "A : 5", "A :5"})
+      check(labelled.read_text(input)["x"].integer() == 5, input);
+  }
+}
+
+void types_the_place_of_a_check_alone() {
+  // The place is typed as though the condition had not been tested
+  constexpr std::string_view place = R"(v: choice {
+  "a" => a { w: int }
+  "b" => b { w: word }
+}
+check v is a at v.w "m"
+)";
+  check(prepare_error(place).code() == iris::ErrorCode::SourceType,
+        "a place that the arms give two types");
+}
+
+void names_the_reader_that_is_no_scalar() {
+  for (const std::string_view text :
+       {"type pair = { a: int }\nm: matrix[2, 2] pair\n",
+        "type pair = { a: int }\nparam p: pair\n"}) {
+    const auto [start, end] = last(text, "pair");
+    check(source_error_at(prepare_error(text), iris::ErrorCode::SourceType,
+                          start, end),
+          text);
+  }
+}
+
+/// Whether the failed read of `input` with `text` points at `start` with a
+/// failed check
+bool check_fails_at(std::string_view text, std::string_view input,
+                    std::size_t start) {
+  const auto read = iris::Spec::parse(text).try_read_text(input);
+  return !read && (read.error().code() == iris::ErrorCode::CheckFailed) &&
+         read.error().input_span() &&
+         (read.error().input_span()->start == start);
+}
+
+void starts_values_at_their_first_token() {
+  // A token counts also when no field keeps it, literal text does not
+  check(check_fails_at("r: { _: int, x: int }\ncheck false at r \"m\"\n",
+                       "  1 2", 2),
+        "a discarded token starts a record");
+  check(check_fails_at("r: line \"at {x:int}\"\ncheck false at r \"m\"\n",
+                       "at 5", 3),
+        "the literal text of a pattern does not start a record");
+  check(check_fails_at("n: int\nr: { c = n, x: int }\n"
+                       "check false at r \"m\"\n",
+                       "1 2", 2),
+        "a computed field does not start a record");
+  check(check_fails_at("n: int\nxs: [2] { ys: [n] int, c = n }\n"
+                       "z: int\ncheck false at xs \"m\"\n",
+                       "0 7", 1),
+        "an array without input starts where it was entered");
+}
+
+void selects_the_layout_of_a_capture() {
+  const iris::Spec spec = iris::Spec::parse(R"(type shape = layouts {
+  "FULL" => full
+  "UPPER" => upper by rows
+}
+line "form {f:shape}"
+m: matrix[2, 2] int layout f
+)");
+  check(spec.read_text("form UPPER\n1\n")["m"].schema().kind() ==
+            iris::Kind::Matrix,
+        "a captured layout");
+}
+
+void orders_library_errors() {
+  // An invalid library comes after the syntax errors of the reader spec and
+  // before its other errors
+  const std::array libraries{iris::Library("int").constant("a", 1)};
+  check(prepare_error("x: int int\n", libraries).code() ==
+            iris::ErrorCode::SourceSyntax,
+        "a syntax error first");
+  check(prepare_error("x: missing\n", libraries).code() ==
+            iris::ErrorCode::SourceLibrary,
+        "an invalid library before an unknown name");
+}
+
 void finds_labels_among_many() {
   std::string labels;
   for (int k = 0; k < 2000; k++)
@@ -1791,6 +1946,14 @@ int main() {
     reports_syntax_errors_first();
     reads_subnormal_literals();
     ends_captures_at_a_padded_colon();
+    reads_any_line_reader_in_section_arms();
+    rejects_the_name_without_a_value();
+    requires_the_blanks_of_a_pattern();
+    types_the_place_of_a_check_alone();
+    names_the_reader_that_is_no_scalar();
+    starts_values_at_their_first_token();
+    selects_the_layout_of_a_capture();
+    orders_library_errors();
     finds_labels_among_many();
     stops_deep_nesting();
     loads_and_reads_files();

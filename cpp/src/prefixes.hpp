@@ -18,7 +18,8 @@ namespace iris::detail {
  * Reading finds the texts that a line or token starts with by walking the
  * input once, however many a reader spec lists. The texts are normalized: a
  * space stands for one or more spaces and tabs, none are beside a colon, and
- * a colon stands for itself with any padding.
+ * a colon stands for itself with any padding. A pattern takes that padding
+ * only where it has blanks itself, so its text only selects it for a test.
  */
 template <class Place> class Prefixes {
 public:

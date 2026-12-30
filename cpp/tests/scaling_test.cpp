@@ -469,7 +469,7 @@ line "a c" => c {}
 otherwise => other { text: line raw }
 }
 )";
-  check(tags(lines, "a b 1\na \t b x\na b\na\na :x\n7 b\na  c\nfill9\nfill\n"
+  check(tags(lines, "a b 1\na \t b x\na b\na\na:x\n7 b\na  c\nfill9\nfill\n"
                     "ab\n") ==
             std::vector<std::string>{"number", "rest", "rest", "a", "colon",
                                      "leading", "c", "fill9", "other", "other"},

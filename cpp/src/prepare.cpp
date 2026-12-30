@@ -177,7 +177,7 @@ void Preparer::fail(ErrorCode code, std::string_view message,
 void Preparer::check_libraries(std::span<const Library> libraries) {
   for (const Library &library : libraries) {
     const std::string_view name = library.name();
-    if (!is_identifier(name) || is_reserved(name))
+    if (!is_identifier(name) || (name == "_") || is_reserved(name))
       throw LibraryAccess::namespace_error(
           library, ErrorCode::SourceLibrary,
           "a library namespace must be an identifier");
@@ -191,7 +191,7 @@ void Preparer::check_libraries(std::span<const Library> libraries) {
     LibraryAccess::check_constants(library);
     const std::span<const Library::Constant> constants = library.constants();
     for (std::size_t i = 0; i < constants.size(); i++)
-      if (is_reserved(constants[i].name))
+      if ((constants[i].name == "_") || is_reserved(constants[i].name))
         throw LibraryAccess::name_error(
             library, i, "a library constant must be named by an identifier");
     namespaces_.push_back({.name = name, .constants = constants});
@@ -669,9 +669,10 @@ Node<PlanStmt> Preparer::check(const Stmt &stmt, const Target &target) {
     fail(ErrorCode::SourceType, "a check needs a boolean condition",
          stmt.expr->range);
   plan->expr = std::move(typed.expr);
-  establish(typed.facts, target);
+  // The location is typed without what the condition establishes
   if (stmt.at)
     plan->at = check_location(*stmt.at);
+  establish(typed.facts, target);
   checking_ = false;
   return plan;
 }
@@ -1155,7 +1156,8 @@ Node<PlanReader> Preparer::matrix(const Reader &reader, LineContext context) {
                         (cell.scalar == ScalarKind::Float));
   if (!numeric)
     fail(ErrorCode::SourceType,
-         "a matrix reads int, bigint, decimal or float cells", cell.range);
+         "a matrix reads int, bigint, decimal or float cells",
+         reader.element->range);
   schema_.nodes[plan->column].children.push_back(cell.column);
   schema_.nodes[cell.column].parent = plan->column;
   return plan;
@@ -1355,19 +1357,14 @@ Seq<PlanPatternPart> Preparer::pattern(const Seq<PatternPart> &parts,
 
 Plan prepare(const SpecSyntax &syntax, std::span<const Library> libraries,
              const Text &spec) {
+  // The error of a library comes before every other than a syntax error
+  Preparer preparer(libraries, spec);
   if (!syntax.deferred)
-    return Preparer(libraries, spec).plan(syntax);
-  // A library's own error has no place among the errors of the reader spec
-  std::optional<Preparer> preparer;
+    return preparer.plan(syntax);
   try {
-    preparer.emplace(libraries, spec);
-  } catch (const Error &) {
-    throw Error(*syntax.deferred);
-  }
-  try {
-    static_cast<void>(preparer->plan(syntax));
+    static_cast<void>(preparer.plan(syntax));
   } catch (const Error &error) {
-    if (preparer->place(error) < syntax.deferred->spec_span()->start)
+    if (preparer.place(error) < syntax.deferred->spec_span()->start)
       throw;
   }
   throw Error(*syntax.deferred);

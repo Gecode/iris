@@ -586,12 +586,10 @@ private:
   void arm(Arm &arm) {
     const Depth depth(depth_);
     arm_header(arm);
-    if (arm.after || at_punct("{")) {
-      arm.reader = reader();
-      return;
-    }
-    arm.reader = scalar();
-    if (at_name("default"))
+    // Only an inline arm of a scalar has a default
+    const bool default_allowed = !arm.after && at_scalar();
+    arm.reader = reader();
+    if (default_allowed && at_name("default"))
       arm_default(arm);
   }
 
@@ -661,14 +659,20 @@ private:
     return parsed;
   }
 
-  /// Parse a reader of one scalar, where the grammar takes no other. The
-  /// name of a reader is one, whose definition preparation checks.
-  Node<Reader> scalar() {
+  /// Return whether the grammar takes the next token as the start of a
+  /// scalar reader. The name of a reader is one, whose definition preparation
+  /// checks.
+  [[nodiscard]] bool at_scalar() const {
     static constexpr std::array<std::string_view, 7> others{
         "line", "matrix", "if", "keyed", "choice", "chars", "raw"};
-    if (at_punct("[") || at_punct("{") ||
-        ((peek().kind == TokenKind::Name) &&
-         (std::ranges::find(others, text(peek())) != others.end())))
+    return !at_punct("[") && !at_punct("{") &&
+           ((peek().kind != TokenKind::Name) ||
+            (std::ranges::find(others, text(peek())) == others.end()));
+  }
+
+  /// Parse a reader of one scalar, where the grammar takes no other
+  Node<Reader> scalar() {
+    if (!at_scalar())
       syntax("expected a scalar reader");
     return reader();
   }

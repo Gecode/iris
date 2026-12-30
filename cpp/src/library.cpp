@@ -125,7 +125,7 @@ public:
       keyword("let");
       const detail::Bytes member = this->name();
       const std::string_view member_name = spelling(member);
-      if (detail::is_reserved(member_name))
+      if ((member_name == "_") || detail::is_reserved(member_name))
         defer("a library constant cannot have a reserved name", member);
       for (const Library::Constant &constant : library.constants_)
         if (constant.name == member_name)
