@@ -11,6 +11,8 @@ dependencies {
     api(project(":iris"))
     api(libs.kotlin.stdlib)
     testImplementation(libs.kotlin.compiler)
+    // ApiTest reads the signatures as Kotlin declares them, with their nullability.
+    testImplementation(libs.kotlin.reflect)
     // JobShopTest and FormatsTest compare what Kotlin reads with what the Java consumer reads.
     testImplementation(project(":iris-consumer"))
 }
