@@ -9,13 +9,21 @@ val irisVersion = rootProject.extra["irisVersion"] as String
 dependencies {
     // Brings dev.gecode:iris with it, as its published metadata says.
     implementation("dev.gecode:iris-kotlin:$irisVersion")
-    // The views of the Java client. A Kotlin program can use them.
+    // The Java views of the Java client. A Kotlin program can use them too.
     implementation(project(":java-client"))
 }
 
 java { toolchain { languageVersion = JavaLanguageVersion.of(27) } }
 
+val generateViews =
+    tasks.register<GenerateViews>("generateViews") {
+        description = "Prints the Kotlin views of the fixed reader specs with the iris CLI."
+        language = "kotlin"
+        output = layout.buildDirectory.dir("generated/views")
+    }
+
 kotlin {
+    sourceSets { main { kotlin.srcDir(generateViews) } }
     compilerOptions {
         jvmTarget = JvmTarget.JVM_26
         allWarningsAsErrors = true

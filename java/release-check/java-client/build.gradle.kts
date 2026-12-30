@@ -1,5 +1,3 @@
-import java.io.ByteArrayOutputStream
-import javax.inject.Inject
 import net.ltgt.gradle.errorprone.errorprone
 import net.ltgt.gradle.nullaway.nullaway
 
@@ -21,71 +19,13 @@ dependencies {
 
 java { toolchain { languageVersion = JavaLanguageVersion.of(27) } }
 
-/**
- * Prints the view of each reader spec with `iris gen --lang java`, into the package client.views.
- */
-abstract class GenerateViews @Inject constructor(private val exec: ExecOperations) : DefaultTask() {
-    /** The command that runs `iris`. */
-    @get:Input abstract val iris: ListProperty<String>
-
-    @get:InputFiles
-    @get:PathSensitive(PathSensitivity.RELATIVE)
-    abstract val specs: ConfigurableFileCollection
-
-    @get:InputFile
-    @get:PathSensitive(PathSensitivity.RELATIVE)
-    abstract val library: RegularFileProperty
-
-    @get:OutputDirectory abstract val output: DirectoryProperty
-
-    @TaskAction
-    fun generate() {
-        val views = output.get().asFile
-        views.deleteRecursively()
-        val directory = views.resolve("client/views").apply { mkdirs() }
-        for (spec in specs.files) {
-            val printed = ByteArrayOutputStream()
-            exec.exec {
-                commandLine(iris.get() + listOf("gen", "--lang", "java"))
-                args("--library", library.get().asFile.path, spec.path)
-                standardOutput = printed
-            }
-            // The view is a class of the unnamed package, called after its file. A project gives it
-            // a package line, after the comment that says where it comes from.
-            val (comment, code) = printed.toString(Charsets.UTF_8).split("\n", limit = 2)
-            val name = spec.nameWithoutExtension.replaceFirstChar(Char::uppercase)
-            directory.resolve("$name.java").writeText("$comment\npackage client.views;\n$code")
-        }
-    }
-}
-
-val repository: File = rootDir.parentFile.parentFile
 val specs: File = rootDir.resolve("specs")
 
 val generateViews =
     tasks.register<GenerateViews>("generateViews") {
-        description = "Prints the views of the fixed reader specs with the iris CLI."
-        iris =
-            providers
-                .environmentVariable("IRIS_EXECUTABLE")
-                .map { listOf(it) }
-                .orElse(
-                    listOf(
-                        "cargo",
-                        "run",
-                        "--quiet",
-                        "--locked",
-                        "--manifest-path=${repository.resolve("rust/Cargo.toml")}",
-                        "--package=gecode-iris-cli",
-                        "--bin=iris",
-                        "--",
-                    )
-                )
-        specs.from(fileTree(rootDir.resolve("specs")) { include("*.iris") })
-        library = rootDir.resolve("specs/gecode.iris-library")
+        description = "Prints the Java views of the fixed reader specs with the iris CLI."
+        language = "java"
         output = layout.buildDirectory.dir("generated/views")
-        // The interfaces are those of the present generator, which is no declared input.
-        outputs.upToDateWhen { false }
     }
 
 sourceSets { main { java.srcDir(generateViews) } }

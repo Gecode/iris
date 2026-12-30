@@ -2,9 +2,9 @@
 
 This checks the published contract of `dev.gecode:iris`,
 `dev.gecode:iris-processor` and `dev.gecode:iris-kotlin` as a program sees it:
-the documented reading, data and error API, the views that
-`iris gen --lang java` writes and the classes that `@IrisSpec` generates. It
-is the Java counterpart of [`python/release-check`](../../python/release-check/README.md),
+the documented reading, data and error API, the views that `iris gen` writes for
+Java and Kotlin and the classes that `@IrisSpec` generates. It is the Java
+counterpart of [`python/release-check`](../../python/release-check/README.md),
 [`typescript/release-check`](../../typescript/release-check/README.md) and
 [`cpp/tests/release-client`](../../cpp/tests/release-client/README.md).
 
@@ -32,9 +32,13 @@ grow. The client compiles with `-Xlint:all -Werror`, Error Prone and NullAway
 in JSpecify mode, so presence that differs from what the client wrote fails to
 compile. It runs once on the module path and once from the class path.
 
-`kotlin-client/` reads through the extensions of `iris-kotlin` and the Java
-views. The Kotlin builder and the Kotlin views still have the 0.1 API; the task
-that ports them, v1-049, adds them here.
+`kotlin-client/` reads through the extensions of `iris-kotlin`, the Java views
+and those that `iris gen --lang kotlin` writes. It spells out the name, path,
+type and nullability of each handle of the Kotlin views, and compiles with
+warnings as errors. It also builds the opening job shop with
+`dev.gecode.iris.kotlin.build`, compares its data with those of the text and
+checks that a failed check names a line of the client. The builder has no
+stability tier, so that part records a use and promises nothing.
 
 `specs/` holds the check's own copies of the reader specs, their inputs and the
 library declaration, so a change to `formats/` cannot silently change the
@@ -107,6 +111,7 @@ test -z "$(find "$rehearsal/maven" -name '*.asc' -print)" || exit 1
 
 cd ../rust
 cargo test --locked -p gecode-iris --test builder_round_trip_java -- --ignored --nocapture
+cargo test --locked -p gecode-iris --test builder_round_trip_kotlin -- --ignored --nocapture
 ```
 
 `versions.py release-check` refuses a 0.x version on this source, which reads

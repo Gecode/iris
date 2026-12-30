@@ -23,7 +23,7 @@ spotless {
         googleJavaFormat(libs.versions.google.java.format.get())
     }
     kotlin {
-        target("kotlin-client/src/**/*.kt")
+        target("kotlin-client/src/**/*.kt", "buildSrc/src/**/*.kt")
         ktfmt(libs.versions.ktfmt.get()).kotlinlangStyle()
     }
     kotlinGradle {
