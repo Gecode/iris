@@ -68,6 +68,7 @@ test('reader specs are Iris 1.0 outside the listed 0.1 roots', () => {
     'rust/iris-conformance/tests/fixtures/passing/read/spec.iris',
     'python/release-check/specs/jobshop.iris',
     'cpp/tests/release-client/specs/jobshop.iris',
+    'java/release-check/specs/jobshop.iris',
     'editors/jetbrains/src/test/resources/dimacs-cnf/dimacs-cnf.iris',
     'editors/textmate/tests/corpus/1.0/structure.iris',
     'editors/textmate/tests/assertions/scopes-1.0.iris',
@@ -78,7 +79,6 @@ test('reader specs are Iris 1.0 outside the listed 0.1 roots', () => {
   for (const path of [
     'conformance/cases/0.1/example/spec.iris',
     'rust/iris-syntax/tests/fixtures/gecode/jobshop.iris',
-    'java/release-check/specs/numbers.iris',
     'site/examples/tutorial/dimacs.iris',
     'editors/textmate/tests/corpus/structure.iris',
     'editors/textmate/tests/corpus/gecode/jobshop.iris',

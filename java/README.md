@@ -256,8 +256,6 @@ each. `TestInventoryTest` fails when a module is neither built nor listed. The
 saved revision `e32d9f308c9593116505843ef1f3cb432250cd56` holds their sources
 and this README as it described them; the historical jobs of
 [`java.yml`](../.github/workflows/java.yml) build and test them there.
-The [release rehearsal](release-check/README.md) also consumes the 0.1
-artifacts of all three published modules, so run it from that revision.
 
 ## Using it from another project
 
@@ -310,6 +308,7 @@ a project does.
 | `iris-processor/` | The annotation processor of `@IrisSpec`. See [iris-processor/README.md](iris-processor/README.md). |
 | `iris-views/` | Tests of generated Java views, not published. The build prints a view of every format in `formats/` and of the specs in `specs/`, and of specs that sweep the line widths, with the `iris` command, and compiles them and the annotation processor's classes with every check, in packages that have classes named like the types that views use. `ViewsTest` compares the two and reads every input through each handle and record. |
 | `iris-round-trip/` | The runner of the Java builder round trip, not published, which the Rust test `builder_round_trip_java` drives over the 1.0 corpus. |
+| `release-check/` | A Gradle build of its own that checks the published artifacts with hand-written Java and Kotlin clients. See [release-check/README.md](release-check/README.md). |
 | `build-logic/` | The convention plugins `iris.java-conventions`, shared by the modules, `iris.kotlin-conventions`, `iris.kotlin-docs` for Dokka, and `iris.published` for the published modules: their POM metadata, sources and javadoc jars, signing and the Central Portal through the vanniktech Maven publish plugin. |
 | `gradle/libs.versions.toml` | The pinned versions. |
 | `CHANGELOG.md` | The changes of each release of the published modules. |
@@ -437,8 +436,9 @@ cargo run --release --locked -p gecode-iris-conformance -- differential --versio
 macOS and Windows with Temurin 27 and stable Rust. Its historical job checks
 out the saved revision on Ubuntu, runs that revision's `./gradlew build` and
 checks `conformance/results/java.json` against its 0.1 cases. One more job runs
-the [Java round trip](../rust/iris-gen/README.md#java-views), and another the
-saved Kotlin one. It runs on branch
+the [Java round trip](../rust/iris-gen/README.md#java-views), another the saved
+Kotlin one, and the `client` job the
+[release check](release-check/README.md) on Ubuntu. It runs on branch
 pushes and pull requests when `java/`, `conformance/`, the reader-case table,
 the error registry, `rust/` or the workflow changes, and it uploads the test
 reports of a failed build. A `java-vVERSION` tag runs it through

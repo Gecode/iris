@@ -24,7 +24,6 @@ SKIPPED = (
     "conformance/cases",
     "editors/textmate/tests/assertions/scopes.iris",
     "editors/textmate/tests/corpus/*.iris",
-    "java/release-check",
     "rust/iris-syntax/tests/fixtures/gecode",
     "site/examples",
 )

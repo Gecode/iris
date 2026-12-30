@@ -119,8 +119,7 @@ The sweep tokenizes every reader spec with the 1.0 grammar except those under
 the roots that still hold Iris 0.1, which `iris01Roots` in
 [`tests/grammar-negative.mjs`](tests/grammar-negative.mjs) lists:
 `conformance/cases/0.1/`, Gecode's examples in
-`rust/iris-syntax/tests/fixtures/gecode/`, the suspended `java/release-check/`,
-`site/examples/`, and this grammar's 0.1 corpus and assertions
+`rust/iris-syntax/tests/fixtures/gecode/`, `site/examples/`, and this grammar's 0.1 corpus and assertions
 (`tests/corpus/1.0/` is Iris 1.0). Its 1.0 grammar-negative codes
 match the 1.0 formal grammar check: `E-SPEC-UTF8`, `E-SOURCE-CHARACTER`,
 `E-SOURCE-STRING` and `E-SOURCE-SYNTAX`. The 0.1 roots keep the 0.1 grammar

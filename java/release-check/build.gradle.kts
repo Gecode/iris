@@ -1,63 +1,33 @@
-import org.jetbrains.kotlin.gradle.dsl.JvmTarget
-import org.jetbrains.kotlin.gradle.dsl.jvm.JvmTargetValidationMode
-import org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile
+import com.diffplug.spotless.LineEnding
+import java.util.Properties
 
 plugins {
-    java
-    kotlin("jvm") version "2.4.21"
+    base
+    id("com.diffplug.spotless") version libs.versions.spotless
+    id("net.ltgt.errorprone") version libs.versions.errorprone.plugin apply false
+    id("net.ltgt.nullaway") version libs.versions.nullaway.plugin apply false
+    kotlin("jvm") version libs.versions.kotlin apply false
 }
 
-val stagedRepository = providers.gradleProperty("irisRepository").get()
-val irisVersion = providers.gradleProperty("irisVersion").get()
+val current =
+    Properties().apply { file("../gradle.properties").inputStream().use(::load) }["version"]
 
-repositories {
-    exclusiveContent {
-        forRepository { maven { url = uri(stagedRepository) } }
-        filter { includeGroup("dev.gecode") }
+/** The version of the published artifacts, that of the sources beside this build unless named. */
+extra["irisVersion"] = providers.gradleProperty("irisVersion").getOrElse(current.toString())
+
+// The formatters of ../build-logic.
+spotless {
+    lineEndings = LineEnding.UNIX
+    java {
+        target("java-client/src/**/*.java")
+        googleJavaFormat(libs.versions.google.java.format.get())
     }
-    mavenCentral()
-}
-
-java { toolchain { languageVersion = JavaLanguageVersion.of(27) } }
-
-kotlin {
-    compilerOptions {
-        jvmTarget = JvmTarget.JVM_26
-        allWarningsAsErrors = true
-        freeCompilerArgs.add("-Xjspecify-annotations=strict")
+    kotlin {
+        target("kotlin-client/src/**/*.kt")
+        ktfmt(libs.versions.ktfmt.get()).kotlinlangStyle()
+    }
+    kotlinGradle {
+        target("*.gradle.kts", "*/*.gradle.kts")
+        ktfmt(libs.versions.ktfmt.get()).kotlinlangStyle()
     }
 }
-
-tasks.withType<KotlinJvmCompile>().configureEach {
-    jvmTargetValidationMode = JvmTargetValidationMode.IGNORE
-}
-
-dependencies {
-    implementation("dev.gecode:iris-kotlin:$irisVersion")
-    compileOnly("dev.gecode:iris-processor:$irisVersion")
-    annotationProcessor("dev.gecode:iris-processor:$irisVersion")
-}
-
-tasks.compileJava {
-    options.release = 27
-    options.encoding = "UTF-8"
-    options.compilerArgs.addAll(listOf("-Xlint:all", "-Xlint:-processing", "-Werror"))
-    options.compilerArgs.add("-Airis.root=$projectDir")
-    inputs.dir("specs")
-}
-
-val javaConsumer =
-    tasks.register<JavaExec>("javaConsumer") {
-        dependsOn(tasks.classes)
-        classpath = sourceSets.main.get().runtimeClasspath
-        mainClass = "consumer.JavaConsumer"
-    }
-
-val kotlinConsumer =
-    tasks.register<JavaExec>("kotlinConsumer") {
-        dependsOn(tasks.classes)
-        classpath = sourceSets.main.get().runtimeClasspath
-        mainClass = "consumer.KotlinConsumerKt"
-    }
-
-tasks.check { dependsOn(javaConsumer, kotlinConsumer) }

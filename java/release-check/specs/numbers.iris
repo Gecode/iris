@@ -1,4 +1,0 @@
-n: 0..
-repeat n {
-  x: int
-}

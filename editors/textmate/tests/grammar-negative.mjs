@@ -12,13 +12,12 @@ const rejectionCodes10 = new Set([
 ]);
 
 // Reader specs are Iris 1.0 unless they lie under one of these roots, which
-// still hold Iris 0.1: the frozen suite, Gecode's examples, the Java
-// release rehearsal, the site's examples and this grammar's 0.1 corpus and
-// assertions. The corpus's 1.0 directory is Iris 1.0.
+// still hold Iris 0.1: the frozen suite, Gecode's examples, the site's
+// examples and this grammar's 0.1 corpus and assertions. The corpus's 1.0
+// directory is Iris 1.0.
 const iris01Roots = [
   'conformance/cases/0.1/',
   'rust/iris-syntax/tests/fixtures/gecode/',
-  'java/release-check/',
   'site/examples/',
   'editors/textmate/tests/corpus/',
   'editors/textmate/tests/assertions/scopes.iris',

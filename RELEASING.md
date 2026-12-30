@@ -460,8 +460,9 @@ The dry run above creates no tag, upload, release or deployment.
 
 ## Java and Kotlin
 
-Java and Kotlin are not released yet. The live `java/` reads only part of
-Iris 1.0, builds no annotation processor, and is not releasable before v1-082.
+Java and Kotlin are not released yet. The live `java/` reads Iris 1.0, but its
+Kotlin builder and views still have the 0.1 API, and it is not releasable
+before v1-082.
 Java and Kotlin 0.1.0 can only be tagged at the saved revision
 `e32d9f308c9593116505843ef1f3cb432250cd56`, whose `java/` reads Iris 0.1 and
 whose workflow and release rehearsal are the ones this section describes.
@@ -485,11 +486,13 @@ is set as below. `./gradlew publishToMavenCentral` does upload, a deployment tha
 waits for a manual release in the Portal, so it needs the same authorization as a
 tag.
 
-For an unsigned rehearsal in a temporary Maven repository, follow the
-[local release recipe](java/release-check/README.md). It checks the packaged
-processor and Kotlin API from a standalone consumer, without installing Iris
-in the user's Maven repository or resolving it from project sources. It also
-lists the external setup that the maintainer must confirm separately.
+The [release check](java/release-check/README.md), which the `client` job of
+the Java workflow runs, compiles and runs hand-written Java and Kotlin clients
+against the artifacts of a local Maven repository, with views and `@IrisSpec`
+classes generated for fixed reader specs, without installing Iris in the user's
+Maven repository or resolving it from project sources. Its README has the
+recipe of an unsigned rehearsal, and lists the external setup that the
+maintainer must confirm separately.
 
 Set this up once before the first tag:
 
