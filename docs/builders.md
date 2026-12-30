@@ -781,16 +781,17 @@ receiver, `this@irisSpec.read(...)`, passes the compiler and fails as a
 helper reads the same fields in different records.
 
 **Expressions.** `+ - * / %`, with a number on either side, prefix `-` and `!`
-are operators, `lo..hi` and
-`lo..<hi` are ranges of ints, bigints and floats, and comparisons are infix
-functions, `lt le gt ge eq ne`, beside `and`, `or` and `isTag`. Kotlin gives
-all infix functions one precedence, so `a or b and c` is `(a or b) and c`;
-`allOf(...)` and `anyOf(...)` need no parentheses. Kotlin's
+are operators, `lo..hi` and `lo..<hi` are ranges of ints, bigints and floats,
+and comparisons are infix functions, `lt le gt ge eq ne`, beside `and`, `or` and
+`isTag`. Kotlin gives all infix functions one precedence, so `a or b and c` is
+`(a or b) and c`; `allOf(...)` and `anyOf(...)` need no parentheses. Kotlin's
 `compareTo` must return an `Int` and `==` a `Boolean`, so neither can build an
-expression. `x[field]` is a record's field, since the Java `get` is an operator in
-Kotlin, so an index is `x.at(i)`. A comprehension is
-`over(xs).filter { it gt 0 }.sum { it * it }`. Options of a statement are named
-arguments: `instances(count, key = name)`, `sections(end, skipOther = true)`.
+expression. `x[field]` is a record's field, since the Java `get` is an operator
+in Kotlin, so an index is `x.at(i)`. A comprehension is `over(xs).filter { it gt
+0 }.sum { it * it }`. A variable of type `Int`, which Kotlin does not widen to
+`Long`, is an operand too, and `lit(n)` where a reader takes a `Long`. Options
+of a statement are named arguments: `instances(count, key = name)`,
+`sections(end, skipOther = true)`.
 
 **Errors.** `build()` and a failed read name the Kotlin line of the statement,
 as in Java. `@file:TrackCaller` passes over the functions of a file.
@@ -809,7 +810,6 @@ purpose. No proposal decides the builder's stability.
 | Friction | Proposal |
 |---|---|
 | **Numbers alone make Kotlin's ranges.** `2..jobs` is an Iris range, but `1..36` is a `kotlin.ranges.IntRange` and no reader. `BuildSudoku` writes `range(1, 36)`, and `BuildTsplib` `floatRange(-1e9, 1e9)`. | Keep `range`, and name it in the KDoc of `rangeTo`. Overloads that take Kotlin's ranges would double the readers. |
-| **`Int` does not widen to `Long`.** A literal adapts, but a constant does not: `BuildPsplib` declares `FEWEST_JOBS = 3L`, and an `Int` variable needs `toLong()`. | Overloads of the comparisons and `lit` with `Int`. Java widens by itself, so only the Kotlin layer needs them. |
 | **The star import.** ktfmt removes an explicit import of `rangeUntil` as unused, so a file that uses `..<` imports `dev.gecode.iris.kotlin.build.*`, which detekt's default rules report. Every builder here does, under an exception in the module's `detekt.yml`. | Nothing in the API: the defect is ktfmt's. The [README](../java/iris-kotlin/README.md) names both ways out. |
 | **Types from the Java package.** The argument of a helper is `count: Scalar<ValueKind.Int>` in `BuildTaillard`, which imports `Scalar` and `ValueKind` from `dev.gecode.iris.build`, beside the builder's star import. | Type aliases in `dev.gecode.iris.kotlin.build` for the types that helpers name, such as `typealias IntScalar = Scalar<ValueKind.Int>`. |
 | **Imports of operators.** Taking a `CatalogEntry` apart imports `component1`, `component2` and `component3`, and a property `by data` imports `getValue`. Nothing at the use names them. | Show the imports in the KDoc of each, as the examples do. |

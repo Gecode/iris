@@ -112,6 +112,13 @@ public operator fun IntOperand.rangeTo(high: Long): IntRange = Iris.range(this, 
 public operator fun IntOperand.rangeUntil(high: Long): IntRange = Iris.atLeast(this).below(high)
 
 /** An integer from this to [high]: `low..high`. */
+public operator fun IntOperand.rangeTo(high: Int): IntRange = Iris.range(this, high.toLong())
+
+/** An integer from this to below [high]: `low..<high`. */
+public operator fun IntOperand.rangeUntil(high: Int): IntRange =
+    Iris.atLeast(this).below(high.toLong())
+
+/** An integer from this to [high]: `low..high`. */
 public operator fun Long.rangeTo(high: IntOperand): IntRange = Iris.range(this, high)
 
 /** An integer from this to below [high]: `low..<high`. */
@@ -197,6 +204,14 @@ public operator fun BigIntExpr.rangeTo(high: Long): BigIntRange = Iris.bigintRan
 /** An integer of any size from this to below [high]: `low..<high`. */
 public operator fun BigIntExpr.rangeUntil(high: Long): BigIntRange =
     Iris.bigintAtLeast(this).below(high)
+
+/** An integer of any size from this to [high]: `low..high`. */
+public operator fun BigIntExpr.rangeTo(high: Int): BigIntRange =
+    Iris.bigintRange(this, high.toLong())
+
+/** An integer of any size from this to below [high]: `low..<high`. */
+public operator fun BigIntExpr.rangeUntil(high: Int): BigIntRange =
+    Iris.bigintAtLeast(this).below(high.toLong())
 
 /** An integer of any size from this to [high]: `low..high`. */
 public operator fun BigInteger.rangeTo(high: BigIntOperand): BigIntRange =

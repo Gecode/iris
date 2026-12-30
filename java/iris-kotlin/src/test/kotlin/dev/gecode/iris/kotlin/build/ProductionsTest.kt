@@ -692,6 +692,54 @@ class ProductionsTest {
     }
 
     @Test
+    fun intVariables() {
+        val x = intField("x")
+        val b = bigintField("b")
+        val u = name("x")
+        val two = 2
+        prints(
+            """
+            x: 2..9
+            b: bigint
+            _: x..2
+            _: x..<2
+            _: b..2n
+            _: b..<2n
+            _: [2] x..9
+            c = x < 2 || x <= 2 || x > 2 || x >= 2 || x == 2 || x != 2
+            d = b < 2n || b <= 2n || b > 2n || b >= 2n || b == 2n || b != 2n
+            e = x < 2 || x <= 2 || x > 2 || x >= 2 || x == 2 || x != 2
+            f = 2 + (x + 2 - 2) * 2 / 2 % 2
+            g = b + 2n - 2n
+            h = 2 - (x + 2 - 2) * 2 / 2 % 2
+            """
+        ) {
+            read(x, lit(two)..9)
+            read(b, bigint())
+            discard(x..two)
+            discard(x..<two)
+            discard(b..two)
+            discard(b..<two)
+            discard(array(lit(two), x..9))
+            compute(
+                boolField("c"),
+                anyOf(x lt two, x le two, x gt two, x ge two, x eq two, x ne two),
+            )
+            compute(
+                boolField("d"),
+                anyOf(b lt two, b le two, b gt two, b ge two, b eq two, b ne two),
+            )
+            compute(
+                boolField("e"),
+                anyOf(u lt two, u le two, u gt two, u ge two, u eq two, u ne two),
+            )
+            compute(intField("f"), two + (x + two - two) * two / two % two)
+            compute(bigintField("g"), b + two - two)
+            compute(intField("h"), two - (u + two - two) * two / two % two)
+        }
+    }
+
+    @Test
     fun functionsIndicesAndComprehensions() {
         val x = intField("x")
         val f = floatField("f")

@@ -12,7 +12,7 @@ import dev.gecode.iris.kotlin.build.*
 import kotlin.io.path.Path
 
 /** The supersource, a job and the supersink. */
-private const val FEWEST_JOBS = 3L
+private const val FEWEST_JOBS = 3
 
 private val basedata = stringField("basedata")
 private val seed = intField("seed")
