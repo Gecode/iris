@@ -153,7 +153,7 @@ class ReadingBoundariesTest {
   }
 
   @Test
-  void aRecordStartsAtItsFirstFieldInTheData() {
+  void aRecordStartsAtTheFirstTokenItReads() {
     Spec spec =
         Spec.parse(
             """
@@ -168,7 +168,31 @@ class ReadingBoundariesTest {
             """);
     IrisError error = assertThrows(IrisException.class, () -> spec.read("row 7 3\n", "in")).error();
     assertEquals("r.next", PathElement.text(requireNonNull(error.path())));
-    assertEquals(new Span("in", 5, 5, 1, 6), error.inputSpan());
+    assertEquals(new Span("in", 0, 0, 1, 1), error.inputSpan());
+  }
+
+  @Test
+  void anInstanceStartsAtItsOwnFirstToken() {
+    Spec spec =
+        Spec.parse(
+            """
+            n: int
+            instances n key k {
+              expect "I"
+              k: int
+              next = k + 1
+              check next > 9 "small"
+              check n > 9 "few"
+            }
+            """);
+    IrisError error =
+        assertThrows(IrisException.class, () -> spec.readAll("2\n I 9\n I 1\n", "in")).error();
+    assertEquals("n", PathElement.text(requireNonNull(error.path())));
+    assertEquals(new Span("in", 0, 1, 1, 1), error.inputSpan());
+    IrisError small =
+        assertThrows(IrisException.class, () -> spec.readAll("2\n I 1\n I 1\n", "in")).error();
+    assertEquals("next", PathElement.text(requireNonNull(small.path())));
+    assertEquals(new Span("in", 3, 3, 2, 2), small.inputSpan());
   }
 
   private static IrisError failure(Spec spec, String input) {

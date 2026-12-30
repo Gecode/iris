@@ -89,6 +89,10 @@ public final class Preparer {
   private int valueColumns;
   private int offsetColumns;
   private int startColumns;
+
+  /** The start column of the record of an instance, or -1 outside {@code instances}. */
+  private int instanceStarts = -1;
+
   private int slots;
   private int payloads;
   private int depths = 1;
@@ -190,6 +194,11 @@ public final class Preparer {
     return literal.type() == Type.Scalar.BIGINT
         ? bigValues.get(Math.toIntExact(literal.value()))
         : BigInteger.valueOf(literal.value());
+  }
+
+  /** Returns the start column of the record of {@code scope}. */
+  private int starts(Scope scope) {
+    return instanceStarts >= 0 && scope.depth() == 0 ? instanceStarts : scope.record().starts;
   }
 
   /** Allocates a slot. */
@@ -360,7 +369,7 @@ public final class Preparer {
           Shape shape = copy(Expressions.type(prepared));
           Shape delivered = facts.certain(prepared, scope) ? Shape.present(shape) : shape;
           addField(name.text(), shape, delivered, prepared, scope);
-          actions.add(new Plan.Compute(name.text(), prepared, shape, scope.record().starts));
+          actions.add(new Plan.Compute(name.text(), prepared, shape, starts(scope)));
         }
         case Ast.Local(Ast.Name name, Expression value) -> {
           declareLocal(name, scope);
@@ -497,6 +506,7 @@ public final class Preparer {
       count = new Plan.Times(prepared, Expressions.region(size));
     }
     Prepared.Counts before = counts();
+    instanceStarts = startColumns++;
     facts.enterInstance();
     Scope scope = prefix.instance();
     enter();
@@ -513,7 +523,7 @@ public final class Preparer {
           instances.keyword());
     }
     Region line = count == null && body.start() == Start.LINE ? lineKeyword(block) : null;
-    return new Plan.Instances(instances.keyword(), count, line, block, key, before);
+    return new Plan.Instances(instances.keyword(), count, line, block, key, instanceStarts, before);
   }
 
   /** Prepares the key of an instance, which is resolved after the body. */

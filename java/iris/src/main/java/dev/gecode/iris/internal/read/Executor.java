@@ -90,15 +90,12 @@ public final class Executor {
   /** The row of the array that holds that slot. */
   private final int[] openRows;
 
-  /** The row of the record that is being read with each start column, or -1. */
-  private final int[] openRecords;
-
   /** The start column and row of the record whose checks run now. */
   private int recordStarts = -1;
 
   private int recordRow;
 
-  /** Whether a field of that record has set its start. */
+  /** Whether that record has read a token, where it starts. */
   private boolean recordStarted;
 
   /** The index of the instance that is being read, or -1 outside {@code instances}. */
@@ -132,8 +129,6 @@ public final class Executor {
     }
     this.origins = new Origins[counts.values()];
     this.rowOrigins = new Origins[counts.starts()];
-    this.openRecords = new int[counts.starts()];
-    Arrays.fill(openRecords, -1);
     this.strings = new Pool<>(arguments.strings());
     this.bigs = new Pool<>(arguments.bigs());
     this.rows = new int[counts.depths()];
@@ -445,26 +440,28 @@ public final class Executor {
     return place == null ? currentRecord() : located(place);
   }
 
-  // Starts of records, arrays and matrices: where their first element starts, or where the cursor
-  // was before an empty one.
+  // Starts: of a record where its first token starts, of an array or matrix where its first element
+  // with input does, or where the cursor was before a value without such a token or element.
 
   /** Returns where the input of the value at {@code place} starts, or {@link Input#NONE}. */
   private int inputStart(Place place) {
-    if (!(place.shape() instanceof Shape.ScalarShape scalar)) {
-      return start(startsOf(place.shape()), place.row());
-    }
-    if (isDefault(place)) {
+    if (Evaluator.isAbsent(place) || isDefault(place)) {
       return Input.NONE;
     }
-    Column columnSpans = spans[scalar.column()];
-    if (columnSpans != null && place.row() < columnSpans.size()) {
-      return (int) (columnSpans.get(place.row()) >>> 32);
+    if (!(place.shape() instanceof Shape.ScalarShape scalar)) {
+      int start = start(startsOf(place.shape()), place.row());
+      if (start >= 0) {
+        return start;
+      }
+    } else {
+      Column columnSpans = spans[scalar.column()];
+      if (columnSpans != null && place.row() < columnSpans.size()) {
+        return (int) (columnSpans.get(place.row()) >>> 32);
+      }
     }
-    // A computed value starts with its record, once that is read.
+    // A computed value starts with its record.
     Paths.Found found = Paths.find(this, prepared.plan(), place);
-    return found.starts() < 0 || openRecords[found.starts()] == found.row()
-        ? Input.NONE
-        : start(found.starts(), found.row());
+    return start(found.starts(), found.row());
   }
 
   void putStart(int column, int row, int at) {
@@ -477,9 +474,9 @@ public final class Executor {
   }
 
   /**
-   * Starts the current record at its first field that has a start.
+   * Starts the current record at the first token that it reads.
    *
-   * @param at where a field just read starts, or {@link Input#NONE} for a derived value
+   * @param at where a token just read starts, or {@link Input#NONE} for none
    */
   void startRecord(int at) {
     if (at >= 0 && !recordStarted) {
@@ -507,15 +504,20 @@ public final class Executor {
     boolean outerStarted = recordStarted;
     beginRecord(block.starts(), row);
     startRecord(start);
-    openRecords[block.starts()] = row;
     if (head != null) {
       head.run();
     }
     actions(block, row);
-    openRecords[block.starts()] = -1;
+    leaveRecord(outerStarts, outerRow, outerStarted);
+  }
+
+  /** Returns to the record around the current one, which has read the tokens of that one too. */
+  private void leaveRecord(int outerStarts, int outerRow, boolean outerStarted) {
+    int start = recordStarted ? start(recordStarts, recordRow) : Input.NONE;
     recordStarts = outerStarts;
     recordRow = outerRow;
     recordStarted = outerStarted;
+    startRecord(start);
   }
 
   private void beginRecord(int column, int row) {
@@ -549,22 +551,12 @@ public final class Executor {
     switch (action) {
       case Plan.ReadField(String name, Plan.Reader reader) -> {
         enter(name);
-        int start = read(reader, row);
+        read(reader, row);
         leave(name);
-        if (name != null) {
-          startRecord(start);
-        }
       }
       case Plan.Compute(String name, Plan.Expr value, Shape shape, int recordStarts) -> {
         path.push(name);
         compute(value, shape, row);
-        if (prepared.tracksStarts()) {
-          Place computed = evaluator.resolve(new Place(shape, row));
-          Place selected = origin(computed);
-          if (!selected.equals(computed) || !(shape instanceof Shape.ScalarShape)) {
-            startRecord(inputStart(selected));
-          }
-        }
         path.pop();
       }
       case Plan.Local(String name, Plan.Expr value, int slot) -> {
@@ -632,10 +624,10 @@ public final class Executor {
     return input.nextLine();
   }
 
-  /** Reads an instance, whose record starts at the first of its own fields, and returns its key. */
+  /** Reads an instance, whose record starts at its own first token, and returns its key. */
   private @Nullable InstanceKey instance(Plan.Instances instances) {
     int entry = input.position();
-    beginRecord(recordStarts, recordRow);
+    beginRecord(instances.starts(), recordRow);
     actions(instances.body(), recordRow);
     if (instances.count() == null && input.position() <= entry) {
       throw new IrisException(
@@ -791,9 +783,8 @@ public final class Executor {
           // The elements were gathered or projected, so only they have a place in the input.
           select(new Place(shape, row), null);
           int at = Input.NONE;
-          if (size > 0) {
-            Place leading = evaluator.resolve(new Place(rows.element(), first));
-            at = inputStart(origin(leading));
+          for (int k = 0; at < 0 && k < size; k++) {
+            at = inputStart(origin(evaluator.resolve(new Place(rows.element(), first + k))));
           }
           putStart(rows.starts(), row, at);
           return;
@@ -869,6 +860,7 @@ public final class Executor {
           start,
           end);
     }
+    startRecord(start);
     input.consume(end);
   }
 
@@ -889,6 +881,7 @@ public final class Executor {
           start,
           end);
     }
+    startRecord(start);
     input.consume(input.limit());
     input.endLine();
   }
@@ -1131,6 +1124,7 @@ public final class Executor {
             at,
             next);
       }
+      startRecord(at);
       store(element, base + count, value);
       span(element, base + count, at, next);
       count++;
@@ -1171,6 +1165,7 @@ public final class Executor {
   private int lastEnd;
 
   private void spanLast(int start, int end) {
+    startRecord(start);
     lastStart = start;
     lastEnd = end;
   }
@@ -1391,9 +1386,7 @@ public final class Executor {
     }
     captures(pattern.parts(), slices, row);
     if (pattern.starts() >= 0) {
-      recordStarts = outerStarts;
-      recordRow = outerRow;
-      recordStarted = outerStarted;
+      leaveRecord(outerStarts, outerRow, outerStarted);
     }
     input.consume(input.limit());
     input.endLine();
@@ -1409,10 +1402,8 @@ public final class Executor {
         enter(name);
         store(scalar, row, convert(scalar, bounds(scalar), sliceStart, sliceEnd));
         span(scalar, row, sliceStart, sliceEnd);
+        startRecord(sliceStart);
         leave(name);
-        if (name != null) {
-          startRecord(sliceStart);
-        }
       }
     }
   }
@@ -1609,7 +1600,7 @@ public final class Executor {
     work.step();
     Shape.ArrayShape shape = matrix.shape().element();
     int base = offset(shape.offsets(), row);
-    int start = entry;
+    int start = Input.NONE;
     work.charge(cells.size());
     for (int k = 0; k < cells.size(); k++) {
       int at = rowOf(base, k);
@@ -1621,11 +1612,11 @@ public final class Executor {
       int cell = cells.indexOf(index, k);
       long span = cells.spans().get(cell);
       store(matrix.cell(), at, cells.values().get(cell), span);
-      if (k == 0) {
+      if (start < 0) {
         start = (int) (span >>> 32);
       }
     }
-    putStart(shape.starts(), row, start);
+    putStart(shape.starts(), row, start < 0 ? entry : start);
     offsets[shape.offsets()].add(base + cells.size());
   }
 
@@ -1800,6 +1791,7 @@ public final class Executor {
       if (count == 0) {
         startArray(repeat, start);
       }
+      startRecord(start);
       store(scalar, base + count, value);
       span(scalar, base + count, start, end);
       path.pop();

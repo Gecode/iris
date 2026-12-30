@@ -6,6 +6,9 @@
   reader that `line` accepts, so `xs: "X" [] int` reads the rest of the label's
   line. A `line` or a dense `keyed` there is an error, and only a scalar has a
   `default`.
+- A record starts at the first token that it reads, an array or matrix at its
+  first element that has input, and a row of a matrix at its first such cell.
+  A failed check without a better witness points there.
 - `Data.getInt` in Kotlin takes any `Field<Long>` in place of an
   `IntField<Long>`, so that no extension of the data names the package of the
   spec builder.

@@ -171,6 +171,7 @@ public final class Plan {
    *     with a token
    * @param body the reader of an instance, whose fields belong to the root record
    * @param key the key of an instance, or null
+   * @param starts the start column of the instance, whose record starts apart from the prefix
    * @param prefix the numbers of columns and counters before those of the body
    */
   public record Instances(
@@ -179,6 +180,7 @@ public final class Plan {
       @Nullable Region line,
       Block body,
       @Nullable Load key,
+      int starts,
       Prepared.Counts prefix)
       implements Action {
     /** {@return whether the key, if there is one, is an int rather than a string} */

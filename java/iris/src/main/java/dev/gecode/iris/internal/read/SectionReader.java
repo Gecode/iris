@@ -64,7 +64,7 @@ final class SectionReader {
     /** Whether an arm with a default has its value. */
     boolean settled;
 
-    /** Where its value starts: that of the first section, or of the first key. */
+    /** Where its value starts: that of its first section, or of the least key read. */
     int start = Input.NONE;
 
     /** The keys of a keyed arm, once its range is evaluated. */
@@ -75,6 +75,9 @@ final class SectionReader {
   private static final class Keys {
     final long low;
     final long high;
+
+    /** The least key read so far. */
+    long least = Long.MAX_VALUE;
 
     /** For each key the row of its payload, or with a default the entry of its scalar below. */
     final Map<Long, Integer> rows = new HashMap<>();
@@ -318,7 +321,8 @@ final class SectionReader {
       payloadStart = (int) (executor.lastSpan() >>> 32);
     }
     keys.rows.put(key, payload);
-    if (slot == 0) {
+    keys.least = Math.min(keys.least, key);
+    if (key == keys.least) {
       read.start = payloadStart;
     }
     path.pop();
@@ -396,7 +400,7 @@ final class SectionReader {
       }
       executor.leave(arm.name());
       if (arm.name() != null) {
-        executor.startRecord(finish(arm, read));
+        finish(arm, read);
       }
     }
   }
@@ -432,33 +436,26 @@ final class SectionReader {
     offsets.add(base + length);
   }
 
-  /**
-   * Completes the value of a named arm.
-   *
-   * @return where it starts, or {@link Input#NONE}
-   */
-  private int finish(Plan.Arm arm, Progress read) {
-    return switch (arm.occurrence()) {
-      case Plan.Required required -> read.start;
-      case Plan.Default fallback -> read.start;
+  /** Completes the value of a named arm. */
+  private void finish(Plan.Arm arm, Progress read) {
+    switch (arm.occurrence()) {
+      case Plan.Required required -> {}
+      case Plan.Default fallback -> {}
       case Plan.Optional optional -> {
         if (read.count == 0) {
           executor.column(optional.index()).put(row, -1);
         }
-        yield read.start;
       }
       case Plan.Many many -> {
         executor.offsets(many.offsets()).add(executor.payloads(arm.payload()));
-        yield startArray(many.starts(), read);
+        startArray(many.starts(), read);
       }
       case Plan.Keyed keyed -> startArray(keyed.starts(), read);
-    };
+    }
   }
 
-  /** Starts an array at its first element, or before the sections if that has no input. */
-  private int startArray(int column, Progress read) {
-    int start = read.start >= 0 ? read.start : entry;
-    executor.putStart(column, row, start);
-    return start;
+  /** Starts an array at its first element with input, or before the sections if it has none. */
+  private void startArray(int column, Progress read) {
+    executor.putStart(column, row, read.start >= 0 ? read.start : entry);
   }
 }
