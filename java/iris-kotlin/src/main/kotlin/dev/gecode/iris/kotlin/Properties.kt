@@ -15,11 +15,12 @@ import kotlin.reflect.typeOf
  *
  * [T] is `Int`, `Long`, [BigInteger], [BigDecimal], `Double`, `Boolean`, `String`, [Value] or one
  * of the views [Value.RecordValue], [Value.VariantValue], [Value.ArrayValue] and
- * [Value.MatrixValue]. A nullable type gives null for an absent value. Each use of the property
- * reads the field again.
+ * [Value.MatrixValue]. A nullable type gives null for an absent value, and [Value] itself gives
+ * [Value.AbsentValue]. Each use of the property reads the field again.
  *
  * @throws IllegalArgumentException if there is no such field, or no conversion to [T]
- * @throws IllegalStateException if the field is of another kind, or is absent and [T] not nullable
+ * @throws IllegalStateException if the field is of another kind, or is absent and [T] is neither
+ *   nullable nor [Value]
  * @throws dev.gecode.iris.NarrowingException if [T] is `Int` and the int does not fit
  */
 public inline operator fun <reified T> Data.getValue(thisRef: Any?, property: KProperty<*>): T =
@@ -31,7 +32,7 @@ public inline operator fun <reified T> Data.getValue(thisRef: Any?, property: KP
  *
  * @throws IllegalArgumentException if there is no such field, or no conversion to [T]
  * @throws IllegalStateException if this is neither a record nor a variant, or if the field is of
- *   another kind, or is absent and [T] not nullable
+ *   another kind, or is absent and [T] is neither nullable nor [Value]
  * @throws dev.gecode.iris.NarrowingException if [T] is `Int` and the int does not fit
  */
 public inline operator fun <reified T> Value.getValue(thisRef: Any?, property: KProperty<*>): T =

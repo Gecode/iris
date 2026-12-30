@@ -123,6 +123,11 @@ class DataTest {
             best
         }
         assertThrows<IllegalStateException> { required() }
+        val absent = {
+            val best: Value by data
+            best
+        }
+        assertTrue(absent() is Value.AbsentValue)
         assertEquals(listOf("best", "top"), data.root().fields().map { it.first }.toList())
     }
 
