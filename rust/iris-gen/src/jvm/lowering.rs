@@ -101,6 +101,7 @@ struct ArmHead {
     /// The handle, or `None` for `_`.
     field: Option<Node>,
     labels: Vec<String>,
+    after: bool,
     occurs: Option<Node>,
 }
 
@@ -115,7 +116,6 @@ enum Sink {
         arm: ArmHead,
         /// The keys of a keyed arm
         keys: Option<Node>,
-        after: bool,
     },
     /// An arm of the `if` below it.
     Then,
@@ -773,10 +773,9 @@ impl<'a> Writer<'a> {
                 self.local(def, "defineType", vec![name, reader]);
                 self.frames.push(Frame::Done);
             }
-            Sink::Arm { arm, keys, after } => {
+            Sink::Arm { arm, keys } => {
                 let payload = match keys {
                     Some(keys) => Node::Call("keyed", vec![keys, reader]),
-                    None if after => Node::Call("after", vec![reader]),
                     None => reader,
                 };
                 self.arm_statement(arm, payload);
@@ -815,6 +814,7 @@ impl<'a> Writer<'a> {
         let arm = ArmHead {
             field,
             labels: labels.to_vec(),
+            after: matches!(payload, Payload::After),
             occurs,
         };
         let place = self.record_of((!discarded).then_some(def));
@@ -835,10 +835,9 @@ impl<'a> Writer<'a> {
                 return;
             }
             Payload::After | Payload::Inline => {
-                let after = matches!(payload, Payload::After);
                 self.frames.push(Frame::Chain(Chain {
                     prefixes: Vec::new(),
-                    sink: Sink::Arm { arm, keys, after },
+                    sink: Sink::Arm { arm, keys },
                     place,
                     want,
                 }));
@@ -867,6 +866,7 @@ impl<'a> Writer<'a> {
         self.push(Statement::Arm(Arm {
             field: arm.field,
             labels: arm.labels,
+            after: arm.after,
             occurs: arm.occurs,
             payload,
         }));

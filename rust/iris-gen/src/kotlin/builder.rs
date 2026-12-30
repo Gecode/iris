@@ -224,12 +224,14 @@ impl Writer {
             .iter()
             .map(|label| Node::Atom(quoted(label)))
             .collect();
-        if labels.len() != 1 {
+        if arm.after {
+            labels = vec![self.call("after", labels)];
+        } else if labels.len() != 1 {
             labels = vec![self.call("labels", labels)];
         }
         arguments.extend(labels.into_iter().map(Argument::from));
         let occurs = arm.occurs.map(|occurs| Argument::from(self.node(occurs)));
-        let (opening, body) = match split_payload(arm.payload) {
+        let (opening, body) = match split_payload(arm.payload, arm.after) {
             Ok(payload) => payload,
             Err(payload) => {
                 arguments.push(self.node(payload).into());
@@ -243,15 +245,11 @@ impl Writer {
             }
         };
         let opening = match opening {
-            PayloadOpening::Block => None,
             PayloadOpening::Keyed(keys) => {
                 let keys = self.node(keys);
                 Some(self.call("keyed", vec![keys]))
             }
-            PayloadOpening::After(reader) => {
-                let reader = self.opening(reader);
-                Some(self.call("after", reader.into_iter().collect()))
-            }
+            PayloadOpening::Reader(calls) => self.opening(calls),
         };
         arguments.extend(opening.map(Argument::from));
         arguments.extend(occurs);
@@ -599,26 +597,27 @@ fn ends_in_block(reader: &tree::Node) -> bool {
 
 /// What is between the label of an arm and its block.
 enum PayloadOpening {
-    Block,
+    /// `keyed` over a range.
     Keyed(tree::Node),
-    After(Vec<(&'static str, Vec<tree::Node>)>),
+    /// The calls around the block of a reader, of which there can be none.
+    Reader(Vec<(&'static str, Vec<tree::Node>)>),
 }
 
-/// `payload` without its block, if it has one.
-fn split_payload(payload: tree::Node) -> Result<(PayloadOpening, Body), tree::Node> {
+/// `payload` without its block, if it has one that an arm can take. Only an arm
+/// whose label is `after` takes arrays and lines around it.
+fn split_payload(payload: tree::Node, after: bool) -> Result<(PayloadOpening, Body), tree::Node> {
+    if after {
+        return split_block(payload).map(|(calls, body)| (PayloadOpening::Reader(calls), body));
+    }
     let tree::Node::Call(name, mut arguments) = payload else {
         return Err(payload);
     };
     match (name, arguments.pop()) {
-        ("block", Some(tree::Node::Body(body))) => Ok((PayloadOpening::Block, body)),
+        ("block", Some(tree::Node::Body(body))) => Ok((PayloadOpening::Reader(Vec::new()), body)),
         ("keyed", Some(tree::Node::Body(body))) => {
             let keys = arguments.pop().expect("the range of the keys");
             Ok((PayloadOpening::Keyed(keys), body))
         }
-        ("after", Some(reader)) => match split_block(reader) {
-            Ok((calls, body)) => Ok((PayloadOpening::After(calls), body)),
-            Err(reader) => Err(tree::Node::Call(name, vec![reader])),
-        },
         (_, last) => {
             arguments.extend(last);
             Err(tree::Node::Call(name, arguments))

@@ -4,6 +4,7 @@
 
 package dev.gecode.iris.kotlin.build
 
+import dev.gecode.iris.build.AfterLabels
 import dev.gecode.iris.build.BigIntExpr
 import dev.gecode.iris.build.BigIntOperand
 import dev.gecode.iris.build.BigIntRange
@@ -428,6 +429,9 @@ public fun untilEof(): Until = Iris.untilEof()
 /** The labels of an arm that has several: `"SIZE" | "DIM"`. */
 public fun labels(vararg labels: String): Labels = Iris.labels(*labels)
 
+/** The label or labels of an arm that reads from the next line on: `after "LABEL"`. */
+public fun after(vararg labels: String): AfterLabels = Iris.after(*labels)
+
 /** For an arm whose section may be missing. Its fields are nullable. */
 public fun optional(): Occurs = Iris.optional()
 
@@ -436,9 +440,6 @@ public fun many(): Occurs = Iris.many()
 
 /** For an arm whose section must be there if [condition] holds. Its fields are nullable. */
 public fun requiredWhen(condition: BoolOperand): Occurs = Iris.requiredWhen(condition)
-
-/** A payload on the lines after the label: `after "LABEL" reader`. */
-public fun <K : ValueKind> after(reader: Reader<K>): Payload<K> = Iris.after(reader)
 
 /** The payload of sections that each carry a key: `"LABEL" keyed 1..n of reader`. */
 public fun <K : ValueKind> keyed(keys: IntRange, payload: ScalarPayload<K>): Payload<K> =

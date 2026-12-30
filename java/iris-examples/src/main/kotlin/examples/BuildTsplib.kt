@@ -64,22 +64,22 @@ val tsplib: Spec = irisSpec {
         arm(displayType, "DISPLAY_DATA_TYPE :", word(), optional())
         arm(
             nodes.all,
-            "NODE_COORD_SECTION",
-            after(keyed(n, by = nodes.id, from = 1)),
+            after("NODE_COORD_SECTION"),
+            keyed(n, by = nodes.id, from = 1),
             requiredWhen(metric ne "EXPLICIT"),
         ) {
             point(nodes, coordinate)
         }
         arm(
             weights,
-            "EDGE_WEIGHT_SECTION",
-            after(matrix(n, n, atLeast(0)).layout(packing)),
+            after("EDGE_WEIGHT_SECTION"),
+            matrix(n, n, atLeast(0)).layout(packing),
             requiredWhen(metric eq "EXPLICIT"),
         )
         arm(
             display.all,
-            "DISPLAY_DATA_SECTION",
-            after(keyed(n, by = display.id, from = 1)),
+            after("DISPLAY_DATA_SECTION"),
+            keyed(n, by = display.id, from = 1),
             optional(),
         ) {
             point(display, float())

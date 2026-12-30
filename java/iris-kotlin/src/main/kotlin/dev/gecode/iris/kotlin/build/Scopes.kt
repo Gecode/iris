@@ -2,6 +2,7 @@
 
 package dev.gecode.iris.kotlin.build
 
+import dev.gecode.iris.build.AfterLabels
 import dev.gecode.iris.build.BigIntParam
 import dev.gecode.iris.build.BoolOperand
 import dev.gecode.iris.build.Capture
@@ -360,6 +361,39 @@ public class SectionsScope internal constructor() : Scope() {
         arm(field, labels, opening.payload(body), occurs)
     }
 
+    /** Reads the lines after a label into a field: `field: after "LABEL" reader`. */
+    public fun <K : ValueKind> arm(
+        field: Entry<K, *, *>,
+        labels: AfterLabels,
+        reader: Reader<out K>,
+        occurs: Occurs? = null,
+    ) {
+        require()
+        if (occurs == null) Iris.arm(field, labels, reader)
+        else Iris.arm(field, labels, occurs, reader)
+    }
+
+    /** Reads the lines after a label as a record: `field: after "LABEL" { ... }`. */
+    public fun arm(
+        field: Entry<in ValueKind.Record, *, *>,
+        labels: AfterLabels,
+        occurs: Occurs? = null,
+        body: StatementScope.() -> Unit,
+    ) {
+        arm(field, labels, block(body), occurs)
+    }
+
+    /** Reads the lines after a label with the block that [opening] takes. */
+    public fun <S : Scope> arm(
+        field: Entry<in ValueKind.Record, *, *>,
+        labels: AfterLabels,
+        opening: ReaderOpening<S>,
+        occurs: Occurs? = null,
+        body: S.() -> Unit,
+    ) {
+        arm(field, labels, opening.reader(body), occurs)
+    }
+
     /**
      * Reads the section with a label and does not keep it: `_: "LABEL" payload`. The handles of the
      * fields in it have paths that start at the record that it reads.
@@ -411,6 +445,32 @@ public class SectionsScope internal constructor() : Scope() {
         body: S.() -> Unit,
     ) {
         discardArm(labels, opening.payload(body), occurs)
+    }
+
+    /** Reads the lines after a label and does not keep them: `_: after "LABEL" reader`. */
+    public fun discardArm(labels: AfterLabels, reader: Reader<*>, occurs: Occurs? = null) {
+        require()
+        if (occurs == null) Iris.discardArm(labels, reader)
+        else Iris.discardArm(labels, occurs, reader)
+    }
+
+    /** Reads the lines after a label as a record and does not keep it. */
+    public fun discardArm(
+        labels: AfterLabels,
+        occurs: Occurs? = null,
+        body: StatementScope.() -> Unit,
+    ) {
+        discardArm(labels, block(body), occurs)
+    }
+
+    /** Reads the lines after a label, with a block, and does not keep them. */
+    public fun <S : Scope> discardArm(
+        labels: AfterLabels,
+        opening: ReaderOpening<S>,
+        occurs: Occurs? = null,
+        body: S.() -> Unit,
+    ) {
+        discardArm(labels, opening.reader(body), occurs)
     }
 }
 

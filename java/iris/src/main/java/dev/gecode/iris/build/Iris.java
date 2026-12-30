@@ -1516,7 +1516,7 @@ public final class Iris {
    */
   public static <K extends ValueKind> void arm(
       Entry<K, ?, ?> field, String label, Payload<? extends K> payload) {
-    section(handle(field), labels(label), null, payload);
+    section(handle(field), labels(label).text(), null, payload);
   }
 
   /**
@@ -1529,7 +1529,21 @@ public final class Iris {
    */
   public static <K extends ValueKind> void arm(
       Entry<K, ?, ?> field, Labels labels, Payload<? extends K> payload) {
-    section(handle(field), labels, null, payload);
+    section(handle(field), labels.text(), null, payload);
+  }
+
+  /**
+   * Reads a section that occurs once into a field, from the line after its label on: {@code name:
+   * after "label" reader}.
+   *
+   * @param <K> the kind of its values
+   * @param field the handle of the field
+   * @param labels the labels, as {@link #after after} makes them
+   * @param reader reads the lines after the label's line
+   */
+  public static <K extends ValueKind> void arm(
+      Entry<K, ?, ?> field, AfterLabels labels, Reader<? extends K> reader) {
+    section(handle(field), labels.text(), null, reader);
   }
 
   /**
@@ -1543,7 +1557,7 @@ public final class Iris {
    */
   public static <K extends ValueKind> void arm(
       Entry<K, ?, ?> field, String label, Occurs occurs, Payload<? extends K> payload) {
-    section(handle(field), labels(label), occurs, payload);
+    section(handle(field), labels(label).text(), occurs, payload);
   }
 
   /**
@@ -1557,7 +1571,22 @@ public final class Iris {
    */
   public static <K extends ValueKind> void arm(
       Entry<K, ?, ?> field, Labels labels, Occurs occurs, Payload<? extends K> payload) {
-    section(handle(field), labels, occurs, payload);
+    section(handle(field), labels.text(), occurs, payload);
+  }
+
+  /**
+   * Reads a section into a field, from the line after its label on: {@code optional name: after
+   * "label" reader}.
+   *
+   * @param <K> the kind of its values
+   * @param field the handle of the field
+   * @param labels the labels, as {@link #after after} makes them
+   * @param occurs how often the section occurs
+   * @param reader reads the lines after the label's line
+   */
+  public static <K extends ValueKind> void arm(
+      Entry<K, ?, ?> field, AfterLabels labels, Occurs occurs, Reader<? extends K> reader) {
+    section(handle(field), labels.text(), occurs, reader);
   }
 
   /**
@@ -1567,7 +1596,7 @@ public final class Iris {
    * @param payload reads what follows the label
    */
   public static void discardArm(String label, Payload<?> payload) {
-    section(null, labels(label), null, payload);
+    section(null, labels(label).text(), null, payload);
   }
 
   /**
@@ -1577,7 +1606,18 @@ public final class Iris {
    * @param payload reads what follows the label
    */
   public static void discardArm(Labels labels, Payload<?> payload) {
-    section(null, labels, null, payload);
+    section(null, labels.text(), null, payload);
+  }
+
+  /**
+   * Reads a section that occurs once and that the result does not keep, from the line after its
+   * label on: {@code _: after "label" reader}.
+   *
+   * @param labels the labels, as {@link #after after} makes them
+   * @param reader reads the lines after the label's line
+   */
+  public static void discardArm(AfterLabels labels, Reader<?> reader) {
+    section(null, labels.text(), null, reader);
   }
 
   /**
@@ -1588,7 +1628,7 @@ public final class Iris {
    * @param payload reads what follows the label
    */
   public static void discardArm(String label, Occurs occurs, Payload<?> payload) {
-    section(null, labels(label), occurs, payload);
+    section(null, labels(label).text(), occurs, payload);
   }
 
   /**
@@ -1599,11 +1639,23 @@ public final class Iris {
    * @param payload reads what follows the label
    */
   public static void discardArm(Labels labels, Occurs occurs, Payload<?> payload) {
-    section(null, labels, occurs, payload);
+    section(null, labels.text(), occurs, payload);
+  }
+
+  /**
+   * Reads a section that the result does not keep, from the line after its label on: {@code
+   * optional _: after "label" reader}.
+   *
+   * @param labels the labels, as {@link #after after} makes them
+   * @param occurs how often the section occurs
+   * @param reader reads the lines after the label's line
+   */
+  public static void discardArm(AfterLabels labels, Occurs occurs, Reader<?> reader) {
+    section(null, labels.text(), occurs, reader);
   }
 
   private static void section(
-      @Nullable Handle field, Labels labels, @Nullable Occurs occurs, Payload<?> payload) {
+      @Nullable Handle field, String labels, @Nullable Occurs occurs, Payload<?> payload) {
     StackTraceElement site = Site.caller();
     Block block = open(Takes.ARMS, "an arm", site);
     String name = field == null ? "_" : block.fieldName(field, site);
@@ -1612,14 +1664,8 @@ public final class Iris {
     if (occurs != null) {
       occurs.write(block, site);
     }
-    block.text(name + ": ");
-    if (payload instanceof Payload.After<?>(Reader<?> reader)) {
-      block.text("after " + labels.text() + " ");
-      reader.body.write(block, place, site);
-    } else {
-      block.text(labels.text() + " ");
-      payload(block, place, payload, " default ", Level.ATOM, site);
-    }
+    block.text(name + ": " + labels + " ");
+    payload(block, place, payload, " default ", Level.ATOM, site);
     if (field != null) {
       block.field(field, site);
     }
@@ -1646,7 +1692,6 @@ public final class Iris {
         block.text(" of ");
         payload(block, place, element, marker, level, site);
       }
-      case Payload.After<?> after -> throw new IllegalStateException("not reachable: " + after);
     }
   }
 
@@ -1657,6 +1702,16 @@ public final class Iris {
    */
   public static Labels labels(String... labels) {
     return new Labels(List.of(labels));
+  }
+
+  /**
+   * {@return the label or labels of an arm that reads from the line after the label's line on:
+   * {@code after "label"}}
+   *
+   * @param labels the labels
+   */
+  public static AfterLabels after(String... labels) {
+    return new AfterLabels(labels(labels));
   }
 
   /** {@return {@code optional}: a section that can be missing} */
@@ -1677,16 +1732,6 @@ public final class Iris {
    */
   public static Occurs requiredWhen(BoolOperand condition) {
     return Occurs.when(condition);
-  }
-
-  /**
-   * {@return what an arm reads from the line after its label on: {@code after "label" reader}}
-   *
-   * @param <K> the kind of value it reads
-   * @param reader reads the lines
-   */
-  public static <K extends ValueKind> Payload<K> after(Reader<K> reader) {
-    return new Payload.After<>(reader);
   }
 
   /**

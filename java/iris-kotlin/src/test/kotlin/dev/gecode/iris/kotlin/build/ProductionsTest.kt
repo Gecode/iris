@@ -430,16 +430,16 @@ class ProductionsTest {
                 arm(optional(recordField("data")), "DATA", requiredWhen(n gt 0)) {
                     read(optionalInt1("data.values"), array(n, int()))
                 }
-                arm(stringField("tail"), "TAIL", after(line(raw())))
+                arm(stringField("tail"), after("TAIL"), line(raw()))
                 arm(optionalInt1("slot"), "SLOT", keyed(1..n, int()))
                 arm(int1("full"), "FULL", keyed(1..n, int().withDefault(7)))
                 arm(optionalRecord1("rows"), "ROW", keyed(1..n)) {
                     read(optionalInt1("rows.a"), int())
                 }
-                arm(record1("lines"), "LINES", after(array(2).line())) {}
-                arm(recordField("either"), labels("ONE", "UN"), after()) {}
-                arm(variantField("kind"), "KIND", after(choice())) { whenToken("a", "a") {} }
-                arm(intMatrix1("cells"), "CELLS", after(matrix(1, 2, int())), many())
+                arm(record1("lines"), after("LINES"), array(2).line()) {}
+                arm(recordField("either"), after("ONE", "UN")) {}
+                arm(variantField("kind"), after("KIND"), choice()) { whenToken("a", "a") {} }
+                arm(intMatrix1("cells"), after("CELLS"), matrix(1, 2, int()), many())
             }
         }
     }
@@ -461,10 +461,10 @@ class ProductionsTest {
             sections(untilEof()) {
                 discardArm("TYPE", word())
                 discardArm("MORE", word(), many())
-                discardArm(labels("BOX", "BAG"), after(array(2, int())), optional())
+                discardArm(after("BOX", "BAG"), array(2, int()), optional())
                 discardArm("DROP") {}
                 discardArm(labels("D", "E"), many()) {}
-                discardArm("LAST", after()) {}
+                discardArm(after("LAST")) {}
             }
         }
     }

@@ -34,8 +34,8 @@ public final class BuildNonogram {
         () -> {
           arm(width, labels("width", "columns"), size);
           arm(height, labels("height", "rows"), size);
-          arm(rows, "rows", after(array(height, line(openArray(atLeast(0))))));
-          arm(cols, "columns", after(array(width, line(openArray(atLeast(0))))));
+          arm(rows, after("rows"), array(height, line(openArray(atLeast(0)))));
+          arm(cols, after("columns"), array(width, line(openArray(atLeast(0)))));
         });
     check(height.le(lit(1_000_000).div(width)), "board too large");
     checkClues(rows, "bad row clues");

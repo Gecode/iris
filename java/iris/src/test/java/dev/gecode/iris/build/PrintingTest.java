@@ -411,7 +411,7 @@ class PrintingTest {
                     "DATA",
                     requiredWhen(n.gt(0)),
                     block(() -> read(optionalInt1("data.values"), array(n, intType()))));
-                arm(stringField("tail"), "TAIL", after(line(raw())));
+                arm(stringField("tail"), after("TAIL"), line(raw()));
                 arm(optionalInt1("slot"), "SLOT", keyed(range(1, n), intType()));
                 arm(int1("full"), "FULL", keyed(range(1, n), intType().withDefault(7)));
                 arm(
@@ -420,8 +420,8 @@ class PrintingTest {
                     keyed(range(1, n), () -> read(optionalInt1("rows.a"), intType())));
                 discardArm("TYPE", word());
                 discardArm("MORE", many(), word());
-                discardArm(labels("BOX", "BAG"), optional(), after(array(2, intType())));
-                arm(intMatrix1("cells"), "CELLS", many(), after(matrix(1, 2, intType())));
+                discardArm(after("BOX", "BAG"), optional(), array(2, intType()));
+                arm(intMatrix1("cells"), after("CELLS"), many(), matrix(1, 2, intType()));
               };
           sections(until("END"), skipOther(), arms);
         });

@@ -175,7 +175,7 @@ class ReadingTest {
                 untilEof(),
                 () -> {
                   arm(o, "O", optional(), intType());
-                  arm(xs, "XS", optional(), after(array(2, intType())));
+                  arm(xs, after("XS"), optional(), array(2, intType()));
                   arm(
                       optionalRecord1("rows"),
                       "ROW",
@@ -201,16 +201,15 @@ class ReadingTest {
             sections(
                 untilEof(),
                 () -> {
-                  arm(xs, "XS", optional(), after(array(2, intType())));
+                  arm(xs, after("XS"), optional(), array(2, intType()));
                   arm(
                       optional(recordField("box")),
-                      "BOX",
+                      after("BOX"),
                       optional(),
-                      after(
-                          block(() -> {
-                            read(grid, array(1, array(2, floatType())));
-                            read(names, array(1, word()));
-                          })));
+                      block(() -> {
+                        read(grid, array(1, array(2, floatType())));
+                        read(names, array(1, word()));
+                      }));
                 }));
     Data none = spec.read("");
     assertNull(none.get(xs));
@@ -424,7 +423,7 @@ class ReadingTest {
           arm(tags, "TAG", many(), word());
           arm(weights, "W", keyed(range(1, 2), intType().withDefault(1)));
           arm(slots, "S", keyed(range(1, 2), intType()));
-          arm(optionalRecord1("rows.tail"), "TAIL", optional(), after(block(tail)));
+          arm(optionalRecord1("rows.tail"), after("TAIL"), optional(), block(tail));
         };
     Runnable inner =
         () -> {

@@ -160,7 +160,7 @@ class CallSitesTest {
         rejects {
             sections(untilEof()) {
                 next()
-                arm(record1("r"), "R", after(array(nowhere).line())) {}
+                arm(record1("r"), after("R"), array(nowhere).line()) {}
             }
         }
         rejects {

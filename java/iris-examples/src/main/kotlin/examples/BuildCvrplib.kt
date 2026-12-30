@@ -51,8 +51,8 @@ val cvrplib: Spec = irisSpec {
         arm(displayType, "DISPLAY_DATA_TYPE :", word(), optional())
         arm(
             nodes,
-            "NODE_COORD_SECTION",
-            after(keyed(n, by = nodeId, from = 1)),
+            after("NODE_COORD_SECTION"),
+            keyed(n, by = nodeId, from = 1),
             requiredWhen(metric eq "EUC_2D"),
         ) {
             read(nodeId, int())
@@ -61,15 +61,15 @@ val cvrplib: Spec = irisSpec {
         }
         arm(
             weights,
-            "EDGE_WEIGHT_SECTION",
-            after(matrix(n, n, atLeast(0)).layout(packing)),
+            after("EDGE_WEIGHT_SECTION"),
+            matrix(n, n, atLeast(0)).layout(packing),
             requiredWhen(metric eq "EXPLICIT"),
         )
-        arm(demands, "DEMAND_SECTION", after(keyed(n, by = demandId, from = 1))) {
+        arm(demands, after("DEMAND_SECTION"), keyed(n, by = demandId, from = 1)) {
             read(demandId, int())
             read(amount, atLeast(0))
         }
-        arm(depots, "DEPOT_SECTION", after(arrayUntil(-1, 1..n)))
+        arm(depots, after("DEPOT_SECTION"), arrayUntil(-1, 1..n))
     }
     check(over(demands).all { it[amount] le capacity }, "demand over capacity")
     check((size(depots) gt 0) and distinct(depots), "need distinct depots")

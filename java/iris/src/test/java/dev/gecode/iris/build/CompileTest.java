@@ -316,10 +316,12 @@ class CompileTest {
               IntExpr mixed = lit(1).plus(lit(1.5));
               BoolExpr kinds = intField("a").eq(stringField("b"));
               check(intField("a"), "an int is no condition");
+              arm(intField("a"), after("A"), intType().withDefault(1));
+              arm(record1("b"), after("B"), keyed(range(1, 2), () -> {}));
             }
             """);
     assertEquals(
-        List.of(3L, 4L, 5L, 6L, 7L, 8L, 9L, 10L, 11L, 12L, 13L, 14L),
+        List.of(3L, 4L, 5L, 6L, 7L, 8L, 9L, 10L, 11L, 12L, 13L, 14L, 15L, 16L),
         List.copyOf(errors.keySet()),
         errors.toString());
     Map<Long, List<String>> expected = new LinkedHashMap<>();

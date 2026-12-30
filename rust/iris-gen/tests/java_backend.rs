@@ -264,7 +264,7 @@ fn sections() {
                 "      arm(notes, \"N\", many(), intType());",
                 "      arm(w, \"W\", intType().withDefault(3));",
                 "      arm(k, \"K\", requiredWhen(n.gt(1)), intType());",
-                "      arm(pts, \"P\", after(array(n, line(intType()))));",
+                "      arm(pts, after(\"P\"), array(n, line(intType())));",
                 "      discardArm(\"Z\", word());",
                 "    });",
             ],

@@ -140,6 +140,8 @@ pub(crate) struct Arm {
     /// The handle, or `None` for `_`.
     pub(crate) field: Option<Node>,
     pub(crate) labels: Vec<String>,
+    /// Whether the payload starts on the line after the label: `after`.
+    pub(crate) after: bool,
     /// How often the section occurs, unless it is once.
     pub(crate) occurs: Option<Node>,
     pub(crate) payload: Node,

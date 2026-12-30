@@ -31,8 +31,8 @@ private class Closed<S : Scope>(val make: (S.() -> Unit) -> Reader<ValueKind.Rec
 }
 
 /**
- * What stands between the label of an arm and its block, as [after] and [keyed] make it. The block
- * has the statements of [S].
+ * What stands between the label of an arm and its block, as [keyed] over a range makes it. The
+ * block has the statements of [S].
  *
  * @see SectionsScope.arm
  */
@@ -136,14 +136,6 @@ public fun keyed(count: IntOperand, by: IntField<*>, from: Long): ReaderOpening<
 /** Rows by their number, a fixed number of them. */
 public fun keyed(count: Long, by: IntField<*>, from: Long): ReaderOpening<StatementScope> =
     outermost.keyed(count, by, from)
-
-/** The payload of an arm that begins on the line after its label: `after "LABEL" { ... }`. */
-public fun after(): ArmOpening<StatementScope> = ArmOpening { Iris.after(block(it)) }
-
-/** The payload of an arm that begins after its label: `after "LABEL" [n] line { ... }`. */
-public fun <S : Scope> after(opening: ReaderOpening<S>): ArmOpening<S> = ArmOpening {
-    Iris.after(opening.reader(it))
-}
 
 /** The payload of an arm whose sections each carry a key: `"LABEL" keyed 1..n of { ... }`. */
 public fun keyed(keys: IntRange): ArmOpening<StatementScope> = ArmOpening {

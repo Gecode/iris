@@ -141,4 +141,18 @@ class CompileTest {
             "none of the following candidates is applicable",
         )
     }
+
+    /** `label: after "R" int default 1`: a reader without a default follows `after`. */
+    @Test
+    fun anArmTakesOnlyAReaderAfterAfter() {
+        val message = "none of the following candidates is applicable"
+        assertStatementFails(
+            "sections(untilEof()) { arm(n, after(\"N\"), int().withDefault(1)) }",
+            message,
+        )
+        assertStatementFails(
+            "sections(untilEof()) { arm(record1(\"r\"), after(\"R\"), keyed(1..2)) {} }",
+            message,
+        )
+    }
 }

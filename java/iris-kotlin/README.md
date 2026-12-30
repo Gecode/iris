@@ -237,8 +237,7 @@ declarations.
 
 - **Blocks are last lambdas.** What stands between the field and the block is an
   opening: `read(jobs, array(n).line()) { ... }` is `jobs: [n] line { ... }`, and
-  `choice()`, `keyed(n, by = id, from = 1)` and, for an arm, `after(...)` make
-  others. Readers without a block are values, as in Java:
+  `choice()` and `keyed(n, by = id, from = 1)` make others. Readers without a block are values, as in Java:
   `read(xs, array(n, int()))`.
 - **Each block has the statements of its receiver.** `irisSpec` has a
   `SpecScope`, a record's block a `StatementScope`, `sections` a

@@ -112,19 +112,19 @@ public final class BuildTsplib {
           arm(displayType, "DISPLAY_DATA_TYPE :", optional(), word());
           arm(
               nodes.all(),
-              "NODE_COORD_SECTION",
+              after("NODE_COORD_SECTION"),
               requiredWhen(metric.ne("EXPLICIT")),
-              after(points(nodes, coordinate)));
+              points(nodes, coordinate));
           arm(
               weights,
-              "EDGE_WEIGHT_SECTION",
+              after("EDGE_WEIGHT_SECTION"),
               requiredWhen(metric.eq("EXPLICIT")),
-              after(matrix(n, n, atLeast(0)).layout(packing)));
+              matrix(n, n, atLeast(0)).layout(packing));
           arm(
               display.all(),
-              "DISPLAY_DATA_SECTION",
+              after("DISPLAY_DATA_SECTION"),
               optional(),
-              after(points(display, floatType())));
+              points(display, floatType()));
         });
   }
 

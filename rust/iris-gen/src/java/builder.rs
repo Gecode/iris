@@ -191,7 +191,9 @@ fn statement(statement: tree::Statement) -> Statement {
                 .iter()
                 .map(|label| Node::Atom(quoted(label)))
                 .collect();
-            if labels.len() != 1 {
+            if arm.after {
+                labels = vec![Node::call("after", labels)];
+            } else if labels.len() != 1 {
                 labels = vec![Node::call("labels", labels)];
             }
             let mut arguments: Vec<Node> = arm.field.into_iter().map(node).collect();

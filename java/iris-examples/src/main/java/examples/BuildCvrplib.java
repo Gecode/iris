@@ -91,36 +91,34 @@ public final class BuildCvrplib {
           arm(displayType, "DISPLAY_DATA_TYPE :", optional(), word());
           arm(
               nodes,
-              "NODE_COORD_SECTION",
+              after("NODE_COORD_SECTION"),
               requiredWhen(metric.eq("EUC_2D")),
-              after(
-                  keyed(
-                      n,
-                      nodeId,
-                      1,
-                      () -> {
-                        read(nodeId, intType());
-                        read(x, coordinate);
-                        read(y, coordinate);
-                      })));
+              keyed(
+                  n,
+                  nodeId,
+                  1,
+                  () -> {
+                    read(nodeId, intType());
+                    read(x, coordinate);
+                    read(y, coordinate);
+                  }));
           arm(
               weights,
-              "EDGE_WEIGHT_SECTION",
+              after("EDGE_WEIGHT_SECTION"),
               requiredWhen(metric.eq("EXPLICIT")),
-              after(matrix(n, n, atLeast(0)).layout(packing)));
+              matrix(n, n, atLeast(0)).layout(packing));
           arm(
               demands,
-              "DEMAND_SECTION",
-              after(
-                  keyed(
-                      n,
-                      demandId,
-                      1,
-                      () -> {
-                        read(demandId, intType());
-                        read(amount, atLeast(0));
-                      })));
-          arm(depots, "DEPOT_SECTION", after(arrayUntil(-1, range(1, n))));
+              after("DEMAND_SECTION"),
+              keyed(
+                  n,
+                  demandId,
+                  1,
+                  () -> {
+                    read(demandId, intType());
+                    read(amount, atLeast(0));
+                  }));
+          arm(depots, after("DEPOT_SECTION"), arrayUntil(-1, range(1, n)));
         });
     check(over(demands).all(d -> d.get(amount).le(capacity)), "demand over capacity");
     check(size(depots).gt(0).and(distinct(depots)), "need distinct depots");
