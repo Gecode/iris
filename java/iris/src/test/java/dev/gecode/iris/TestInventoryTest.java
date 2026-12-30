@@ -28,6 +28,9 @@ class TestInventoryTest {
   private static final Pattern INCLUDED = Pattern.compile("\"([a-z-]+)\"");
   private static final Pattern TASK = Pattern.compile("v1-0[4-7][0-9]|v1-03[89]");
 
+  /** The listed sources of a live module that stay in the tree, out of its build. */
+  private static final Set<String> KEPT = Set.of("java/iris-examples/src/main/kotlin");
+
   private static Path repository() {
     return Path.of(System.getProperty("iris.repository"));
   }
@@ -84,6 +87,11 @@ class TestInventoryTest {
   }
 
   @Test
+  void everyKeptSourceDirectoryIsListed() throws IOException {
+    assertTrue(families().keySet().containsAll(KEPT), KEPT.toString());
+  }
+
+  @Test
   void everyFamilyNamesItsTaskAndReplacement() throws IOException {
     for (Map.Entry<?, ?> entry : families().entrySet()) {
       String path = (String) entry.getKey();
@@ -99,13 +107,16 @@ class TestInventoryTest {
     }
   }
 
-  /** Checks that a suspended module is still in the tree and that a removed test is gone. */
+  /**
+   * Checks that a suspended module or source directory is still in the tree and that a removed test
+   * is gone.
+   */
   private static void assertGone(String path) throws IOException {
     int hash = path.indexOf('#');
     if (hash < 0) {
       Path target = repository().resolve(path);
-      boolean module = path.split("/").length == 2;
-      assertEquals(module, module ? Files.isDirectory(target) : Files.exists(target), path);
+      boolean kept = path.split("/").length == 2 || KEPT.contains(path);
+      assertEquals(kept, kept ? Files.isDirectory(target) : Files.exists(target), path);
       return;
     }
     String source = Files.readString(repository().resolve(path.substring(0, hash)), UTF_8);

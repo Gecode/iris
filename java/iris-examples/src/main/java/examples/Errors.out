@@ -1,7 +1,7 @@
-E-EXPECTED-VALUE
+E-INPUT-BOUNDS
 true
-expected an int in -3..3, found '4'
 2 3
-repeat [1 of 1] > clause
-the input does not match
-formats/dimacs-cnf/cases/literal-out-of-range/input.txt:2:3: expected an int in -3..3, found '4'
+the input does not match at clauses[0][1]: 4 is out of range
+E-INPUT-BOUNDS: 4 is out of range at formats/dimacs-cnf/cases/literal-out-of-range/input.txt:2:3 (clauses[0][1])
+a check failed at jobs[0].steps[1].machine: a job uses a machine twice
+the read exceeded its maximum of work, 1 units

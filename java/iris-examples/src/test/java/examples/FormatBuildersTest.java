@@ -1,9 +1,12 @@
 package examples;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.gecode.iris.build.Iris;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -14,84 +17,128 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-import org.junit.jupiter.api.DynamicTest;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.TestFactory;
+import org.junit.jupiter.api.function.Executable;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.FieldSource;
 
 /**
- * Runs every case of every format through the conformance runner with {@link FormatBuilderDriver},
- * once for the Java builders and once for the Kotlin ones, so that each builder reads what the
- * format's {@code .iris} file reads, errors included.
+ * Checks the hand-written builder of every format against the format's reader spec: every case
+ * gives the same document through the conformance runner and {@link FormatBuilderDriver}, and the
+ * two specs are the same syntax tree.
  */
 class FormatBuildersTest {
+  static final List<String> LANGUAGES = FormatBuilder.LANGUAGES;
+
   private static final Path REPOSITORY = Path.of(System.getProperty("iris.repository", ""));
   private static final Path SOURCES = Path.of(System.getProperty("iris.examples", ""));
   private static final String CLASS_PATH = System.getProperty("iris.testClasspath", "");
 
   private static final Pattern SUMMARY =
-      Pattern.compile("^Summary: total=(\\d+) pass=(\\d+)", Pattern.MULTILINE);
+      Pattern.compile("^Summary: total=(\\d+) pass=(\\d+)(.*)$", Pattern.MULTILINE);
 
-  @TestFactory
-  Stream<DynamicTest> everyCaseReadsWithEachBuilder() {
-    return FormatBuilderDriver.LANGUAGES.stream()
-        .flatMap(language ->
-            FormatBuilderDriver.FORMATS.stream()
-                .map(format ->
-                    DynamicTest.dynamicTest(
-                        language + " " + format, () -> check(language, format))));
+  @TempDir Path scratch;
+
+  @ParameterizedTest
+  @FieldSource("LANGUAGES")
+  void everyCaseReadsWithItsBuilder(String language) throws IOException, InterruptedException {
+    List<Executable> checks = new ArrayList<>();
+    int cases = 0;
+    for (FormatBuilder builder : FormatBuilder.all(language)) {
+      int expected =
+          names(REPOSITORY.resolve("formats").resolve(builder.format() + "/cases")).size();
+      Output report =
+          conformance(
+              "run",
+              "--version",
+              "1.0",
+              "--driver",
+              driverCommand(language, builder.format()),
+              REPOSITORY.resolve("formats").resolve(builder.format()).toString());
+      Matcher summary = SUMMARY.matcher(report.text());
+      assertTrue(summary.find(), () -> "no summary in the report:\n" + report.text());
+      System.out.printf(
+          "%s %s: %s of %d cases pass%n", language, builder.format(), summary.group(2), expected);
+      cases += Integer.parseInt(summary.group(2));
+      List<String> counts = List.of(summary.group(1), summary.group(2));
+      String count = Integer.toString(expected);
+      checks.add(() -> assertEquals(List.of(count, count), counts, report.text()));
+      checks.add(() -> assertFalse(report.text().contains("SKIP"), report.text()));
+      checks.add(() -> assertEquals(0, report.status(), report.text()));
+    }
+    assertAll(checks);
+    System.out.printf(
+        "Format builders: %d formats, %d cases, 0 skipped (%s)%n",
+        FormatBuilder.all(language).size(), cases, language);
   }
 
-  @Test
-  void everyFormatHasBothBuilders() throws IOException {
-    Set<String> formats;
-    try (Stream<Path> entries = Files.list(REPOSITORY.resolve("formats"))) {
-      formats =
+  @ParameterizedTest
+  @FieldSource("LANGUAGES")
+  void everySpecIsTheFormatsSyntaxTree(String language) throws IOException, InterruptedException {
+    List<FormatBuilder> builders = FormatBuilder.all(language);
+    var manifest = new StringBuilder();
+    for (FormatBuilder builder : builders) {
+      String file = builder.format() + ".iris";
+      Path built = scratch.resolve(file);
+      Files.writeString(built, Iris.builder(builder.body()).source());
+      Path original = REPOSITORY.resolve("formats").resolve(builder.format()).resolve(file);
+      manifest.append(original).append('\t').append(built).append('\n');
+    }
+    Path list = scratch.resolve("manifest.tsv");
+    Files.writeString(list, manifest);
+    Output report = conformance("compare", "--version", "1.0", "--manifest", list.toString());
+    assertEquals(0, report.status(), report.text());
+    String summary = "Compare summary: compared=" + builders.size() + " skipped=0 differences=0";
+    assertTrue(report.text().contains(summary), report.text());
+    System.out.println(language + " " + summary);
+  }
+
+  @ParameterizedTest
+  @FieldSource("LANGUAGES")
+  void everyFormatHasABuilderAndEveryBuilderAFormat(String language) throws IOException {
+    List<FormatBuilder> builders = FormatBuilder.all(language);
+    assertEquals(
+        builders.stream().map(FormatBuilder::format).collect(Collectors.toSet()),
+        names(REPOSITORY.resolve("formats")));
+    Set<String> files =
+        builders.stream()
+            .map(FormatBuilder::file)
+            .flatMap(file -> Stream.of(file, file.substring(0, file.indexOf('.')) + ".out"))
+            .collect(Collectors.toSet());
+    try (Stream<Path> entries = Files.list(SOURCES.resolve(language).resolve("examples"))) {
+      assertEquals(
+          files,
           entries
-              .filter(Files::isDirectory)
-              .map(directory -> String.valueOf(directory.getFileName()))
-              .collect(Collectors.toSet());
-    }
-    assertEquals(Set.copyOf(FormatBuilderDriver.FORMATS), formats);
-    for (String format : FormatBuilderDriver.FORMATS) {
-      String name = "Build" + className(format);
-      assertTrue(Files.isRegularFile(SOURCES.resolve("java/examples/" + name + ".java")), name);
-      assertTrue(Files.isRegularFile(SOURCES.resolve("kotlin/examples/" + name + ".kt")), name);
+              .map(entry -> String.valueOf(entry.getFileName()))
+              .filter(name -> name.startsWith("Build"))
+              .collect(Collectors.toSet()));
     }
   }
 
-  private static void check(String language, String format)
-      throws IOException, InterruptedException {
+  /** The names of the subdirectories of {@code directory}. */
+  private static Set<String> names(Path directory) throws IOException {
+    try (Stream<Path> entries = Files.list(directory)) {
+      return entries
+          .filter(Files::isDirectory)
+          .map(entry -> String.valueOf(entry.getFileName()))
+          .collect(Collectors.toSet());
+    }
+  }
+
+  private record Output(int status, String text) {}
+
+  private static Output conformance(String... arguments) throws IOException, InterruptedException {
     List<String> command =
         new ArrayList<>(
-            List.of(
-                "cargo",
-                "run",
-                "--quiet",
-                "--locked",
-                "-p",
-                "gecode-iris-conformance",
-                "--",
-                "run",
-                "--driver",
-                driverCommand(language, format),
-                "--version",
-                "0.1",
-                REPOSITORY.resolve("formats").resolve(format).toString()));
+            List.of("cargo", "run", "--quiet", "--locked", "-p", "gecode-iris-conformance", "--"));
+    command.addAll(List.of(arguments));
     Process process =
         new ProcessBuilder(command)
             .directory(REPOSITORY.resolve("rust").toFile())
             .redirectErrorStream(true)
             .start();
-    String report = new String(process.getInputStream().readAllBytes(), UTF_8);
-    int status = process.waitFor();
-    Matcher summary = SUMMARY.matcher(report);
-    assertTrue(summary.find(), () -> "no summary in the report:\n" + report);
-    int total = Integer.parseInt(summary.group(1));
-    int passed = Integer.parseInt(summary.group(2));
-    System.out.printf("%s %s: %d of %d cases pass%n", language, format, passed, total);
-    assertTrue(total >= 2, () -> format + " has too few cases:\n" + report);
-    assertEquals(total, passed, report);
-    assertEquals(0, status, report);
+    String text = new String(process.getInputStream().readAllBytes(), UTF_8);
+    return new Output(process.waitFor(), text);
   }
 
   /**
@@ -101,17 +148,16 @@ class FormatBuildersTest {
    */
   private static String driverCommand(String language, String format) {
     String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
-    return Stream.of(java, "-cp", CLASS_PATH, "examples.FormatBuilderDriver", language, format)
+    return Stream.of(
+            java,
+            "-XX:TieredStopAtLevel=1",
+            "-XX:+UseSerialGC",
+            "-cp",
+            CLASS_PATH,
+            "examples.FormatBuilderDriver",
+            language,
+            format)
         .map(word -> "'" + word.replace("'", "'\\''") + "'")
         .collect(Collectors.joining(" "));
-  }
-
-  /** {@return the class name part for {@code format}, such as {@code DimacsCnf}} */
-  private static String className(String format) {
-    StringBuilder name = new StringBuilder();
-    for (String word : format.split("-", -1)) {
-      name.append(Character.toUpperCase(word.charAt(0))).append(word.substring(1));
-    }
-    return name.toString();
   }
 }

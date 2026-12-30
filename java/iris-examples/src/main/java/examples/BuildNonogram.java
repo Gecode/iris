@@ -6,78 +6,66 @@ import dev.gecode.iris.Data;
 import dev.gecode.iris.Spec;
 import dev.gecode.iris.build.IntExpr;
 import dev.gecode.iris.build.IntField;
-import dev.gecode.iris.build.RecordName;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Collectors;
 
-/** A nonogram reader: the board size and the clues of each row and column. */
+/**
+ * Reads nonograms: the size of the board, then the clues of each row and column, one line each with
+ * commas between the clues. The sections come in any order, and others are skipped.
+ */
 public final class BuildNonogram {
   public static final IntField<Long> width = int0("width");
   public static final IntField<Long> height = int0("height");
-  public static final IntField<List<long[]>> row = int2("row");
-  public static final IntField<List<long[]>> col = int2("col");
+  public static final IntField<List<long[]>> rows = int2("rows");
+  public static final IntField<List<long[]>> cols = int2("cols");
 
-  // The lines of each kind, which the size check counts.
-  private static final RecordName rows = recordName();
-  private static final RecordName cols = recordName();
-
-  public static final Spec spec =
-      spec(
-          "nonogram",
-          () -> {
-            separators(",");
-            sections(
-                skipOther(),
-                () -> {
-                  arm(pattern("width ", capture(width, atLeast(1))));
-                  arm(pattern("height ", capture(height, atLeast(1))));
-                  arm("rows", () -> clueLines(height, rows, row));
-                  arm("columns", () -> clueLines(width, cols, col));
-                });
-
-            check(
-                height.le(lit(1_000_000).div(width)),
-                "the board must have at most a million fields");
-            check(
-                size(rows.list()).eq(height).and(size(cols.list()).eq(width)),
-                "the numbers of rows and columns differ from the board size");
-            check(zeroStandsAlone(row), "a 0 must be the only clue of its row");
-            check(zeroStandsAlone(col), "a 0 must be the only clue of its column");
-            check(
-                cluesFit(row, width), "the clues of a row do not fit into the width of the board");
-            check(
-                cluesFit(col, height),
-                "the clues of a column do not fit into the height of the board");
-          });
+  public static final Spec spec = spec(BuildNonogram::nonogram);
 
   private BuildNonogram() {}
 
-  /** Reads {@code count} lines of comma-separated clues into {@code clues}. */
-  static void clueLines(IntField<Long> count, RecordName lines, IntField<List<long[]>> clues) {
-    repeat(count, lines, () -> list(clues, atLeast(0).untilEol()));
+  static void nonogram() {
+    separators(",");
+    var size = defineType("Size", atLeast(1));
+    sections(
+        untilEof(),
+        skipOther(),
+        () -> {
+          arm(width, labels("width", "columns"), size);
+          arm(height, labels("height", "rows"), size);
+          arm(rows, "rows", after(array(height, line(openArray(atLeast(0))))));
+          arm(cols, "columns", after(array(width, line(openArray(atLeast(0))))));
+        });
+    check(height.le(lit(1_000_000).div(width)), "board too large");
+    checkClues(rows, "bad row clues");
+    checkClues(cols, "bad column clues");
+    checkFits(rows, width, "row does not fit");
+    checkFits(cols, height, "column does not fit");
   }
 
-  /** A 0 clue says the line is empty, so it must stand alone. */
-  static IntExpr zeroStandsAlone(IntField<List<long[]>> clues) {
-    return count(clues).le(1).or(min(clues).gt(0));
+  /** A line without a block has the single clue 0; any other clue is a block of cells. */
+  private static void checkClues(IntField<List<long[]>> lines, String message) {
+    check(
+        over(lines).all(clues -> size(clues).eq(1).or(size(clues).gt(1).and(min(clues).gt(0)))),
+        message);
   }
 
-  /** The clues and one gap between each pair of them fit into {@code length}. */
-  static IntExpr cluesFit(IntField<List<long[]>> clues, IntField<Long> length) {
-    return sum(clues).plus(count(clues)).minus(1).le(length);
+  /** The blocks of a line fit with a gap between each two. */
+  private static void checkFits(IntField<List<long[]>> lines, IntExpr length, String message) {
+    check(over(lines).all(clues -> sum(clues).plus(size(clues)).minus(1).le(length)), message);
   }
 
   public static void main(String[] args) {
-    Data data = spec.read(Path.of("formats/nonogram/cases/five-by-five/input.txt"));
-    System.out.println(data.get(width) + "x" + data.get(height) + " board");
-    System.out.println("rows: " + rows(data.get(row)));
-    System.out.println("columns: " + rows(data.get(col)));
+    for (String example : List.of("five-by-five", "columns-alias")) {
+      Data data = spec.read(Path.of("formats/nonogram/cases", example, "input.txt"));
+      System.out.printf("%s: %dx%d board%n", example, data.get(width), data.get(height));
+      System.out.println("  rows " + text(data.get(rows)));
+      System.out.println("  columns " + text(data.get(cols)));
+    }
   }
 
-  /** {@code rows} as {@code [[1, 2], [3]]}. */
-  private static String rows(List<long[]> rows) {
-    return rows.stream().map(Arrays::toString).collect(Collectors.joining(", ", "[", "]"));
+  private static String text(List<long[]> lines) {
+    return lines.stream().map(Arrays::toString).collect(Collectors.joining(" "));
   }
 }

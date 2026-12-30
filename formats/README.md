@@ -80,6 +80,13 @@ The library is part of the 1.0 selection: add `../formats` after
 `../conformance/cases/1.0` wherever a command runs the 1.0 suite. Never
 combine it with `conformance/cases/0.1`.
 
+Each language also has a hand-written builder of every format, whose tests run
+these cases through it: the headers in `cpp/examples`, and the programs in
+`java/iris-examples`, `python/examples`, `rust/gecode-iris/examples` and
+`typescript/examples`
+([docs/builders.md](../docs/builders.md#testing-builders)). The Kotlin ones in
+`java/iris-examples` are still Iris 0.1.
+
 ## The Iris 0.1 library
 
 The Iris 0.1 reader specs, their cases and their notes on what 0.1 made

@@ -10,27 +10,24 @@ import java.util.Arrays;
 
 public final class Access {
   public static void main(String[] args) throws IOException {
-    Spec spec = Spec.parse(Files.readAllBytes(Path.of("formats/dimacs-cnf/dimacs-cnf.iris")));
+    String specPath = "formats/dimacs-cnf/dimacs-cnf.iris";
+    Spec spec = Spec.parse(Files.readAllBytes(Path.of(specPath)), specPath);
     Data data = spec.read(Path.of("formats/dimacs-cnf/cases/three-variables/input.txt"));
 
-    for (Data.Entry entry : data.entries()) {
-      Value value = entry.value();
-      System.out.println(entry.name() + " " + value.type().text() + " " + value.depth());
+    Value.RecordValue root = data.root();
+    for (String name : root.names()) {
+      System.out.println(name + " is " + describe(root.get(name)));
     }
-    System.out.println((data.find("clause") != null) + " " + (data.find("model") != null));
 
-    Value clauses = data.get("clause");
-    System.out.println(clauses.size() + " " + clauses.get(1).size());
-    System.out.println(clauses.at(1, 0).asLong());
+    Value.ArrayValue clauses = root.getArray("clauses");
+    System.out.println(clauses.size() + " " + clauses.getArray(1).size());
+    System.out.println(clauses.getArray(1).getLong(0));
     for (int i = 0; i < clauses.size(); i++) {
-      System.out.println("clause " + i + ": " + Arrays.toString(clauses.get(i).ints()));
+      System.out.println("clause " + i + ": " + Arrays.toString(clauses.getArray(i).toIntArray()));
     }
-
-    System.out.println(describe(data.get("vars")));
-    System.out.println(describe(clauses));
 
     try {
-      System.out.println(clauses.asLong());
+      System.out.println(root.getLong("clauses"));
     } catch (IllegalStateException e) {
       System.out.println(e.getMessage());
     }
@@ -39,9 +36,15 @@ public final class Access {
   private static String describe(Value value) {
     return switch (value) {
       case Value.IntValue(long integer) -> "the integer " + integer;
+      case Value.BigIntValue(var integer) -> "the big integer " + integer;
       case Value.FloatValue(double number) -> "the float " + number;
+      case Value.BoolValue(boolean truth) -> "the boolean " + truth;
       case Value.StringValue(String text) -> "the string " + text;
       case Value.ArrayValue array -> "an array of " + array.size();
+      case Value.MatrixValue matrix -> "a matrix of " + matrix.rows() + " rows";
+      case Value.RecordValue fields -> "a record of " + fields.names();
+      case Value.VariantValue variant -> "the arm " + variant.tag();
+      case Value.AbsentValue _ -> "absent";
     };
   }
 }

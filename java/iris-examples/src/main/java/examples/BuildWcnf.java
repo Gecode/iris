@@ -3,11 +3,15 @@ package examples;
 import static dev.gecode.iris.build.Iris.*;
 
 import dev.gecode.iris.Data;
-import dev.gecode.iris.Params;
 import dev.gecode.iris.Spec;
-import dev.gecode.iris.build.Gecode;
+import dev.gecode.iris.Value;
+import dev.gecode.iris.build.BigIntField;
+import dev.gecode.iris.build.BoolField;
 import dev.gecode.iris.build.IntField;
-import dev.gecode.iris.build.StringField;
+import dev.gecode.iris.build.RecordField;
+import dev.gecode.iris.build.Scalar;
+import dev.gecode.iris.build.ValueKind;
+import java.math.BigInteger;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
@@ -15,86 +19,117 @@ import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A weighted CNF reader for MaxSAT: one row of literals per clause, and whether each clause is
- * hard. The parameter {@code variant} selects the file format of the MaxSAT Evaluations.
+ * Reads weighted CNF files for MaxSAT, in both forms of the MaxSAT Evaluations: the legacy form,
+ * with a {@code p wcnf} line whose top weight marks the hard clauses, and the current form, which
+ * marks a hard clause with {@code h}. The tag of {@code formula} names the form. Weights and their
+ * sums are exact integers of any size.
  */
 public final class BuildWcnf {
-  // Both variants define these; an exhaustive if/else does not make them required.
-  public static final IntField<@Nullable List<long[]>> clause = int2("clause").optional();
-  public static final IntField<long @Nullable []> hard = int1("hard").optional();
-  public static final IntField<long @Nullable []> weight = int1("weight").optional();
+  public static final RecordField<Value.VariantValue> formula = variant0("formula");
 
-  private static final StringField<String> variant = string0("variant");
-  private static final StringField<@Nullable List<String>> weightText =
-      string1("weight_text").optional();
-  private static final IntField<@Nullable Long> vars = int0("vars").optional();
-  private static final IntField<@Nullable Long> clauses = int0("clauses").optional();
-  private static final IntField<@Nullable Long> top = int0("top").optional();
+  // Both forms have clauses with literals, so these handles read either.
+  public static final RecordField<List<Value.RecordValue>> clauses = record1("formula.clauses");
+  public static final IntField<List<long[]>> literals = int2("formula.clauses.literals");
 
-  public static final Spec spec =
-      spec(
-          "wcnf",
-          () -> {
-            comment("c");
-            // The MaxSAT Evaluations use two variants: since 2022 a hard clause starts with "h"
-            // and there is no p line; until 2021 a "p wcnf" line gives top, the weight of a hard
-            // clause.
-            param(variant, lit("2022"));
-            ifThen(
-                variant.eq("2022"),
-                () ->
-                    repeatUntilEof(() -> {
-                      // "h" or a soft clause's weight, which 0.1 cannot check
-                      read(weightText, word());
-                      list(clause, range(Gecode.intMax.neg()).to(Gecode.intMax).until(0));
-                      let(hard, weightText.eq("h"));
-                    }));
-            otherwise(() -> {
-              check(variant.eq("2021"), "variant must be 2022 or 2021");
-              line(
-                  "p wcnf ",
-                  capture(vars, range(0).to(Gecode.intMax)),
-                  " ",
-                  capture(clauses, atLeast(0)),
-                  " ",
-                  capture(top, atLeast(1)));
-              repeat(
-                  clauses,
-                  () -> {
-                    read(weight, range(1).to(top));
-                    list(clause, range(vars.neg()).to(vars).until(0));
-                    let(hard, weight.eq(top));
-                  });
-              check(
-                  sum(over(weight).named("w"), w -> w.lt(top).times(w)).lt(top),
-                  "top must exceed the sum of the soft weights");
-            });
-          });
+  // The legacy form, absent from the current one.
+  public static final IntField<@Nullable Long> vars = optionalInt0("formula.vars");
+  public static final IntField<@Nullable Long> n = optionalInt0("formula.n");
+  public static final BigIntField<@Nullable BigInteger> top = optionalBigint0("formula.top");
+  public static final BigIntField<@Nullable List<@Nullable BigInteger>> weight =
+      optionalBigint1("formula.clauses.weight");
+  public static final BoolField<@Nullable List<@Nullable Boolean>> hard =
+      optionalBool1("formula.clauses.hard");
+
+  // The current form, where a hard clause has no weight.
+  public static final RecordField<@Nullable List<Value.@Nullable VariantValue>> cost =
+      optionalVariant1("formula.clauses.cost");
+  public static final BigIntField<@Nullable List<@Nullable BigInteger>> softWeight =
+      optionalBigint1("formula.clauses.cost.weight");
+
+  /** A weight stays below 2^63, and the weights of a formula together below 2^64 - 1. */
+  private static final BigInteger WEIGHT_BOUND = BigInteger.TWO.pow(63);
+
+  private static final BigInteger TOTAL_BOUND = BigInteger.TWO.pow(64).subtract(BigInteger.ONE);
+
+  public static final Spec spec = spec(BuildWcnf::wcnf);
 
   private BuildWcnf() {}
 
-  public static void main(String[] args) {
-    printClauses("hard-and-soft", "2022");
-    printClauses("p-line-top", "2021");
+  static void wcnf() {
+    comment("c");
+    var weights = defineType("Weight", bigintAtLeast(1).below(WEIGHT_BOUND));
+    read(
+        formula,
+        choice(() -> {
+          when("p", "legacy", () -> legacy(weights));
+          otherwise("current", () -> current(weights));
+        }));
   }
 
-  /** Reads the case {@code example} as the variant {@code chosenVariant} and prints its clauses. */
-  private static void printClauses(String example, String chosenVariant) {
-    Data data =
-        spec.read(
-            Path.of("formats/wcnf/cases/" + example + "/input.txt"),
-            Params.of("variant", chosenVariant));
-    System.out.println("variant " + chosenVariant + ":");
-    // Both variants read the clauses and whether each is hard.
-    List<long[]> literals = Objects.requireNonNull(data.get(clause));
-    long[] hardness = Objects.requireNonNull(data.get(hard));
-    for (int c = 0; c < literals.size(); c++) {
-      System.out.printf(
-          "  %s %s%n", hardness[c] != 0 ? "hard" : "soft", Arrays.toString(literals.get(c)));
+  private static void legacy(Scalar<ValueKind.BigInt> weights) {
+    expect("wcnf");
+    read(vars, atLeast(0));
+    read(n, atLeast(0));
+    read(top, bigintAtLeast(1));
+    read(
+        clauses,
+        array(
+            n,
+            block(() -> {
+              read(weight, weights);
+              read(literals, arrayUntil(0, range(vars.neg(), vars)));
+              compute(hard, weight.eq(top));
+              check(weight.le(top), "weight above top");
+            })));
+    var soft = over(clauses).filter(clause -> clause.get(hard).not());
+    check(soft.sum(clause -> clause.get(weight)).lt(top), "soft weights reach top");
+    check(sum(weight).lt(TOTAL_BOUND), "total weight too large");
+  }
+
+  private static void current(Scalar<ValueKind.BigInt> weights) {
+    read(
+        clauses,
+        openArray(
+            block(() -> {
+              read(
+                  cost,
+                  choice(() -> {
+                    when("h", "hard", () -> {});
+                    otherwise("soft", () -> read(softWeight, weights));
+                  }));
+              read(literals, arrayUntil(0, intType()));
+            })));
+    var soft = over(clauses).filter(clause -> clause.get(cost).is("soft"));
+    check(
+        soft.sum(clause -> clause.get(cost).get(softWeight)).lt(TOTAL_BOUND),
+        "total weight too large");
+  }
+
+  public static void main(String[] args) {
+    print(spec.read(Path.of("formats/wcnf/cases/top-beyond-64-bits/input.txt")));
+    print(spec.read(Path.of("formats/wcnf/cases/hard-and-soft/input.txt")));
+  }
+
+  private static void print(Data data) {
+    System.out.printf(
+        "%s form, top %s%n",
+        data.get(formula).tag(), Objects.requireNonNullElse(data.get(top), "absent"));
+    for (Value.RecordValue clause : data.get(clauses)) {
+      System.out.println(
+          "  " + label(clause) + " " + Arrays.toString(clause.getArray("literals").toLongArray()));
     }
-    long[] weights = data.get(weight);
-    if (weights != null) {
-      System.out.println("  weights " + Arrays.toString(weights));
+  }
+
+  /** Whether a clause is hard, and its exact weight. A hard clause of the current form has none. */
+  private static String label(Value.RecordValue clause) {
+    if (clause.names().contains("weight")) {
+      String kind = clause.getBoolean("hard") ? "hard" : "soft";
+      return kind + " " + clause.getBigInteger("weight");
     }
+    Value.VariantValue cost = clause.getVariant("cost");
+    return switch (cost.tag()) {
+      case "soft" -> "soft " + cost.record().getBigInteger("weight");
+      default -> cost.tag();
+    };
   }
 }

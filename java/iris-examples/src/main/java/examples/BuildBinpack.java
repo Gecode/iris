@@ -2,68 +2,78 @@ package examples;
 
 import static dev.gecode.iris.build.Iris.*;
 
+import dev.gecode.iris.CatalogEntry;
 import dev.gecode.iris.Data;
-import dev.gecode.iris.Params;
+import dev.gecode.iris.IrisError;
+import dev.gecode.iris.Selector;
 import dev.gecode.iris.Spec;
 import dev.gecode.iris.build.IntField;
-import dev.gecode.iris.build.NumField;
 import dev.gecode.iris.build.StringField;
+import java.math.BigDecimal;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Collectors;
 
 /**
- * An OR-Library bin packing reader. A file holds several problems, and each is an instance named by
- * its identifier, such as {@code u120_00}.
+ * Reads OR-Library bin packing files. A file counts its problems, and each is an instance named by
+ * its identifier, such as {@code u120_00}. Capacities and sizes are exact decimals, read as ints in
+ * tenths.
  */
 public final class BuildBinpack {
+  public static final IntField<Long> problems = int0("problems");
   public static final StringField<String> name = string0("name");
-  public static final NumField<Number> capacity = num0("capacity");
-  public static final IntField<Long> nItems = int0("n_items");
+  public static final IntField<Long> capacity = int0("capacity");
+  public static final IntField<Long> n = int0("n");
   public static final IntField<Long> bestBins = int0("best_bins");
-  public static final NumField<List<Number>> size = num1("size");
+  public static final IntField<long[]> sizes = int1("sizes");
 
-  private static final IntField<Long> problems = int0("problems");
-
-  public static final Spec spec =
-      spec(
-          "binpack",
-          () -> {
-            // A file starts with the number of problems; each problem is an instance.
-            line(capture(problems, atLeast(1)));
-            instances(() -> {
-              // The identifier, such as u120_00, is the instance's name.
-              line(name);
-              // The triplet files write the capacity and the sizes with one decimal, so both are
-              // num: int in the uniform files and float in the triplet files.
-              line(
-                  capture(capacity, numType()),
-                  " ",
-                  capture(nItems, atLeast(1)),
-                  " ",
-                  capture(bestBins, range(1).to(nItems)));
-              repeat(
-                  nItems,
-                  () -> {
-                    line(capture(size, numType()));
-                    check(
-                        size.gt(0).and(size.le(capacity)),
-                        "an item must be larger than 0 and fit in a bin");
-                  });
-            });
-          });
+  public static final Spec spec = spec(BuildBinpack::binpack);
 
   private BuildBinpack() {}
 
-  public static void main(String[] args) {
-    printProblem("uniform-by-name", Params.of("instance", "u8_01"));
-    printProblem("triplets", Params.of());
+  static void binpack() {
+    var count = defineType("Count", atLeast(1));
+    var tenths = defineType("Tenths", decimal(1).gt(0));
+    read(problems, line(count));
+    instances(
+        problems,
+        key(name),
+        () -> {
+          read(name, line(word()));
+          readLine(
+              "{} {} {}", capture(capacity, tenths), capture(n, count), capture(bestBins, count));
+          check(bestBins.le(n), "more bins than items");
+          read(sizes, array(n, line(tenths)));
+          check(over(sizes).all(size -> size.le(capacity)), "item does not fit");
+          check(sum(sizes).le(bestBins.times(capacity)), "too much for the stated bins");
+        });
   }
 
-  /** Reads the case {@code example} and prints its problem. */
-  private static void printProblem(String example, Params params) {
-    Data data = spec.read(Path.of("formats/binpack/cases/" + example + "/input.txt"), params);
-    System.out.printf("%s: %d items%n", data.get(name), data.get(nItems));
-    System.out.printf("  capacity %s, at best %d bins%n", data.get(capacity), data.get(bestBins));
-    System.out.println("  sizes " + data.get(size));
+  public static void main(String[] args) {
+    Path uniform = Path.of("formats/binpack/cases/uniform-by-name/input.txt");
+    Path triplets = Path.of("formats/binpack/cases/triplets/input.txt");
+    for (Data data : List.of(spec.read(uniform, Selector.key("u8_01")), spec.read(triplets))) {
+      System.out.printf("%s: %d items%n", data.get(name), data.get(n));
+      System.out.printf(
+          "  capacity %s, at best %d bins%n", exact(data, capacity), data.get(bestBins));
+      System.out.println(
+          Arrays.stream(data.get(sizes))
+              .mapToObj(size -> BigDecimal.valueOf(size, 1).toString())
+              .collect(Collectors.joining(", ", "  sizes ", "")));
+    }
+
+    System.out.println("catalog");
+    for (CatalogEntry entry : spec.catalog(Path.of("formats/binpack/cases/catalog/input.txt"))) {
+      IrisError rejection = entry.rejection();
+      System.out.printf(
+          "  %d %s: %s%n",
+          entry.index(), entry.key(), rejection == null ? "ok" : rejection.message());
+    }
+  }
+
+  /** The exact decimal that a number of tenths stands for. */
+  private static BigDecimal exact(Data data, IntField<Long> tenths) {
+    return BigDecimal.valueOf(data.get(tenths), 1);
   }
 }

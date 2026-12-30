@@ -65,7 +65,7 @@ try {
   Value durations = data.root().getArray("jobs").project("steps", "duration");  // [[4, 3], []]
   String document = data.toJson();  // {"iris":"1.0","schema":...,"data":...}
 } catch (IrisException e) {
-  e.code();                // ErrorCode.E_CHECK_FAILED, whose code() is "E-CHECK-FAILED"
+  e.code();                // ErrorCode.E_CHECK_FAILED, whose text() is "E-CHECK-FAILED"
   e.error().specSpan();    // the check in the reader spec
   e.error().inputSpan();   // the failing token in the input
   e.error().path();        // the result path, such as jobs[0].steps[1].machine
@@ -247,8 +247,9 @@ spec. The builder has no stability tier yet.
 
 ## Iris 0.1 modules
 
-The guide examples, the benchmarks, and the Kotlin builder, round trip and
-views still use the 0.1 API. `settings.gradle.kts` leaves them out of the build, and
+The benchmarks, and the Kotlin builder, round trip, views and examples still
+use the 0.1 API. `settings.gradle.kts` leaves the modules out of the build, and
+`iris-examples/build.gradle.kts` its Kotlin sources.
 [`conformance/gaps/java-tests.json`](../conformance/gaps/java-tests.json)
 lists them, and the removed test files and methods, with the task that ports
 each. `TestInventoryTest` fails when a module is neither built nor listed. The
@@ -305,6 +306,7 @@ a project does.
 | `iris-driver/` | The conformance driver, which is not published. It reads 1.0 `parse`, `read`, `read_all`, `catalog` and `dzn` requests, with `--params`, `--library FILE` for each library in order and, for `read` and `dzn`, a `--selector` in JSON, and answers `E-CALL-VERSION` for any other language version. A resource stop, or a file that it cannot read, exits with status 3 and writes a stop document; a read stops after ten million units of work. A malformed selector and `catalog --format dzn` exit with status 2, the latter since catalog data has no dzn form. The JVM decodes arguments in the locale's encoding before `main` runs. Outside a UTF-8 locale on Linux, the driver reads the `--params` bytes from `/proc/self/cmdline`, and the POSIX start script `bin/iris-driver` runs the JVM with `LC_CTYPE` as `C.UTF-8` when the locale's character map is ASCII (`src/launcher/locale.sh`), so paths spelled in UTF-8 open as the Rust driver opens them. |
 | `iris-kotlin/` | The Kotlin extensions, which read Iris 1.0 through `dev.gecode:iris`: paths, projections and bulk conversions of `Value`, null for an absent one, enums for the arms of a choice, delegated properties and destructuring. Its `JobShopTest` reads the opening job shop of `iris-consumer` from Kotlin, and its `FormatsTest` four readers of `formats/`. Its own spec builder waits for task v1-049; `JavaBuilderTest` builds a spec with the Java one from Kotlin. See [iris-kotlin/README.md](iris-kotlin/README.md). |
 | `iris-consumer/` | A consumer of the public API, which is not published. `JobShop` reads the opening job shop reader into its own records, and its tests cover both routes through the data, empty rows, failures with their spans and a later read. `Cnf` and `Psplib` copy DIMACS CNF clauses and PSPLIB projects into records; their tests read the examples of the Specification from `conformance/cases/1.0/spec-examples` and check the schema, a short successor row and a huge discarded count. `Qaplib` and `TspTw` copy matrices and time windows, and their tests check a wrapped row, a short one and a reversed window. `Nonogram` and `Colouring` copy clues and graphs from sections, and their tests check label aliases, a clue that does not fit, a default weight and an absent one, and a repeated key. `Tsplib` and `Cvrplib` copy distances, from a packed matrix or worked out from coordinates, and demands in the order of their nodes, and their tests check a layout that comes too late, a missing matrix, demand rows in reverse and a depot with a demand. `Wcnf` copies the clauses of both WCNF forms, and its tests check a sum beyond 64 bits and a first form that never falls back to the second. `Taillard` reads flow shops and job shops by their headers, and its tests check each matrix layout, the other axis against a strict matrix and a repeated machine. `JobShop`, `Taillard`, `Sudoku` and `BinPacking` also read whole files of the format library in `formats/`, and their tests check selection by index and key, a repeated seed, a rejected instance before a truncated one, sizes in exact tenths, and that a selection keeps one instance in memory. One more test bounds the job shop by a library and a parameter, exports it as dzn and stops at a maximum of work. The tests run with a 64 MiB heap. |
+| `iris-examples/` | Example programs, which are not published. A `Build` class for each of the thirteen formats of `formats/` builds its reader spec by hand and reads sample files through its handles or into records; `Read`, `Access`, `Instances`, `Output`, `Errors` and `Jobshop`, which uses `@IrisSpec`, show the rest of the API, and `view.sh` prints a view. `ExamplesTest` runs each from the repository root against its `.out` file, and `FormatBuildersTest` runs every format case through each builder and compares the built texts with the reader specs. The Kotlin sources beside them are Iris 0.1 and not built. |
 | `iris-processor/` | The annotation processor of `@IrisSpec`. See [iris-processor/README.md](iris-processor/README.md). |
 | `iris-views/` | Tests of generated Java views, not published. The build prints a view of every format in `formats/` and of the specs in `specs/`, and of specs that sweep the line widths, with the `iris` command, and compiles them and the annotation processor's classes with every check, in packages that have classes named like the types that views use. `ViewsTest` compares the two and reads every input through each handle and record. |
 | `iris-round-trip/` | The runner of the Java builder round trip, not published, which the Rust test `builder_round_trip_java` drives over the 1.0 corpus. |
@@ -348,8 +350,9 @@ and input line.
 ## Building and testing
 
 The build needs Java 27 as `java` on `PATH` or in `JAVA_HOME`, and stable Rust
-with `cargo` on `PATH`, since the conformance test runs the Rust runner. It
-fails rather than skips without `cargo`.
+with `cargo` on `PATH`, since the conformance test runs the Rust runner. The
+format builders' test also needs `uv`, with which the runner compares reader
+specs as syntax trees. The build fails rather than skips without either.
 
 ```sh
 ./gradlew build          # compile, spotlessCheck, all tests, conformance, and javadoc
@@ -357,6 +360,7 @@ fails rather than skips without `cargo`.
 ./gradlew conformance    # every draft and format case, through the installed driver
 ./gradlew :iris:javadoc  # the API reference, in iris/build/docs/javadoc
 ./gradlew :iris-consumer:test  # the formats through the public API
+./gradlew :iris-examples:test  # the format builders on every format case, and the examples
 ./gradlew :iris-kotlin:check   # the Kotlin extensions, with detekt, Dokka and their dependencies
 ./gradlew :iris:test --tests dev.gecode.iris.OpeningJobShopTest
 ./gradlew :iris:test --tests 'dev.gecode.iris.build.*'  # the spec builder's checks and text

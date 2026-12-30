@@ -2,138 +2,157 @@ package examples;
 
 import static dev.gecode.iris.build.Iris.*;
 
-import dev.gecode.iris.Data;
+import dev.gecode.iris.IrisException;
+import dev.gecode.iris.PathElement;
+import dev.gecode.iris.RecordReader;
 import dev.gecode.iris.Spec;
+import dev.gecode.iris.Value;
 import dev.gecode.iris.build.FloatField;
-import dev.gecode.iris.build.Gecode;
 import dev.gecode.iris.build.IntField;
-import dev.gecode.iris.build.RecordName;
+import dev.gecode.iris.build.IntMatrixField;
+import dev.gecode.iris.build.Layout.Packing;
+import dev.gecode.iris.build.RecordField;
 import dev.gecode.iris.build.StringField;
+import java.lang.invoke.MethodHandles;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A CVRPLIB reader for the capacitated vehicle routing problem: the vehicle capacity, the demand of
- * each node, the depots, and either an explicit distance matrix or node coordinates.
+ * Reads the CVRPLIB variant of TSPLIB: {@code KEY : value} lines in any order, coordinates or an
+ * explicit weight matrix, the demand of each node and the depots up to {@code -1}, all up to {@code
+ * EOF}. Nodes are numbered from 1 in the file, and the first of an array is node 1.
  */
 public final class BuildCvrplib {
-  public static final StringField<@Nullable String> name = string0("name").optional();
+  public static final StringField<@Nullable String> name = optionalString0("name");
+  public static final StringField<List<String>> comments = string1("comments");
   public static final IntField<Long> n = int0("n");
   public static final IntField<Long> capacity = int0("capacity");
-  public static final StringField<String> edgeWeightType = string0("edge_weight_type");
-  public static final IntField<@Nullable List<long[]>> weight = int2("weight").optional();
-  public static final FloatField<double @Nullable []> x = float1("x").optional();
-  public static final FloatField<double @Nullable []> y = float1("y").optional();
-  public static final IntField<long[]> demand = int1("demand");
-  public static final IntField<long[]> depot = int1("depot");
+  public static final StringField<String> metric = string0("metric");
+  public static final StringField<String> packing = string0("packing");
+  public static final StringField<@Nullable String> displayType = optionalString0("display_type");
+  public static final RecordField<@Nullable List<Value.@Nullable RecordValue>> nodes =
+      optionalRecord1("nodes");
+  public static final IntField<@Nullable List<@Nullable Long>> nodeId = optionalInt1("nodes.id");
+  public static final FloatField<@Nullable List<@Nullable Double>> x = optionalFloat1("nodes.x");
+  public static final FloatField<@Nullable List<@Nullable Double>> y = optionalFloat1("nodes.y");
+  public static final IntMatrixField<Value.@Nullable MatrixValue> weights =
+      optionalIntMatrix0("weights");
+  public static final RecordField<List<Value.RecordValue>> demands = record1("demands");
+  public static final IntField<long[]> demandId = int1("demands.id");
+  public static final IntField<long[]> amount = int1("demands.amount");
+  public static final IntField<long[]> depots = int1("depots");
 
-  private static final StringField<@Nullable String> comment = string0("comment").optional();
-  private static final StringField<@Nullable String> edgeWeightFormat =
-      string0("edge_weight_format").optional();
-  private static final StringField<@Nullable String> displayDataType =
-      string0("display_data_type").optional();
+  public static final Spec spec = spec(BuildCvrplib::cvrplib);
 
-  // The demands are named for the depot check. Records named only by `as`, with `each _`, can be
-  // named once in a spec, so the coordinate lines, which nothing refers to, stay unnamed.
-  private static final RecordName demands = recordName("_", "demands");
+  /** What a vehicle router needs. The metric tells which of coordinates and weights a file has. */
+  record Routing(
+      @Nullable String name,
+      long n,
+      long capacity,
+      String metric,
+      @Nullable List<Point> nodes,
+      Value.@Nullable MatrixValue weights,
+      List<Demand> demands,
+      List<Long> depots) {}
 
-  public static final Spec spec =
-      spec(
-          "cvrplib",
-          () -> {
-            sections(
-                until("EOF"),
-                () -> {
-                  arm(pattern("NAME : ", capture(name, rest())), optional());
-                  arm(pattern("COMMENT : ", capture(comment, rest())), optional());
-                  arm("TYPE : CVRP");
-                  arm(pattern("DIMENSION : ", capture(n, range(2).to(46340))));
-                  arm(pattern("CAPACITY : ", capture(capacity, atLeast(1))));
-                  arm(pattern("EDGE_WEIGHT_TYPE : ", capture(edgeWeightType, word())));
-                  arm(
-                      pattern("EDGE_WEIGHT_FORMAT : ", capture(edgeWeightFormat, word())),
-                      optional());
-                  arm(
-                      pattern("DISPLAY_DATA_TYPE : ", capture(displayDataType, word())),
-                      optional());
-                  arm(
-                      "NODE_COORD_SECTION",
-                      optional(),
-                      () ->
-                          repeat(
-                              n,
-                              () -> {
-                                index(1);
-                                read(x, floatType());
-                                read(y, floatType());
-                              }));
-                  arm(
-                      "EDGE_WEIGHT_SECTION",
-                      optional(),
-                      () -> {
-                        ifThen(
-                            defined(edgeWeightFormat).not(),
-                            () -> set(edgeWeightFormat, "FULL_MATRIX"));
-                        var bound = Gecode.intMax.div(n);
-                        read(weight, range(0).to(bound).dim(n).dim(n).layout(edgeWeightFormat));
-                      });
-                  arm(
-                      "DEMAND_SECTION",
-                      () ->
-                          repeat(
-                              n,
-                              demands,
-                              () -> {
-                                index(1);
-                                read(demand, atLeast(0));
-                              }));
-                  arm("DEPOT_SECTION", () -> list(depot, range(1).to(n).until(-1)));
-                });
+  record Point(double x, double y) {
+    @Override
+    public String toString() {
+      return "(" + x + ", " + y + ")";
+    }
+  }
 
-            ifThen(
-                edgeWeightType.eq("EXPLICIT"),
-                () -> check(defined(weight), "EXPLICIT needs an EDGE_WEIGHT_SECTION"));
-            otherwise(() -> {
-              check(edgeWeightType.eq("EUC_2D"), "EDGE_WEIGHT_TYPE must be EXPLICIT or EUC_2D");
-              check(defined(x), "EUC_2D needs a NODE_COORD_SECTION");
-              check(
-                  x.ge(-1e9).and(x.le(1e9)).and(y.ge(-1e9)).and(y.le(1e9)),
-                  "coordinates must be between -1e9 and 1e9");
-            });
-            check(demand.le(capacity), "a demand exceeds CAPACITY");
-            check(size(depot).ge(1), "DEPOT_SECTION lists no depot");
-            check(distinct(depot), "DEPOT_SECTION lists a depot twice");
-            check(
-                all(over(depot).named("d"), d -> demands.at(d.minus(1)).get(demand).eq(0)),
-                "a depot must have demand 0");
-          });
+  record Demand(long id, long amount) {}
 
   private BuildCvrplib() {}
 
+  static void cvrplib() {
+    var metrics = defineType("Metric", oneOf("EXPLICIT", "EUC_2D"));
+    var coordinate = defineType("Coord", floatRange(-1e9, 1e9));
+    var packings =
+        defineType(
+            "Packing",
+            layouts(
+                layout("FULL_MATRIX", Packing.FULL), layout("LOWER_ROW", Packing.LOWER_BY_ROWS)));
+    sections(
+        until("EOF"),
+        () -> {
+          arm(name, "NAME :", optional(), rest());
+          arm(comments, "COMMENT :", many(), rest());
+          discardArm("TYPE :", oneOf("CVRP"));
+          arm(n, "DIMENSION :", atLeast(2));
+          arm(capacity, "CAPACITY :", atLeast(1));
+          arm(metric, "EDGE_WEIGHT_TYPE :", metrics);
+          arm(packing, "EDGE_WEIGHT_FORMAT :", packings.withDefault("FULL_MATRIX"));
+          arm(displayType, "DISPLAY_DATA_TYPE :", optional(), word());
+          arm(
+              nodes,
+              "NODE_COORD_SECTION",
+              requiredWhen(metric.eq("EUC_2D")),
+              after(
+                  keyed(
+                      n,
+                      nodeId,
+                      1,
+                      () -> {
+                        read(nodeId, intType());
+                        read(x, coordinate);
+                        read(y, coordinate);
+                      })));
+          arm(
+              weights,
+              "EDGE_WEIGHT_SECTION",
+              requiredWhen(metric.eq("EXPLICIT")),
+              after(matrix(n, n, atLeast(0)).layout(packing)));
+          arm(
+              demands,
+              "DEMAND_SECTION",
+              after(
+                  keyed(
+                      n,
+                      demandId,
+                      1,
+                      () -> {
+                        read(demandId, intType());
+                        read(amount, atLeast(0));
+                      })));
+          arm(depots, "DEPOT_SECTION", after(arrayUntil(-1, range(1, n))));
+        });
+    check(over(demands).all(d -> d.get(amount).le(capacity)), "demand over capacity");
+    check(size(depots).gt(0).and(distinct(depots)), "need distinct depots");
+    check(over(depots).all(d -> demands.at(d.minus(1)).get(amount).eq(0)), "depot has demand");
+  }
+
   public static void main(String[] args) {
+    RecordReader<Routing> reader = spec.reader(Routing.class, MethodHandles.lookup());
     for (String example : List.of("explicit-four", "six-nodes")) {
-      Data data = spec.read(Path.of("formats/cvrplib/cases/" + example + "/input.txt"));
-      String problem = data.get(name);
+      Routing routing = reader.read(Path.of("formats/cvrplib/cases", example, "input.txt"));
       System.out.printf(
-          "%s: %d nodes, capacity %d%n",
-          problem == null ? "unnamed" : problem, data.get(n), data.get(capacity));
-      System.out.printf(
-          "  %s, depots %s%n", data.get(edgeWeightType), Arrays.toString(data.get(depot)));
-      System.out.println("  demands " + Arrays.toString(data.get(demand)));
-      List<long[]> weights = data.get(weight);
-      if (weights != null) {
-        for (long[] row : weights) {
-          System.out.println("  " + Arrays.toString(row));
-        }
+          "%s: %d nodes, capacity %d, %s%n",
+          Objects.requireNonNullElse(routing.name(), "unnamed"),
+          routing.n(),
+          routing.capacity(),
+          routing.metric());
+      System.out.println("  depots " + routing.depots());
+      System.out.println("  demands " + routing.demands().stream().map(Demand::amount).toList());
+      Value.MatrixValue weights = routing.weights();
+      if (weights == null) {
+        System.out.println("  weights absent");
+      } else {
+        weights.forEach(row -> System.out.println("  " + Arrays.toString(row.toLongArray())));
       }
-      double[] xs = data.get(x);
-      double[] ys = data.get(y);
-      if (xs != null && ys != null) {
-        System.out.println("  x " + Arrays.toString(xs));
-        System.out.println("  y " + Arrays.toString(ys));
-      }
+      System.out.println("  points " + Objects.requireNonNullElse(routing.nodes(), "absent"));
+    }
+
+    try {
+      var _ = spec.read(Path.of("formats/cvrplib/cases/depot-demand/input.txt"));
+    } catch (IrisException e) {
+      String path = PathElement.text(Objects.requireNonNull(e.error().path()));
+      System.out.printf("%n%s at line %d, path %s%n", e.code().text(), e.line(), path);
+      System.out.println(e.error().message());
     }
   }
 }

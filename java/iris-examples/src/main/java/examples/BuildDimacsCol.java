@@ -4,82 +4,63 @@ import static dev.gecode.iris.build.Iris.*;
 
 import dev.gecode.iris.Data;
 import dev.gecode.iris.Spec;
+import dev.gecode.iris.Value;
 import dev.gecode.iris.build.IntField;
-import dev.gecode.iris.build.StringField;
+import dev.gecode.iris.build.RecordField;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Collectors;
 
 /**
- * A DIMACS graph coloring reader: the numbers of nodes and edges, the edges, and the weights of the
- * multicoloring node lines.
+ * Reads DIMACS graph colouring files: the problem line, then edges and node weights in any order. A
+ * node without a weight line has weight 1. Nodes are numbered from 1 in the edges, and the weight
+ * of node 1 is the first.
  */
 public final class BuildDimacsCol {
   public static final IntField<Long> nodes = int0("nodes");
-  public static final IntField<long[]> u = int1("u");
-  public static final IntField<long[]> v = int1("v");
-  public static final IntField<long[]> node = int1("node");
-  public static final IntField<long[]> weight = int1("weight");
+  public static final IntField<Long> n = int0("n");
+  public static final RecordField<List<Value.RecordValue>> edges = record1("edges");
+  public static final IntField<long[]> u = int1("edges.u");
+  public static final IntField<long[]> v = int1("edges.v");
+  public static final IntField<long[]> weights = int1("weights");
 
-  private static final StringField<String> problemFormat = string0("format");
-  private static final IntField<Long> edges = int0("edges");
-
-  public static final Spec spec =
-      spec(
-          "dimacs-col",
-          () -> {
-            comment("c"); // comment lines may come anywhere, also among the edges
-            line(
-                "p ",
-                problemFormat,
-                " ",
-                capture(nodes, atLeast(0)),
-                " ",
-                capture(edges, atLeast(0)));
-            check(
-                problemFormat.eq("edge").or(problemFormat.eq("edges")),
-                "the problem line must be p edge or p edges");
-            // One line per edge; files that list each edge in both directions count both lines,
-            // and self-loops and repeated edges are kept as read.
-            repeat(
-                edges,
-                () ->
-                    line(
-                        "e ", capture(u, range(1).to(nodes)), " ", capture(v, range(1).to(nodes))));
-            // Multicoloring files end with node lines: node needs weight colors, and a node
-            // without a line needs one.
-            repeatUntilEof(() ->
-                line("n ", capture(node, range(1).to(nodes)), " ", capture(weight, atLeast(1))));
-            // A check would lift node to one record, where distinct always holds, so the whole
-            // column is tested outside the check.
-            ifThen(distinct(node).not(), () -> check(lit(0), "a node has two n lines"));
-          });
+  public static final Spec spec = spec(BuildDimacsCol::colouring);
 
   private BuildDimacsCol() {}
 
-  public static void main(String[] args) {
-    Data data = spec.read(Path.of("formats/dimacs-col/cases/both-directions-weights/input.txt"));
-    long[] from = data.get(u);
-    long[] to = data.get(v);
-    List<String> edgeList = new ArrayList<>();
-    for (int e = 0; e < from.length; e++) {
-      edgeList.add("(" + from[e] + ", " + to[e] + ")");
-    }
-    long count = data.get(nodes);
-    System.out.printf("%d nodes, %d edge lines%n", count, from.length);
-    System.out.println("edges: " + edgeList);
+  static void colouring() {
+    comment("c");
+    ignoreBlankLines();
+    var kind = defineType("Kind", oneOf("edge", "edges"));
+    readLine("p {} {} {}", ignored(kind), capture(nodes, atLeast(0)), capture(n, atLeast(0)));
+    var node = defineType("Node", range(1, nodes));
+    sections(
+        untilEof(),
+        () -> {
+          arm(
+              edges,
+              "e",
+              many(),
+              block(() -> {
+                read(u, node);
+                read(v, node);
+              }));
+          arm(weights, "n", keyed(range(1, nodes), atLeast(1).withDefault(1)));
+        });
+    check(size(edges).eq(n), "wrong number of edges");
+  }
 
-    // A node without an n line needs one color.
-    long[] weights = new long[(int) count + 1];
-    Arrays.fill(weights, 1);
-    long[] weighted = data.get(node);
-    long[] colors = data.get(weight);
-    for (int k = 0; k < weighted.length; k++) {
-      weights[(int) weighted[k]] = colors[k];
-    }
-    for (int k = 1; k <= count; k++) {
-      System.out.printf("node %d: weight %d%n", k, weights[k]);
+  public static void main(String[] args) {
+    Path input = Path.of("formats/dimacs-col/cases/both-directions-weights/input.txt");
+    Data data = spec.read(input);
+    System.out.printf("%d nodes, %d edge lines%n", data.get(nodes), data.get(n));
+    System.out.println(
+        data.get(edges).stream()
+            .map(edge -> edge.getLong("u") + "-" + edge.getLong("v"))
+            .collect(Collectors.joining(" ", "edges ", "")));
+    long[] weight = data.get(weights);
+    for (int node = 1; node <= weight.length; node++) {
+      System.out.printf("node %d: weight %d%n", node, weight[node - 1]);
     }
   }
 }

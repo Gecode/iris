@@ -2,154 +2,169 @@ package examples;
 
 import static dev.gecode.iris.build.Iris.*;
 
-import dev.gecode.iris.Data;
+import dev.gecode.iris.IrisException;
+import dev.gecode.iris.PathElement;
+import dev.gecode.iris.RecordReader;
 import dev.gecode.iris.Spec;
+import dev.gecode.iris.Value;
 import dev.gecode.iris.build.FloatField;
-import dev.gecode.iris.build.Gecode;
-import dev.gecode.iris.build.IntExpr;
 import dev.gecode.iris.build.IntField;
-import dev.gecode.iris.build.RecordName;
+import dev.gecode.iris.build.IntMatrixField;
+import dev.gecode.iris.build.Layout;
+import dev.gecode.iris.build.Layout.Packing;
+import dev.gecode.iris.build.Reader;
+import dev.gecode.iris.build.RecordField;
+import dev.gecode.iris.build.Scalar;
 import dev.gecode.iris.build.StringField;
+import dev.gecode.iris.build.ValueKind;
+import java.lang.invoke.MethodHandles;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A TSPLIB reader. A file gives either an explicit distance matrix or node coordinates, from which
- * the distances follow.
+ * Reads TSPLIB files of symmetric travelling salesman problems: {@code KEY : value} lines in any
+ * order, then node coordinates or an explicit weight matrix in any of its nine layouts, and
+ * optional display coordinates, up to {@code EOF}. Nodes are numbered from 1 in the file and from 0
+ * in the arrays.
  */
 public final class BuildTsplib {
-  /** The entries of one section of numbered coordinates, whose names start with a prefix. */
-  public record Coordinates(
-      IntField<long @Nullable []> node,
-      FloatField<double @Nullable []> x,
-      FloatField<double @Nullable []> y) {
-    Coordinates(String prefix) {
-      this(
-          int1(prefix + "node").optional(),
-          float1(prefix + "x").optional(),
-          float1(prefix + "y").optional());
+  public static final StringField<@Nullable String> name = optionalString0("name");
+  public static final StringField<List<String>> comments = string1("comments");
+  public static final StringField<@Nullable String> kind = optionalString0("kind");
+  public static final IntField<Long> n = int0("n");
+  public static final StringField<String> metric = string0("metric");
+  public static final StringField<String> packing = string0("packing");
+  public static final StringField<@Nullable String> coordType = optionalString0("coord_type");
+  public static final StringField<@Nullable String> displayType = optionalString0("display_type");
+  public static final Points nodes = Points.at("nodes");
+  public static final IntMatrixField<Value.@Nullable MatrixValue> weights =
+      optionalIntMatrix0("weights");
+  public static final Points display = Points.at("display");
+
+  /** The handles of an optional section with the coordinates of each node. */
+  public record Points(
+      RecordField<@Nullable List<Value.@Nullable RecordValue>> all,
+      IntField<@Nullable List<@Nullable Long>> id,
+      FloatField<@Nullable List<@Nullable Double>> x,
+      FloatField<@Nullable List<@Nullable Double>> y) {
+    static Points at(String path) {
+      return new Points(
+          optionalRecord1(path),
+          optionalInt1(path + ".id"),
+          optionalFloat1(path + ".x"),
+          optionalFloat1(path + ".y"));
     }
   }
 
-  public static final StringField<@Nullable String> name = string0("name").optional();
-  public static final StringField<@Nullable String> type = string0("type").optional();
-  public static final IntField<Long> n = int0("n");
-  public static final StringField<@Nullable String> edgeWeightType =
-      string0("edge_weight_type").optional();
-  public static final StringField<@Nullable String> edgeWeightFormat =
-      string0("edge_weight_format").optional();
-  public static final StringField<@Nullable String> nodeCoordType =
-      string0("node_coord_type").optional();
-  public static final StringField<@Nullable String> displayDataType =
-      string0("display_data_type").optional();
-  public static final Coordinates coordinates = new Coordinates("");
-  public static final IntField<@Nullable List<long[]>> weight = int2("weight").optional();
-  public static final Coordinates display = new Coordinates("display_");
+  /** The layouts of an explicit weight matrix, by their TSPLIB names. */
+  private static final Layout[] PACKINGS = {
+    layout("FULL_MATRIX", Packing.FULL),
+    layout("LOWER_ROW", Packing.LOWER_BY_ROWS),
+    layout("UPPER_ROW", Packing.UPPER_BY_ROWS),
+    layout("LOWER_COL", Packing.LOWER_BY_COLUMNS),
+    layout("UPPER_COL", Packing.UPPER_BY_COLUMNS),
+    layout("LOWER_DIAG_ROW", Packing.LOWER_DIAGONAL_BY_ROWS),
+    layout("UPPER_DIAG_ROW", Packing.UPPER_DIAGONAL_BY_ROWS),
+    layout("LOWER_DIAG_COL", Packing.LOWER_DIAGONAL_BY_COLUMNS),
+    layout("UPPER_DIAG_COL", Packing.UPPER_DIAGONAL_BY_COLUMNS),
+  };
 
-  private static final RecordName nodes = recordName("_", "nodes");
+  public static final Spec spec = spec(BuildTsplib::tsplib);
 
-  public static final Spec spec =
-      spec(
-          "tsplib",
-          () -> {
-            comment("COMMENT");
-            sections(
-                until("EOF"),
-                () -> {
-                  arm(pattern("NAME : ", capture(name, rest())), optional());
-                  arm(pattern("TYPE : ", capture(type, word())), optional());
-                  arm(pattern("DIMENSION : ", capture(n, range(2).to(46340))));
-                  arm(pattern("EDGE_WEIGHT_TYPE : ", capture(edgeWeightType, word())), optional());
-                  arm(
-                      pattern("EDGE_WEIGHT_FORMAT : ", capture(edgeWeightFormat, word())),
-                      optional());
-                  arm(pattern("NODE_COORD_TYPE : ", capture(nodeCoordType, word())), optional());
-                  arm(
-                      pattern("DISPLAY_DATA_TYPE : ", capture(displayDataType, word())),
-                      optional());
-                  coordinateSection("NODE_COORD_SECTION", n, nodes, coordinates);
-                  arm(
-                      "EDGE_WEIGHT_SECTION",
-                      optional(),
-                      () -> {
-                        ifThen(
-                            defined(edgeWeightFormat).not(),
-                            () -> set(edgeWeightFormat, "FULL_MATRIX"));
-                        var bound = Gecode.intMax.div(n);
-                        read(weight, range(0).to(bound).dim(n).dim(n).layout(edgeWeightFormat));
-                      });
-                  coordinateSection("DISPLAY_DATA_SECTION", n, recordName(), display);
-                });
-            ifThen(defined(edgeWeightType).not(), () -> set(edgeWeightType, "EXPLICIT"));
+  /** What a tour solver needs. Only one of the coordinates and the weights is required. */
+  record Tour(
+      @Nullable String name,
+      long n,
+      String metric,
+      String packing,
+      @Nullable List<Point> nodes,
+      Value.@Nullable MatrixValue weights) {}
 
-            var x = coordinates.x();
-            var y = coordinates.y();
-            ifThen(
-                edgeWeightType.eq("EXPLICIT"),
-                () -> {
-                  check(defined(weight), "no EDGE_WEIGHT_SECTION");
-                  check(size(weight).eq(n), "edge weights do not match DIMENSION");
-                });
-            otherwise(() -> {
-              check(
-                  oneOf(edgeWeightType, "EUC_2D", "CEIL_2D", "ATT", "GEO"),
-                  "EDGE_WEIGHT_TYPE must be EXPLICIT, EUC_2D, CEIL_2D, ATT, or GEO");
-              check(defined(x), "no NODE_COORD_SECTION");
-              check(size(nodes.list()).eq(n), "coordinates do not match DIMENSION");
-              check(
-                  x.ge(-1e9).and(x.le(1e9)).and(y.ge(-1e9)).and(y.le(1e9)),
-                  "coordinates must be between -1e9 and 1e9");
-            });
-          });
+  record Point(double x, double y) {
+    @Override
+    public String toString() {
+      return "(" + x + ", " + y + ")";
+    }
+  }
 
   private BuildTsplib() {}
 
-  /** Adds the optional section {@code title} of {@code n} lines {@code node x y}. */
-  static void coordinateSection(String title, IntField<Long> n, RecordName lines, Coordinates c) {
-    arm(
-        title,
-        optional(),
-        () ->
-            repeat(
-                n,
-                lines,
-                () -> {
-                  read(c.node(), intType());
-                  read(c.x(), floatType());
-                  read(c.y(), floatType());
-                }));
+  static void tsplib() {
+    var metrics = defineType("Metric", oneOf("EXPLICIT", "EUC_2D", "CEIL_2D", "ATT", "GEO"));
+    var coordinate = defineType("Coord", floatRange(-1e9, 1e9));
+    var packings = defineType("Packing", layouts(PACKINGS));
+    sections(
+        until("EOF"),
+        () -> {
+          arm(name, "NAME :", optional(), rest());
+          arm(comments, "COMMENT :", many(), rest());
+          arm(kind, "TYPE :", optional(), word());
+          arm(n, "DIMENSION :", atLeast(2));
+          arm(metric, "EDGE_WEIGHT_TYPE :", metrics.withDefault("EXPLICIT"));
+          arm(packing, "EDGE_WEIGHT_FORMAT :", packings.withDefault("FULL_MATRIX"));
+          arm(coordType, "NODE_COORD_TYPE :", optional(), word());
+          arm(displayType, "DISPLAY_DATA_TYPE :", optional(), word());
+          arm(
+              nodes.all(),
+              "NODE_COORD_SECTION",
+              requiredWhen(metric.ne("EXPLICIT")),
+              after(points(nodes, coordinate)));
+          arm(
+              weights,
+              "EDGE_WEIGHT_SECTION",
+              requiredWhen(metric.eq("EXPLICIT")),
+              after(matrix(n, n, atLeast(0)).layout(packing)));
+          arm(
+              display.all(),
+              "DISPLAY_DATA_SECTION",
+              optional(),
+              after(points(display, floatType())));
+        });
   }
 
-  /** Whether {@code entry} is one of {@code values}: {@code entry == "A" || entry == "B"}. */
-  static IntExpr oneOf(StringField<?> entry, String first, String... rest) {
-    IntExpr any = entry.eq(first);
-    for (String value : rest) {
-      any = any.or(entry.eq(value));
-    }
-    return any;
+  /** One line per node with its number and its coordinates, in any order of the nodes. */
+  private static Reader<ValueKind.Record> points(
+      Points points, Scalar<ValueKind.Float> coordinate) {
+    return keyed(
+        n,
+        points.id(),
+        1,
+        () -> {
+          read(points.id(), intType());
+          read(points.x(), coordinate);
+          read(points.y(), coordinate);
+        });
   }
 
   public static void main(String[] args) {
+    RecordReader<Tour> reader = spec.reader(Tour.class, MethodHandles.lookup());
     for (String example : List.of("explicit-five", "euc-2d-five")) {
-      Data data = spec.read(Path.of("formats/tsplib/cases/" + example + "/input.txt"));
-      String problem = data.get(name);
+      Tour tour = reader.read(Path.of("formats/tsplib/cases", example, "input.txt"));
+      // A missing EDGE_WEIGHT_FORMAT line leaves the default packing.
       System.out.printf(
-          "%s: %d cities, %s%n",
-          problem == null ? "unnamed" : problem, data.get(n), data.get(edgeWeightType));
-      List<long[]> weights = data.get(weight);
-      if (weights != null) {
-        for (long[] row : weights) {
-          System.out.println("  " + Arrays.toString(row));
-        }
+          "%s: %d cities, %s, packing %s%n",
+          Objects.requireNonNullElse(tour.name(), "unnamed"),
+          tour.n(),
+          tour.metric(),
+          tour.packing());
+      Value.MatrixValue weights = tour.weights();
+      if (weights == null) {
+        System.out.println("  weights absent");
+      } else {
+        weights.forEach(row -> System.out.println("  " + Arrays.toString(row.toLongArray())));
       }
-      double[] x = data.get(coordinates.x());
-      double[] y = data.get(coordinates.y());
-      if (x != null && y != null) {
-        System.out.println("  x " + Arrays.toString(x));
-        System.out.println("  y " + Arrays.toString(y));
-      }
+      System.out.println("  points " + Objects.requireNonNullElse(tour.nodes(), "absent"));
+    }
+
+    try {
+      var _ = spec.read(Path.of("formats/tsplib/cases/missing-weights/input.txt"));
+    } catch (IrisException e) {
+      String path = PathElement.text(Objects.requireNonNull(e.error().path()));
+      System.out.printf("%n%s, path %s%n", e.code().text(), path);
+      System.out.println(e.error().message());
     }
   }
 }

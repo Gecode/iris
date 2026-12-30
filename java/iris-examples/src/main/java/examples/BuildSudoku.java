@@ -8,43 +8,46 @@ import dev.gecode.iris.build.IntField;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Collectors;
 
-/** A Sudoku reader: the grid size, the box size, and the cells, with 0 for a blank. */
+/**
+ * Reads Sudoku grids, one or more to a file: a header line with the size of the grid and its boxes,
+ * then one line of characters per row. A cell is a digit, or 0 for an empty cell.
+ */
 public final class BuildSudoku {
   public static final IntField<Long> n = int0("n");
-  public static final IntField<Long> boxWidth = int0("box_width");
-  public static final IntField<Long> boxHeight = int0("box_height");
+  public static final IntField<Long> width = int0("width");
+  public static final IntField<Long> height = int0("height");
   public static final IntField<List<long[]>> cells = int2("cells");
 
-  /** Cell values from 1 to 36, so {@code 1} reads as 1 and {@code 0} as 36. */
-  private static final String SYMBOLS = "123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ0";
+  /** An empty cell, the digits 1 to 35 and the digit 36, by their value. */
+  private static final String DIGITS = ".123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ0";
 
-  public static final Spec spec =
-      spec(
-          "sudoku",
-          () ->
-              instances(() -> {
-                line(
-                    "# size=",
-                    capture(n, atLeast(1)),
-                    " box=",
-                    capture(boxWidth, atLeast(1)),
-                    "x",
-                    capture(boxHeight, atLeast(1)));
-                read(cells, alphabet(SYMBOLS).blank(".").dim(n).dim(n));
-                check(boxWidth.times(boxHeight).eq(n), "boxes must tile the grid");
-                check(max(cells).le(n), "a value is larger than the size of the grid");
-              }));
+  public static final Spec spec = spec(BuildSudoku::sudoku);
 
   private BuildSudoku() {}
 
+  static void sudoku() {
+    var size = defineType("Size", range(1, 36));
+    instances(() -> {
+      readLine(
+          "# size={} box={}x{}", capture(n, size), capture(width, size), capture(height, size));
+      check(width.times(height).eq(n), "wrong box area");
+      read(cells, array(n, line(chars(DIGITS).asIndicesFrom(0))));
+      check(over(cells).all(row -> size(row).eq(n)), "wrong row width");
+      check(over(cells).all(row -> over(row).all(cell -> cell.le(n))), "digit too large");
+    });
+  }
+
   public static void main(String[] args) {
     Data data = spec.read(Path.of("formats/sudoku/cases/four-by-four/input.txt"));
-    long size = data.get(n);
     System.out.printf(
-        "%dx%d grid with %dx%d boxes%n", size, size, data.get(boxWidth), data.get(boxHeight));
+        "%1$dx%1$d grid with %2$dx%3$d boxes%n", data.get(n), data.get(width), data.get(height));
     for (long[] row : data.get(cells)) {
-      System.out.println(Arrays.toString(row));
+      System.out.println(
+          Arrays.stream(row)
+              .mapToObj(cell -> cell == 0 ? "." : Long.toString(cell))
+              .collect(Collectors.joining(" ", "  ", "")));
     }
   }
 }

@@ -1220,8 +1220,9 @@ Each implementation's builder is tested in four ways:
    format case, taking the reader spec's spans only where both select the
    same text and requiring every located error's call site in the header,
    while `format-builder-sources` compares each built text with its format
-   as a syntax tree, the Java and Kotlin ones are in `java/iris-examples`, whose
-   `FormatBuildersTest` does the same inside `./gradlew build`, and the
+   as a syntax tree, the Java ones are in `java/iris-examples`, whose
+   `FormatBuildersTest` does both inside `./gradlew build`, where the Kotlin
+   ones, still Iris 0.1, will join them, and the
    TypeScript ones are in `typescript/examples`, which
    `test/format-builders.test.ts` runs on every format case inside
    `npm test`.

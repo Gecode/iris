@@ -8,7 +8,8 @@ import java.nio.file.Path;
 
 public final class Output {
   public static void main(String[] args) throws IOException {
-    Spec spec = Spec.parse(Files.readAllBytes(Path.of("formats/dimacs-cnf/dimacs-cnf.iris")));
+    String specPath = "formats/dimacs-cnf/dimacs-cnf.iris";
+    Spec spec = Spec.parse(Files.readAllBytes(Path.of(specPath)), specPath);
     Data data = spec.read(Path.of("formats/dimacs-cnf/cases/three-variables/input.txt"));
 
     System.out.print(data.toDzn());

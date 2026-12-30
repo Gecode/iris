@@ -2,12 +2,17 @@ package examples;
 
 import static dev.gecode.iris.build.Iris.*;
 
+import dev.gecode.iris.CatalogEntry;
 import dev.gecode.iris.Data;
-import dev.gecode.iris.Params;
+import dev.gecode.iris.IrisError;
+import dev.gecode.iris.Selector;
 import dev.gecode.iris.Spec;
-import dev.gecode.iris.build.Gecode;
+import dev.gecode.iris.Value;
 import dev.gecode.iris.build.IntField;
-import dev.gecode.iris.build.RecordName;
+import dev.gecode.iris.build.IntMatrixField;
+import dev.gecode.iris.build.RecordField;
+import dev.gecode.iris.build.Scalar;
+import dev.gecode.iris.build.ValueKind;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
@@ -15,122 +20,121 @@ import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A reader for Taillard's flow shop and job shop instances. A file holds several instances, each
- * named by its (time) seed; the label line before the counts tells the two kinds apart. A flow shop
- * instance has no machine orders.
+ * Reads Taillard's flow shop and job shop instances. A file holds several instances, each keyed by
+ * its (time) seed, and the label line before the counts tells the two kinds apart. Only a job shop
+ * has a machine seed and machine orders, and the two kinds store durations transposed.
  */
 public final class BuildTaillard {
-  // Both kinds of instance define these entries, each in its own optional arm.
-  public static final IntField<@Nullable Long> name = int0("name").optional();
-  public static final IntField<@Nullable Long> nJobs = int0("n_jobs").optional();
-  public static final IntField<@Nullable Long> nMachines = int0("n_machines").optional();
-  public static final IntField<@Nullable Long> upperBound = int0("upper_bound").optional();
-  public static final IntField<@Nullable Long> lowerBound = int0("lower_bound").optional();
-  public static final IntField<@Nullable List<long[]>> duration = int2("duration").optional();
-  public static final IntField<@Nullable List<long[]>> machine = int2("machine").optional();
+  public static final RecordField<Value.VariantValue> shop = variant0("shop");
 
-  private static final IntField<@Nullable Long> seed = int0("seed").optional();
-  private static final IntField<@Nullable Long> timeSeed = int0("time_seed").optional();
-  private static final IntField<@Nullable Long> machineSeed = int0("machine_seed").optional();
+  // Both kinds have these fields, so one handle reads either.
+  public static final IntField<Long> jobs = int0("shop.jobs");
+  public static final IntField<Long> machines = int0("shop.machines");
+  public static final IntField<Long> seed = int0("shop.seed");
+  public static final IntField<Long> upper = int0("shop.upper");
+  public static final IntField<Long> lower = int0("shop.lower");
 
-  private static final RecordName job = recordName("job", "jobs");
+  public static final IntMatrixField<Value.@Nullable MatrixValue> durationByMachine =
+      optionalIntMatrix0("shop.duration_by_machine");
 
-  /** The label line before the counts of a flow shop instance. */
+  public static final IntField<@Nullable Long> machineSeed = optionalInt0("shop.machine_seed");
+  public static final IntMatrixField<Value.@Nullable MatrixValue> durationByJob =
+      optionalIntMatrix0("shop.duration_by_job");
+  public static final IntMatrixField<Value.@Nullable MatrixValue> order =
+      optionalIntMatrix0("shop.order");
+
   private static final String FLOW_SHOP =
       "number of jobs, number of machines, initial seed, upper bound and lower bound :";
-
-  /** The label line before the counts of a job shop instance. */
   private static final String JOB_SHOP =
       "Nb of jobs, Nb of Machines, Time seed, Machine seed, Upper bound, Lower bound";
 
-  public static final Spec spec =
-      spec(
-          "taillard",
-          () ->
-              instances(() -> {
-                sections(() -> {
-                  arm(
-                      FLOW_SHOP,
-                      optional(),
-                      last(),
-                      () -> {
-                        line(
-                            capture(nJobs, atLeast(1)),
-                            " ",
-                            capture(nMachines, atLeast(1)),
-                            " ",
-                            capture(seed, intType()),
-                            " ",
-                            capture(upperBound, intType()),
-                            " ",
-                            capture(lowerBound, intType()));
-                        let(name, seed);
-                        line("processing times :");
-                        // One row per machine, one column per job
-                        read(duration, atLeast(0).dim(nMachines).dim(nJobs));
-                      });
-                  arm(
-                      JOB_SHOP,
-                      optional(),
-                      last(),
-                      () -> {
-                        line(
-                            capture(nJobs, atLeast(1)),
-                            " ",
-                            capture(nMachines, atLeast(1)),
-                            " ",
-                            capture(timeSeed, intType()),
-                            " ",
-                            capture(machineSeed, intType()),
-                            " ",
-                            capture(upperBound, intType()),
-                            " ",
-                            capture(lowerBound, intType()));
-                        let(name, timeSeed);
-                        line("Times");
-                        read(duration, atLeast(0).dim(nJobs).dim(nMachines));
-                        line("Machines");
-                        repeat(
-                            nJobs,
-                            job,
-                            () -> read(machine, range(1).to(nMachines).dim(nMachines).offset(-1)));
-                        check(
-                            distinct(job.get(machine)),
-                            "a job uses a machine twice; each job must use every machine once");
-                      });
-                });
-
-                check(lowerBound.le(upperBound), "the lower bound exceeds the upper bound");
-                check(sum(duration).le(Gecode.intMax), "the total duration is too large");
-              }));
+  public static final Spec spec = spec(BuildTaillard::taillard);
 
   private BuildTaillard() {}
 
-  public static void main(String[] args) {
-    // A number selects an instance by its position, so a seed is no selector.
-    printInstance("flow-shop-second", Params.of("instance", "2"));
-    printInstance("job-shop", Params.of());
+  static void taillard() {
+    var count = defineType("Count", atLeast(1));
+    instances(
+        key(seed),
+        () -> {
+          read(
+              shop,
+              choice(() -> {
+                whenLine(FLOW_SHOP, "flow", () -> flowShop(count));
+                whenLine(JOB_SHOP, "job", () -> jobShop(count));
+              }));
+          check(lower.le(upper), "bounds reversed");
+        });
   }
 
-  /** Reads the case {@code example} and prints its instance. */
-  private static void printInstance(String example, Params params) {
-    Data data = spec.read(Path.of("formats/taillard/cases/" + example + "/input.txt"), params);
-    System.out.printf(
-        "instance %d: %d jobs on %d machines, bounds %d..%d%n",
-        data.get(name),
-        data.get(nJobs),
-        data.get(nMachines),
-        data.get(lowerBound),
-        data.get(upperBound));
-    // Each kind of instance reads the durations.
-    for (long[] row : Objects.requireNonNull(data.get(duration))) {
-      System.out.println("  durations " + Arrays.toString(row));
+  private static void flowShop(Scalar<ValueKind.Int> count) {
+    readLine(
+        "{} {} {} {} {}",
+        capture(jobs, count),
+        capture(machines, count),
+        capture(seed, intType()),
+        capture(upper, intType()),
+        capture(lower, intType()));
+    readLine("processing times :");
+    read(durationByMachine, matrix(machines, jobs, atLeast(0)).strict());
+  }
+
+  private static void jobShop(Scalar<ValueKind.Int> count) {
+    readLine(
+        "{} {} {} {} {} {}",
+        capture(jobs, count),
+        capture(machines, count),
+        capture(seed, intType()),
+        capture(machineSeed, intType()),
+        capture(upper, intType()),
+        capture(lower, intType()));
+    readLine("Times");
+    read(durationByJob, matrix(jobs, machines, atLeast(0)).strict());
+    readLine("Machines");
+    // The file numbers the machines from 1, and the data from 0.
+    read(order, matrix(jobs, machines, range(1, machines).subtract(1)).strict());
+    check(over(order).all(row -> distinct(row)), "machine repeated");
+  }
+
+  public static void main(String[] args) {
+    // A seed is an int key. Selector.index(1) selects the same, second, instance.
+    Path flowShops = Path.of("formats/taillard/cases/flow-shop-second/input.txt");
+    Data second = spec.read(flowShops, Selector.key(5678));
+    Data jobShop = spec.read(Path.of("formats/taillard/cases/job-shop/input.txt"));
+    for (Data data : List.of(second, jobShop)) {
+      System.out.printf(
+          "%s shop %d: %d jobs on %d machines, bounds %d..%d%n",
+          data.get(shop).tag(),
+          data.get(seed),
+          data.get(jobs),
+          data.get(machines),
+          data.get(lower),
+          data.get(upper));
+      System.out.println(
+          "  machine seed " + Objects.requireNonNullElse(data.get(machineSeed), "absent"));
+      print("durations by machine", data.get(durationByMachine));
+      print("durations by job", data.get(durationByJob));
+      print("machine order", data.get(order));
     }
-    List<long[]> machines = data.get(machine);
-    if (machines != null) {
-      for (long[] row : machines) {
-        System.out.println("  machines " + Arrays.toString(row));
-      }
+
+    System.out.println("catalog");
+    Path catalog = Path.of("formats/taillard/cases/job-shop-catalog/input.txt");
+    for (CatalogEntry entry : spec.catalog(catalog)) {
+      IrisError rejection = entry.rejection();
+      System.out.printf(
+          "  %d seed %s: %s%n",
+          entry.index(), entry.key(), rejection == null ? "ok" : rejection.message());
+    }
+  }
+
+  private static void print(String name, Value.@Nullable MatrixValue matrix) {
+    if (matrix == null) {
+      System.out.println("  " + name + " absent");
+      return;
+    }
+    System.out.println("  " + name);
+    for (int i = 0; i < matrix.rows(); i++) {
+      System.out.println("    " + Arrays.toString(matrix.row(i).toLongArray()));
     }
   }
 }

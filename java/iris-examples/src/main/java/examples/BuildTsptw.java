@@ -3,59 +3,68 @@ package examples;
 import static dev.gecode.iris.build.Iris.*;
 
 import dev.gecode.iris.Data;
+import dev.gecode.iris.IrisException;
+import dev.gecode.iris.PathElement;
 import dev.gecode.iris.Spec;
-import dev.gecode.iris.build.Gecode;
+import dev.gecode.iris.Value;
 import dev.gecode.iris.build.IntField;
-import dev.gecode.iris.build.RecordName;
+import dev.gecode.iris.build.IntMatrixField;
+import dev.gecode.iris.build.RecordField;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 
 /**
- * A reader for the travelling salesman problem with time windows: a distance matrix and a time
- * window for each node, with the depot as node 0.
+ * Reads travelling salesman problems with time windows: the number of nodes, the distance matrix,
+ * then one line per node with the times when it opens and closes. The depot comes first.
  */
 public final class BuildTsptw {
   public static final IntField<Long> n = int0("n");
-  public static final IntField<List<long[]>> dist = int2("dist");
-  public static final IntField<long[]> ready = int1("ready");
-  public static final IntField<long[]> due = int1("due");
+  public static final IntMatrixField<Value.MatrixValue> dist = intMatrix0("dist");
+  public static final RecordField<List<Value.RecordValue>> nodes = record1("nodes");
+  public static final IntField<long[]> ready = int1("nodes.ready");
+  public static final IntField<long[]> due = int1("nodes.due");
 
-  private static final RecordName node = recordName("node", "nodes");
-
-  public static final Spec spec =
-      spec(
-          "tsptw",
-          () -> {
-            comment("#");
-            read(n, range(2).to(1000));
-            read(dist, range(0).to(Gecode.intMax.div(2).div(n)).dim(n).dim(n));
-
-            var time = defineType("time", range(0).to(Gecode.intMax.div(2)));
-            repeat(
-                n,
-                node,
-                () -> {
-                  read(ready, time);
-                  read(due, time);
-                });
-
-            check(node.get(ready).le(node.get(due)), "the time window of a node is invalid");
-            check(node.list().at(0).get(ready).eq(0), "the depot (node 0) must open at time 0");
-          });
+  public static final Spec spec = spec(BuildTsptw::tsptw);
 
   private BuildTsptw() {}
+
+  static void tsptw() {
+    comment("#");
+    read(n, range(2, 1000));
+    read(dist, matrix(n, n, atLeast(0)));
+    var time = defineType("Time", atLeast(0));
+    read(
+        nodes,
+        array(
+            n,
+            line(
+                block(() -> {
+                  read(ready, time);
+                  read(due, time);
+                  checkAt(ready.le(due), due, "window closes before it opens");
+                }))));
+    check(nodes.at(0).get(ready).eq(0), "depot must open at zero");
+  }
 
   public static void main(String[] args) {
     Data data = spec.read(Path.of("formats/tsptw/cases/three-nodes/input.txt"));
     System.out.println(data.get(n) + " nodes");
-    List<long[]> distances = data.get(dist);
     long[] opens = data.get(ready);
     long[] closes = data.get(due);
-    for (int k = 0; k < distances.size(); k++) {
+    for (int node = 0; node < opens.length; node++) {
       System.out.printf(
           "node %d: open %d..%d, distances %s%n",
-          k, opens[k], closes[k], Arrays.toString(distances.get(k)));
+          node, opens[node], closes[node], Arrays.toString(data.get(dist).row(node).toLongArray()));
+    }
+
+    try {
+      var _ = spec.read(Path.of("formats/tsptw/cases/reversed-window/input.txt"));
+    } catch (IrisException e) {
+      String path = PathElement.text(Objects.requireNonNull(e.error().path()));
+      System.out.printf("%n%s at line %d, path %s%n", e.code().text(), e.line(), path);
+      System.out.println(e.error().message());
     }
   }
 }

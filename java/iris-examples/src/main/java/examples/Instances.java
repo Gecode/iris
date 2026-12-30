@@ -1,21 +1,39 @@
 package examples;
 
+import dev.gecode.iris.CatalogEntry;
 import dev.gecode.iris.Data;
-import dev.gecode.iris.Params;
+import dev.gecode.iris.IrisError;
+import dev.gecode.iris.Selector;
 import dev.gecode.iris.Spec;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 public final class Instances {
   public static void main(String[] args) throws IOException {
-    Spec spec = Spec.parse(Files.readAllBytes(Path.of("formats/jobshop/jobshop.iris")));
-    Path input = Path.of("formats/jobshop/cases/or-library/input.txt");
+    String specPath = "formats/binpack/binpack.iris";
+    Spec spec = Spec.parse(Files.readAllBytes(Path.of(specPath)), specPath);
+    Path input = Path.of("formats/binpack/cases/catalog/input.txt");
 
-    Data catalog = spec.catalog(input);
-    System.out.print(catalog.toDzn());
+    for (CatalogEntry entry : spec.catalog(input)) {
+      IrisError rejection = entry.rejection();
+      System.out.println(
+          entry.index()
+              + " "
+              + entry.key()
+              + " "
+              + (rejection == null ? "ok" : rejection.message()));
+    }
 
-    Data data = spec.read(input, Params.of("instance", "handmade-or"));
-    System.out.println(data.get("n_jobs").asLong() + " " + data.get("n_machines").asLong());
+    Path uniform = Path.of("formats/binpack/cases/uniform-by-name/input.txt");
+    Data byKey = spec.read(uniform, Selector.key("u8_01"));
+    Data byIndex = spec.read(uniform, Selector.index(0));
+    for (Data data : List.of(byKey, byIndex)) {
+      System.out.println(data.root().getString("name") + " " + data.root().getLong("n"));
+    }
+    for (Data data : spec.readAll(uniform)) {
+      System.out.println(data.root().get("sizes"));
+    }
   }
 }

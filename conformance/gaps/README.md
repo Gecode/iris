@@ -44,11 +44,14 @@ exactly the cases in `rust.json`, with the same rule for refused requests.
 `java/` executes every draft and format case through the Rust runner. The
 Java reader has finished every step too, so the file has no entries and all
 272 cases of the steps, the 270 in `docs/1.0-reader-cases.md` and the 2 in
-`read/`, must pass with the rest of the suite. `java-tests.json` lists the suspended Gradle modules, test
-files and test methods, with the task that ports each and its live
-replacement: the guide examples, the benchmarks and the Kotlin builder, round
-trip and views. `TestInventoryTest` checks that every module in `java/` is built
-or listed, and that every listed path is gone.
+`read/`, must pass with the rest of the suite. `java-tests.json` lists the
+suspended Gradle modules, sources, test files and test methods, with the task
+that ports each and its live replacement: the benchmarks and the Kotlin
+builder, round trip, views and examples. `TestInventoryTest` checks that every
+module in `java/` is built or listed, that a suspended module and the Kotlin
+sources of `java/iris-examples` are still in the tree, and that every other
+listed path is gone. The Java format builders are live: `FormatBuildersTest`
+in `java/iris-examples` requires all 52 format cases to pass through them.
 
 The historical workflow checks out
 `e32d9f308c9593116505843ef1f3cb432250cd56` into its own Git repository and
@@ -81,7 +84,7 @@ generated valid cases belong to v1-075.
 
 The [format library](../../formats/README.md) reads Iris 1.0, and its 52
 cases belong to the 1.0 selection with the draft cases. Each driver's gap
-file accounts for them too, and the Rust, C++, Python and TypeScript runs
+file accounts for them too, and the Rust, C++, Java, Python and TypeScript runs
 require them all to pass. The ledger `conformance/cases/1.0/from-0.1.toml`
 accounts for the 49 format cases of the saved revision and for every case of
 `conformance/cases/0.1`, which `scripts/check-ledger.sh` and the `ledger`
