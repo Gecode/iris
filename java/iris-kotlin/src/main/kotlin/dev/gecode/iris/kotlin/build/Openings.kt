@@ -5,6 +5,7 @@
 
 package dev.gecode.iris.kotlin.build
 
+import dev.gecode.iris.build.IntExpr
 import dev.gecode.iris.build.IntField
 import dev.gecode.iris.build.IntOperand
 import dev.gecode.iris.build.IntRange
@@ -79,6 +80,14 @@ internal constructor(private val wrap: (Reader<ValueKind.Record>) -> Reader<Valu
     /** One line: `line`. */
     public fun line(): Elements = then { Iris.line(it) }
 
+    /** [count] elements whose block takes their index: `[count as i]`. See [IndexedElements]. */
+    public fun arrayIndexed(count: IntOperand, index: String? = null): IndexedElements =
+        IndexedElements({ element -> wrap(indexed(count, index, element)) }, { it })
+
+    /** [count] elements whose block takes their index: `[count as i]`. See [IndexedElements]. */
+    public fun arrayIndexed(count: Long, index: String? = null): IndexedElements =
+        arrayIndexed(Iris.lit(count), index)
+
     /** Variants: `choice { ... }`. */
     public fun choice(): ReaderOpening<ChoiceScope> = Closed {
         wrap(dev.gecode.iris.kotlin.build.choice(it))
@@ -100,6 +109,56 @@ internal constructor(private val wrap: (Reader<ValueKind.Record>) -> Reader<Valu
         }
 }
 
+private fun indexed(
+    count: IntOperand,
+    index: String?,
+    element: (IntExpr) -> Reader<ValueKind.Record>,
+): Reader<ValueKind.Record> =
+    if (index == null) Iris.array(count, element) else Iris.array(count, index, element)
+
+/**
+ * Arrays and lines before a block that takes the index of one of the arrays, from the outside in:
+ * `arrayIndexed(n).line()` before `{ i -> ... }` is `[n as i] line { ... }`. The index is in reach
+ * in the block and not in the arrays between. A reader that needs it there, or the indices of two
+ * arrays, nests: `array(n) { i -> array(sizes.at(i), int()) }`.
+ */
+@TrackCaller
+public class IndexedElements
+internal constructor(
+    private val array: ((IntExpr) -> Reader<ValueKind.Record>) -> Reader<ValueKind.Record>,
+    private val wrap: (Reader<ValueKind.Record>) -> Reader<ValueKind.Record>,
+) {
+    internal fun reader(body: StatementScope.(IntExpr) -> Unit): Reader<ValueKind.Record> =
+        array { index ->
+            wrap(block { body(index) })
+        }
+
+    private fun then(
+        inner: (Reader<ValueKind.Record>) -> Reader<ValueKind.Record>
+    ): IndexedElements = IndexedElements(array) { wrap(inner(it)) }
+
+    /** [count] elements: `[count]`. */
+    public fun array(count: IntOperand): IndexedElements = then { Iris.array(count, it) }
+
+    /** [count] elements: `[count]`. */
+    public fun array(count: Long): IndexedElements = then { Iris.array(count, it) }
+
+    /** As many elements as the block has, within [length]: `[1..]`. */
+    public fun array(length: IntRange): IndexedElements = then { Iris.array(length, it) }
+
+    /** Elements to the end of the line or the input: `[]`. */
+    public fun openArray(): IndexedElements = then { Iris.openArray(it) }
+
+    /** Elements up to a blank line: `[until blank]`. */
+    public fun arrayUntilBlank(): IndexedElements = then { Iris.arrayUntilBlank(it) }
+
+    /** Elements up to a blank line or the end of the input: `[until blank or eof]`. */
+    public fun arrayUntilBlankOrEof(): IndexedElements = then { Iris.arrayUntilBlankOrEof(it) }
+
+    /** One line: `line`. */
+    public fun line(): IndexedElements = then { Iris.line(it) }
+}
+
 private val outermost = Elements { it }
 
 /** [count] records: `[count] { ... }`. */
@@ -107,6 +166,18 @@ public fun array(count: IntOperand): Elements = outermost.array(count)
 
 /** [count] records: `[count] { ... }`. */
 public fun array(count: Long): Elements = outermost.array(count)
+
+/**
+ * [count] records whose block takes their index: `[count as i] { ... }`, as in `read(jobs,
+ * arrayIndexed(n).line()) { i -> ... }`. The text gives the index the name [index], or one that
+ * nothing else has.
+ */
+public fun arrayIndexed(count: IntOperand, index: String? = null): IndexedElements =
+    outermost.arrayIndexed(count, index)
+
+/** [count] records whose block takes their index: `[count as i] { ... }`. */
+public fun arrayIndexed(count: Long, index: String? = null): IndexedElements =
+    outermost.arrayIndexed(count, index)
 
 /** As many records as the block has, within [length]: `[1..] { ... }`. */
 public fun array(length: IntRange): Elements = outermost.array(length)

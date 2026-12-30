@@ -769,8 +769,8 @@ lines, which would put a Kotlin lambda inside parentheses. What stands between
 the field and the block is an *opening* instead: `read(jobs, array(n).line()) {
 ... }` is `jobs: [n] line { ... }`, and `choice()` and
 `keyed(n, by = id, from = 1)` make others. A reader without a block is a value,
-`read(xs, array(n, int()))`. An array that names its index nests as in Java,
-`array(n) { i -> block { ... } }`, since the index belongs to the block.
+`read(xs, array(n, int()))`. The opening `arrayIndexed(n)` is an array whose
+index the block takes: `read(jobs, arrayIndexed(n).line()) { i -> ... }`.
 
 **Each block has the statements of its receiver.** A receiver is marked with
 `@DslMarker`, so an inner block cannot call the statements of an outer one, and
@@ -805,7 +805,6 @@ purpose. No proposal decides the builder's stability.
 
 | Friction | Proposal |
 |---|---|
-| **An array that names its index.** An opening gives its block no index, so `BuildPsplib` nests as Java does, `read(requests, array(jobs) { i -> line(block { ... }) })`, and ktfmt puts each part on a line of its own: the body stands four levels deeper than in `read(xs, array(n)) { ... }`. | An opening whose block takes the index: `read(requests, arrayIndexed(jobs).line()) { i -> ... }`. |
 | **One precedence for every infix function.** `BuildNonogram` needs `(size(it) eq 1) or ((size(it) gt 1) and (min(it) gt 0))`. Leaving parentheses out is mostly a type error, but `a or b and c` over bools compiles as `(a or b) and c`, unlike in Iris. | Kotlin fixes the precedence. Say so in the KDoc of `and` and `or`, and offer `allOf(...)` and `anyOf(...)`, whose arguments need no parentheses. |
 | **A number on the left.** `1_000_000 / width` does not compile, since the operator would be Kotlin's: `lit(1_000_000) / width`. | Extensions with a number as receiver, `operator fun Long.div(other: IntOperand)`, as `rangeTo` has. |
 | **Numbers alone make Kotlin's ranges.** `2..jobs` is an Iris range, but `1..36` is a `kotlin.ranges.IntRange` and no reader. `BuildSudoku` writes `range(1, 36)`, and `BuildTsplib` `floatRange(-1e9, 1e9)`. | Keep `range`, and name it in the KDoc of `rangeTo`. Overloads that take Kotlin's ranges would double the readers. |

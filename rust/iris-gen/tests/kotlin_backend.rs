@@ -167,12 +167,31 @@ fn arrays_and_matrices() {
         (
             "n: int\nps: [n as i] { v: int, check v >= i \"order\" }\n",
             &[
+                "read(ps, arrayIndexed(n)) { i ->",
+                "    read(psV, int())",
+                "    check(psV ge i, \"order\")",
+                "}",
+            ],
+        ),
+        (
+            "n: int\nps: [n as i] line [2] { v: 0..i }\n",
+            &[
+                "read(ps, arrayIndexed(n).line().array(2)) { i ->",
+                "    read(psV, 0..i)",
+                "}",
+            ],
+        ),
+        // An opening holds one index, and only its block uses it.
+        (
+            "n: int\nps: [n as i] [2 as j] { v: i..j }\n",
+            &[
                 "read(",
                 "    ps,",
                 "    array(n) { i ->",
-                "        block {",
-                "            read(psV, int())",
-                "            check(psV ge i, \"order\")",
+                "        array(2) { j ->",
+                "            block {",
+                "                read(psV, i..j)",
+                "            }",
                 "        }",
                 "    },",
                 ")",

@@ -1,5 +1,6 @@
 package dev.gecode.iris.kotlin.build
 
+import dev.gecode.iris.build.IntExpr
 import dev.gecode.iris.build.Layout.Packing
 import java.math.BigInteger
 import org.junit.jupiter.api.Test
@@ -170,6 +171,83 @@ class ProductionsTest {
             read(int2("k"), array(3, array(n + 1, int())))
             read(int1("l"), array(lit(2), "row") { row -> 0..row })
             read(int1("m"), array(2) { 0..it })
+        }
+    }
+
+    /** An opening whose block takes the index of an array. */
+    @Test
+    fun indexedOpenings() {
+        val n = intField("n")
+        prints(
+            """
+            n: int
+            type T = [2 as i] {
+              x: 0..i
+            }
+            a: [n as i2] {
+              v: 0..i2
+            }
+            b: [n as job] line {
+              v: 0..job
+            }
+            c: [2 as i3] line [] {
+              v: 0..i3
+            }
+            d: [3] [n as i4] [2] [1..] {
+              v: 0..i4
+            }
+            e: [1 as i5] [until blank] line {
+              v: 0..i5
+            }
+            f: [1 as i6] [until blank or eof] line {
+              v: 0..i6
+            }
+            _: [n as i7] line {
+              x: 0..i7
+            }
+            """
+        ) {
+            read(n, int())
+            defineType("T", arrayIndexed(2)) { i -> read(intField("x"), 0..i) }
+            read(record1("a"), arrayIndexed(n)) { i -> belowIndex("a", i) }
+            read(record1("b"), arrayIndexed(n, "job").line()) { i -> belowIndex("b", i) }
+            read(record2("c"), arrayIndexed(2).line().openArray()) { i -> belowIndex("c", i) }
+            read(dynamic("d"), array(3).arrayIndexed(n).array(2).array(atLeast(1))) { i ->
+                belowIndex("d", i)
+            }
+            read(record2("e"), arrayIndexed(1).arrayUntilBlank().line()) { i ->
+                belowIndex("e", i)
+            }
+            read(record2("f"), arrayIndexed(1).arrayUntilBlankOrEof().line()) { i ->
+                belowIndex("f", i)
+            }
+            discard(arrayIndexed(n).line()) { i -> read(intField("x"), 0..i) }
+        }
+    }
+
+    @Test
+    fun indexedOpeningsOfArms() {
+        val n = intField("n")
+        prints(
+            """
+            n: int
+            sections until eof {
+              g: after "G" [n as i] line {
+                v: 0..i
+              }
+              optional _: after "H" [n as i2] line {
+                x: 0..i2
+              }
+            }
+            """
+        ) {
+            read(n, int())
+            sections(untilEof()) {
+                arm(record1("g"), after("G"), arrayIndexed(n).line()) { i -> belowIndex("g", i) }
+                discardArm(after("H"), arrayIndexed(n).line(), optional()) { i ->
+                    read(intField("x"), 0..i)
+                }
+            }
         }
     }
 
@@ -600,5 +678,9 @@ class ProductionsTest {
             compute(boolField("n"), over(xs).named("v").any { it eq x })
             compute(intField("o"), over(xs).sum { it * it })
         }
+    }
+
+    private fun StatementScope.belowIndex(record: String, index: IntExpr) {
+        read(dynamic("$record.v"), 0..index)
     }
 }

@@ -158,12 +158,17 @@ impl Writer {
                 if skip_other {
                     arguments.push(named("skipOther", Node::Atom("true".into())));
                 }
-                self.block_call("sections", arguments, body)
+                self.block_call("sections", arguments, None, body)
             }
             tree::Statement::Instances { count, key, body } => {
                 let count = count.map(|count| named("count", self.node(count)));
                 let key = key.map(|key| named("key", self.node(key)));
-                self.block_call("instances", count.into_iter().chain(key).collect(), body)
+                self.block_call(
+                    "instances",
+                    count.into_iter().chain(key).collect(),
+                    None,
+                    body,
+                )
             }
         })
     }
@@ -173,9 +178,9 @@ impl Writer {
         let reader = arguments.pop().expect("a reader");
         let mut arguments: Vec<Argument> = self.arguments(arguments);
         match split_block(reader) {
-            Ok((opening, body)) => {
-                arguments.extend(self.opening(opening).map(Argument::from));
-                self.block_call(name, arguments, body)
+            Ok(Split { calls, index, body }) => {
+                arguments.extend(self.opening(calls).map(Argument::from));
+                self.block_call(name, arguments, index, body)
             }
             Err(reader) => {
                 arguments.push(self.node(reader).into());
@@ -231,7 +236,7 @@ impl Writer {
         }
         arguments.extend(labels.into_iter().map(Argument::from));
         let occurs = arm.occurs.map(|occurs| Argument::from(self.node(occurs)));
-        let (opening, body) = match split_payload(arm.payload, arm.after) {
+        let (opening, index, body) = match split_payload(arm.payload, arm.after) {
             Ok(payload) => payload,
             Err(payload) => {
                 arguments.push(self.node(payload).into());
@@ -253,12 +258,21 @@ impl Writer {
         };
         arguments.extend(opening.map(Argument::from));
         arguments.extend(occurs);
-        self.block_call(name, arguments, body)
+        self.block_call(name, arguments, index, body)
     }
 
-    /// `name(arguments) { ... }`.
-    fn block_call(&mut self, name: &str, arguments: Vec<Argument>, body: Body) -> Node {
-        let lambda = self.body(body);
+    /// `name(arguments) { ... }`, whose block takes `index` if it is given.
+    fn block_call(
+        &mut self,
+        name: &str,
+        arguments: Vec<Argument>,
+        index: Option<String>,
+        body: Body,
+    ) -> Node {
+        let lambda = Lambda {
+            parameter: index,
+            ..self.body(body)
+        };
         Node::Call(Call {
             name: name.to_owned(),
             of: None,
@@ -547,8 +561,14 @@ fn is_literal(node: &tree::Node) -> bool {
     matches!(node, tree::Node::Literal(_))
 }
 
-/// The calls around a block, from the outside in, and the block.
-type Split = (Vec<(&'static str, Vec<tree::Node>)>, Body);
+/// A reader that ends in a block, as an opening and a last lambda.
+struct Split {
+    /// The calls around the block, from the outside in.
+    calls: Vec<(&'static str, Vec<tree::Node>)>,
+    /// The name of the index that the block takes, if an array names one.
+    index: Option<String>,
+    body: Body,
+}
 
 /// `reader` without its block, if it is one inside arrays and lines that an
 /// opening can hold.
@@ -557,6 +577,7 @@ fn split_block(reader: tree::Node) -> Result<Split, tree::Node> {
         return Err(reader);
     }
     let mut calls = Vec::new();
+    let mut index = None;
     let mut reader = reader;
     loop {
         let tree::Node::Call(name, mut arguments) = reader else {
@@ -567,7 +588,12 @@ fn split_block(reader: tree::Node) -> Result<Split, tree::Node> {
                 if name != "block" {
                     calls.push((name, arguments));
                 }
-                return Ok((calls, body));
+                return Ok(Split { calls, index, body });
+            }
+            Some(tree::Node::Lambda(parameter, inner)) => {
+                calls.push(("arrayIndexed", arguments));
+                index = Some(parameter);
+                reader = *inner;
             }
             Some(inner) => {
                 calls.push((name, arguments));
@@ -578,18 +604,29 @@ fn split_block(reader: tree::Node) -> Result<Split, tree::Node> {
     }
 }
 
+/// Whether `split_block` can take the block of `reader`. One array can give
+/// its index to the block, which then has the statements of a record, and the
+/// arrays inside that one do not use the index.
 fn ends_in_block(reader: &tree::Node) -> bool {
     let mut reader = reader;
+    let mut index: Option<&str> = None;
     loop {
         let tree::Node::Call(name, arguments) = reader else {
             return false;
         };
-        match (*name, arguments.last()) {
-            ("block" | "choice" | "keyed", Some(tree::Node::Body(_))) => return true,
+        match (*name, arguments.as_slice()) {
+            ("block", [tree::Node::Body(_)]) => return true,
+            ("choice" | "keyed", [.., tree::Node::Body(_)]) => return index.is_none(),
+            ("array", [_, tree::Node::Lambda(parameter, inner)]) if index.is_none() => {
+                index = Some(parameter);
+                reader = inner;
+            }
             (
                 "array" | "openArray" | "arrayUntilBlank" | "arrayUntilBlankOrEof" | "line",
-                Some(inner @ tree::Node::Call(..)),
-            ) => reader = inner,
+                [before @ .., inner @ tree::Node::Call(..)],
+            ) if index.is_none_or(|index| !before.iter().any(|node| node.uses(index))) => {
+                reader = inner;
+            }
             _ => return false,
         }
     }
@@ -603,20 +640,27 @@ enum PayloadOpening {
     Reader(Vec<(&'static str, Vec<tree::Node>)>),
 }
 
-/// `payload` without its block, if it has one that an arm can take. Only an arm
-/// whose label is `after` takes arrays and lines around it.
-fn split_payload(payload: tree::Node, after: bool) -> Result<(PayloadOpening, Body), tree::Node> {
+/// `payload` without its block, if it has one that an arm can take, and the
+/// index that the block takes. Only an arm whose label is `after` takes arrays
+/// and lines around it.
+fn split_payload(
+    payload: tree::Node,
+    after: bool,
+) -> Result<(PayloadOpening, Option<String>, Body), tree::Node> {
     if after {
-        return split_block(payload).map(|(calls, body)| (PayloadOpening::Reader(calls), body));
+        return split_block(payload)
+            .map(|split| (PayloadOpening::Reader(split.calls), split.index, split.body));
     }
     let tree::Node::Call(name, mut arguments) = payload else {
         return Err(payload);
     };
     match (name, arguments.pop()) {
-        ("block", Some(tree::Node::Body(body))) => Ok((PayloadOpening::Reader(Vec::new()), body)),
+        ("block", Some(tree::Node::Body(body))) => {
+            Ok((PayloadOpening::Reader(Vec::new()), None, body))
+        }
         ("keyed", Some(tree::Node::Body(body))) => {
             let keys = arguments.pop().expect("the range of the keys");
-            Ok((PayloadOpening::Keyed(keys), body))
+            Ok((PayloadOpening::Keyed(keys), None, body))
         }
         (_, last) => {
             arguments.extend(last);

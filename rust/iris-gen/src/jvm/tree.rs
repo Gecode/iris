@@ -160,6 +160,26 @@ impl Node {
         Self::Literal(Literal::Int(value))
     }
 
+    /// Whether this expression uses the variable `name`.
+    pub(crate) fn uses(&self, name: &str) -> bool {
+        let any = |nodes: &[Self]| nodes.iter().any(|node| node.uses(name));
+        match self {
+            Self::Name(other) => other == name,
+            Self::Literal(_) | Self::Packing(_) | Self::Body(_) => false,
+            Self::Call(_, arguments) => any(arguments),
+            Self::Chain(first, steps) => {
+                first.uses(name)
+                    || steps.iter().any(|step| match step {
+                        Step::Method(_, arguments) => any(arguments),
+                        Step::Sum(_, node) => node.uses(name),
+                        Step::Binary(_, node) | Step::Get(node) => node.uses(name),
+                        Step::Neg | Step::Not => false,
+                    })
+            }
+            Self::Lambda(_, value) => value.uses(name),
+        }
+    }
+
     /// `self`, then `step`.
     pub(crate) fn then(self, step: Step) -> Self {
         match self {

@@ -66,18 +66,11 @@ val psplib: Spec = irisSpec {
         discard(labels)
     }
     lineOf("-")
-    read(
-        requests,
-        array(jobs) { i ->
-            line(
-                block {
-                    jobNumber(requestId, i)
-                    read(duration, count)
-                    read(demand, array(resources, count))
-                }
-            )
-        },
-    )
+    read(requests, arrayIndexed(jobs).line()) { i ->
+        jobNumber(requestId, i)
+        read(duration, count)
+        read(demand, array(resources, count))
+    }
     val sink = requests.at(jobs - 1)
     check((requests.at(0)[duration] eq 0) and (sink[duration] eq 0), "nonzero endpoint")
     lineOf("*")
@@ -120,18 +113,11 @@ private fun StatementScope.project(count: Scalar<ValueKind.Int>) {
 private fun StatementScope.precedences() {
     readLine("PRECEDENCE RELATIONS:")
     readLine("jobnr. #modes #successors successors")
-    read(
-        precedence,
-        array(jobs) { i ->
-            line(
-                block {
-                    jobNumber(precedenceId, i)
-                    read(successors, array(0..<jobs, 2..jobs))
-                    check(distinct(successors), "duplicate successor")
-                }
-            )
-        },
-    )
+    read(precedence, arrayIndexed(jobs).line()) { i ->
+        jobNumber(precedenceId, i)
+        read(successors, array(0..<jobs, 2..jobs))
+        check(distinct(successors), "duplicate successor")
+    }
     check(size(precedence.at(jobs - 1)[successors]) eq 0, "sink has successors")
 }
 
@@ -144,15 +130,11 @@ private fun StatementScope.jobNumber(id: IntField<LongArray>, i: IntExpr) {
 
 /** Reads the labels of one kind of resource, such as `R 1 R 2`. */
 private fun StatementScope.resourceLabels(letter: String, count: IntOperand) {
-    discard(
-        array(count) { i ->
-            block {
-                expect(letter)
-                read(label, int())
-                check(label eq i + 1, "wrong $letter")
-            }
-        }
-    )
+    discard(arrayIndexed(count)) { i ->
+        expect(letter)
+        read(label, int())
+        check(label eq i + 1, "wrong $letter")
+    }
 }
 
 fun main() {

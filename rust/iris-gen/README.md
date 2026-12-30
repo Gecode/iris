@@ -529,8 +529,10 @@ makes the same tree of calls as for Java, and `src/kotlin/builder.rs` writes it 
 Kotlin:
 
 - A block is the last lambda of its statement. The arrays and lines before it
-  are an opening, `read(jobs, array(n).line()) { ... }`; an array that names its
-  index, `array(n) { i -> block { ... } }`, cannot be one and nests as in Java.
+  are an opening, `read(jobs, array(n).line()) { ... }`, and an array that names
+  its index gives it to the block, `read(jobs, arrayIndexed(n).line()) { i ->
+  ... }`. Where two arrays name an index, or one between the index and the block
+  uses it, the readers nest as in Java, `array(n) { i -> block { ... } }`.
 - Blocks that would nest more than 4 deep become an extension of the receiver,
   such as `private fun StatementScope.jobsBody(count: IntExpr)`, which takes the
   local variables of the blocks around it that it uses.

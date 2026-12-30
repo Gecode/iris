@@ -9,6 +9,7 @@ import dev.gecode.iris.build.Capture
 import dev.gecode.iris.build.Entry
 import dev.gecode.iris.build.Expr
 import dev.gecode.iris.build.FloatParam
+import dev.gecode.iris.build.IntExpr
 import dev.gecode.iris.build.IntOperand
 import dev.gecode.iris.build.IntParam
 import dev.gecode.iris.build.Iris
@@ -86,6 +87,16 @@ public open class StatementScope internal constructor() : Scope() {
         Iris.read(field, opening.reader(body))
     }
 
+    /** Reads records with their index: `field: [n as i] line { ... }`. */
+    public fun read(
+        field: Entry<in ValueKind.Record, *, *>,
+        opening: IndexedElements,
+        body: StatementScope.(IntExpr) -> Unit,
+    ) {
+        require()
+        Iris.read(field, opening.reader(body))
+    }
+
     /**
      * Reads something that the result does not keep: `_: reader`. The handles of the fields in it
      * have paths that start at the record that it reads.
@@ -103,6 +114,12 @@ public open class StatementScope internal constructor() : Scope() {
 
     /** Reads records that the result does not keep: `_: [n] line { ... }`. */
     public fun <S : Scope> discard(opening: ReaderOpening<S>, body: S.() -> Unit) {
+        require()
+        Iris.discard(opening.reader(body))
+    }
+
+    /** Reads records with their index and does not keep them: `_: [n as i] line { ... }`. */
+    public fun discard(opening: IndexedElements, body: StatementScope.(IntExpr) -> Unit) {
         require()
         Iris.discard(opening.reader(body))
     }
@@ -151,6 +168,16 @@ public open class StatementScope internal constructor() : Scope() {
         name: String,
         opening: ReaderOpening<S>,
         body: S.() -> Unit,
+    ): Reader<ValueKind.Record> {
+        require()
+        return Iris.defineType(name, opening.reader(body))
+    }
+
+    /** Names a reader of records with their index: `type name = [n as i] line { ... }`. */
+    public fun defineType(
+        name: String,
+        opening: IndexedElements,
+        body: StatementScope.(IntExpr) -> Unit,
     ): Reader<ValueKind.Record> {
         require()
         return Iris.defineType(name, opening.reader(body))
@@ -395,6 +422,19 @@ public class SectionsScope internal constructor() : Scope() {
     }
 
     /**
+     * Reads the records after a label with their index: `field: after "LABEL" [n as i] { ... }`.
+     */
+    public fun arm(
+        field: Entry<in ValueKind.Record, *, *>,
+        labels: AfterLabels,
+        opening: IndexedElements,
+        occurs: Occurs? = null,
+        body: StatementScope.(IntExpr) -> Unit,
+    ) {
+        arm(field, labels, opening.reader(body), occurs)
+    }
+
+    /**
      * Reads the section with a label and does not keep it: `_: "LABEL" payload`. The handles of the
      * fields in it have paths that start at the record that it reads.
      */
@@ -469,6 +509,16 @@ public class SectionsScope internal constructor() : Scope() {
         opening: ReaderOpening<S>,
         occurs: Occurs? = null,
         body: S.() -> Unit,
+    ) {
+        discardArm(labels, opening.reader(body), occurs)
+    }
+
+    /** Reads the records after a label with their index and does not keep them. */
+    public fun discardArm(
+        labels: AfterLabels,
+        opening: IndexedElements,
+        occurs: Occurs? = null,
+        body: StatementScope.(IntExpr) -> Unit,
     ) {
         discardArm(labels, opening.reader(body), occurs)
     }

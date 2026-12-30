@@ -29,6 +29,8 @@
   interface.
 - `under("nodes")` gives the factories of handles below a path in the Java and
   Kotlin builders: `under("nodes").float1("x")` is `float1("nodes.x")`.
+- `arrayIndexed(n)` in the Kotlin builder is an opening whose block takes the
+  index: `read(jobs, arrayIndexed(n).line()) { i -> ... }`.
 - The package of the Java builder has `@CheckReturnValue`, so Error Prone
   reports a reader, an expression or a handle that nothing uses, such as
   `array(3, intType());` without `read` around it.
