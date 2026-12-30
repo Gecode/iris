@@ -1742,7 +1742,9 @@ IRIS_API void begin_arm(const ArmCore &arm, Tokens tokens);
 [[nodiscard]] IRIS_API Finished arm_field(const ArmCore &arm, bool opens,
                                           std::optional<Typed> typed);
 [[nodiscard]] IRIS_API Tokens arm_head(const ArmCore &arm, bool after);
-[[nodiscard]] IRIS_API ReadCore arm_after(const ArmCore &arm);
+/// The reader of an arm's field, or of a discarded arm
+[[nodiscard]] IRIS_API ReadCore arm_reader(const ArmCore &arm,
+                                           TargetKind target);
 [[nodiscard]] IRIS_API std::size_t discard_record(const ArmCore &arm);
 
 [[nodiscard]] IRIS_API std::size_t begin_choice(State &state, std::size_t scope,
@@ -2319,6 +2321,7 @@ template <std::size_t D, Presence P, std::size_t E, Presence Q> class Arm;
 template <std::size_t D, Presence P, std::size_t E, Presence Q>
 class DiscardArm;
 template <std::size_t D, Presence P, std::size_t E> class KeyedArm;
+template <std::size_t D, Presence P, std::size_t E> class KeyedDiscardArm;
 
 /// A `sections` statement being written
 template <std::size_t D, Presence P> class Sections {
@@ -2471,20 +2474,46 @@ public:
     return enter<E, Q>(finished, body);
   }
 
+  /// `name: "LABEL" reader`, with a reader that takes a function or a prefix,
+  /// such as `[n] int`, a `choice` or an `if`; it reads the rest of the
+  /// label's line, and `body` finishes the reader it is given
+  // A statement, whose handle the caller may not need:
+  // NOLINTNEXTLINE(modernize-use-nodiscard)
+  template <class F> auto inline_(F body) const {
+    return reader<Q, detail::TargetKind::Inline>(detail::arm_head(core_, false),
+                                                 body);
+  }
+
   /// `name: after "LABEL" reader`: the section's reader starts after its
   /// label line; `body` finishes the reader it is given
   // A statement, whose handle the caller may not need:
   // NOLINTNEXTLINE(modernize-use-nodiscard)
   template <class F> auto after(F body) const {
-    detail::begin_arm(core_, detail::arm_head(core_, true));
-    return body(
-        Read<E, Q, detail::TargetKind::Inline>(detail::arm_after(core_)));
+    return reader<Q, detail::TargetKind::Inline>(detail::arm_head(core_, true),
+                                                 body);
   }
 
   /// `name: "LABEL" keyed lo..hi of ...`: sections keyed by a number in the
   /// label's line, one element per key
   [[nodiscard]] KeyedArm<D, P, detail::next_depth(E)>
   keyed(const Expr<std::int64_t> &low, const Expr<std::int64_t> &high) const {
+    return KeyedArm<D, P, detail::next_depth(E)>(keyed_core(low, high));
+  }
+
+private:
+  friend class Arms<D, P>;
+  template <std::size_t, Presence, std::size_t, Presence> friend class Arm;
+  template <std::size_t, Presence, std::size_t, Presence>
+  friend class DiscardArm;
+  template <std::size_t, Presence, std::size_t> friend class KeyedArm;
+  template <std::size_t, Presence, std::size_t> friend class KeyedDiscardArm;
+
+  explicit Arm(detail::ArmCore core) : core_(std::move(core)) {}
+
+  /// The arm of one key's element, whose modifier holds all text before it
+  [[nodiscard]] detail::ArmCore
+  keyed_core(const Expr<std::int64_t> &low,
+             const Expr<std::int64_t> &high) const {
     detail::Tokens tokens = detail::arm_head(core_, false);
     tokens.push_back(detail::text_token("keyed "));
     tokens.push_back(detail::expr_token(low.ops(), detail::Level::Sum));
@@ -2494,17 +2523,42 @@ public:
     detail::ArmCore core = core_;
     core.labels.clear();
     core.modifier = std::move(tokens);
-    return KeyedArm<D, P, detail::next_depth(E)>(std::move(core));
+    return core;
   }
 
-private:
-  friend class Arms<D, P>;
-  template <std::size_t, Presence, std::size_t, Presence> friend class Arm;
-  template <std::size_t, Presence, std::size_t, Presence>
-  friend class DiscardArm;
-  template <std::size_t, Presence, std::size_t> friend class KeyedArm;
+  /// The reader of the arm after `head`, which `body` finishes
+  template <Presence R, detail::TargetKind T, class F>
+  auto reader(detail::Tokens head, F &body) const {
+    detail::begin_arm(core_, std::move(head));
+    return body(Read<E, R, T>(detail::arm_reader(core_, T)));
+  }
 
-  explicit Arm(detail::ArmCore core) : core_(std::move(core)) {}
+  template <Reads R>
+  void discard_read(detail::Tokens head, const R &reader) const {
+    detail::Tokens more = detail::tokens_of(reader);
+    head.insert(head.end(), more.begin(), more.end());
+    detail::begin_arm(core_, std::move(head));
+  }
+
+  template <class F> auto discard_block(detail::Tokens head, F &body) const {
+    head.push_back({.kind = detail::Token::Kind::Open});
+    detail::begin_arm(core_, std::move(head));
+    const detail::Shared &state = core_.state;
+    Scope<E, Q> block(
+        state, detail::enter(*state, core_.arms, detail::discard_record(core_)),
+        {.site = core_.site});
+    detail::open(*state, block.id_);
+    if constexpr (std::is_void_v<std::invoke_result_t<F &, Scope<E, Q> &>>) {
+      body(block);
+      detail::close(*state, block.context_);
+      detail::push_token(*state, {.kind = detail::Token::Kind::Close});
+    } else {
+      auto result = body(block);
+      detail::close(*state, block.context_);
+      detail::push_token(*state, {.kind = detail::Token::Kind::Close});
+      return result;
+    }
+  }
 
   template <std::size_t F, Presence R>
   [[nodiscard]] Arm<D, P, F, R> modify(detail::Tokens tokens) const {
@@ -2568,10 +2622,7 @@ public:
 
   /// `_: "LABEL" reader`
   template <Reads R> void read(const R &reader) const {
-    detail::Tokens tokens = detail::arm_head(arm_.core_, false);
-    detail::Tokens more = detail::tokens_of(reader);
-    tokens.insert(tokens.end(), more.begin(), more.end());
-    detail::begin_arm(arm_.core_, std::move(tokens));
+    arm_.discard_read(detail::arm_head(arm_.core_, false), reader);
   }
 
   /// `_: "LABEL" scalar default value`
@@ -2586,25 +2637,27 @@ public:
 
   /// `_: "LABEL" { ... }`
   template <class F> auto block(F body) const {
-    detail::Tokens tokens = detail::arm_head(arm_.core_, false);
-    tokens.push_back({.kind = detail::Token::Kind::Open});
-    detail::begin_arm(arm_.core_, std::move(tokens));
-    const detail::Shared &state = arm_.core_.state;
-    Scope<E, Q> block(state,
-                      detail::enter(*state, arm_.core_.arms,
-                                    detail::discard_record(arm_.core_)),
-                      {.site = arm_.core_.site});
-    detail::open(*state, block.id_);
-    if constexpr (std::is_void_v<std::invoke_result_t<F &, Scope<E, Q> &>>) {
-      body(block);
-      detail::close(*state, block.context_);
-      detail::push_token(*state, {.kind = detail::Token::Kind::Close});
-    } else {
-      auto result = body(block);
-      detail::close(*state, block.context_);
-      detail::push_token(*state, {.kind = detail::Token::Kind::Close});
-      return result;
-    }
+    return arm_.discard_block(detail::arm_head(arm_.core_, false), body);
+  }
+
+  /// `_: "LABEL" reader`, with a reader that takes a function or a prefix
+  template <class F> auto inline_(F body) const {
+    return arm_.template reader<Q, detail::TargetKind::Discard>(
+        detail::arm_head(arm_.core_, false), body);
+  }
+
+  /// `_: after "LABEL" reader`
+  template <class F> auto after(F body) const {
+    return arm_.template reader<Q, detail::TargetKind::Discard>(
+        detail::arm_head(arm_.core_, true), body);
+  }
+
+  /// `_: "LABEL" keyed lo..hi of ...`
+  [[nodiscard]] KeyedDiscardArm<D, P, detail::next_depth(E)>
+  keyed(const Expr<std::int64_t> &low, const Expr<std::int64_t> &high) const {
+    return KeyedDiscardArm<D, P, detail::next_depth(E)>(
+        Arm<D, P, detail::next_depth(E), Presence::Maybe>(
+            arm_.keyed_core(low, high)));
   }
 
 private:
@@ -2615,20 +2668,62 @@ private:
   Arm<D, P, E, Q> arm_;
 };
 
+/// A keyed arm whose value is not kept, `_: "LABEL" keyed lo..hi of ...`,
+/// being written; its readers return no handle
+template <std::size_t D, Presence P, std::size_t E> class KeyedDiscardArm {
+public:
+  /// `... of reader`, with a reader written without a function
+  template <Reads R> void read(const R &reader) const {
+    arm_.discard_read(arm_.core_.modifier, reader);
+  }
+
+  /// `... of scalar default value`
+  template <class V>
+  void
+  read_or(const Scalar<V> &scalar,
+          const Expr<typename detail::InExpression<V>::Type> &fallback) const {
+    detail::begin_arm(arm_.core_,
+                      Arm<D, P, E, Presence::Maybe>::defaulted(
+                          arm_.core_.modifier, scalar, fallback.ops()));
+  }
+
+  /// `... of { ... }`
+  template <class F> auto block(F body) const {
+    return arm_.discard_block(arm_.core_.modifier, body);
+  }
+
+  /// `... of reader`, with a reader that takes a function or a prefix
+  template <class F> auto inline_(F body) const {
+    return arm_.template reader<Presence::Maybe, detail::TargetKind::Discard>(
+        arm_.core_.modifier, body);
+  }
+
+private:
+  template <std::size_t, Presence, std::size_t, Presence>
+  friend class DiscardArm;
+  explicit KeyedDiscardArm(Arm<D, P, E, Presence::Maybe> arm)
+      : arm_(std::move(arm)) {}
+  Arm<D, P, E, Presence::Maybe> arm_;
+};
+
 /// A keyed arm being written: a slot without a section is absent unless the
 /// arm has a default
 template <std::size_t D, Presence P, std::size_t E> class KeyedArm {
 public:
-  /// `... of scalar`
-  template <class V>
+  /// `... of reader`, with a reader written without a function
+  template <Reads R>
   // A statement, whose handle the caller may not need:
   // NOLINTNEXTLINE(modernize-use-nodiscard)
-  Field<V, E, Presence::Maybe> read(const Scalar<V> &scalar) const {
+  Field<typename R::ReadValue, detail::raise(E, R::arrays), Presence::Maybe>
+  read(const R &reader) const {
     detail::Tokens tokens = core_.modifier;
-    tokens.insert(tokens.end(), scalar.tokens().begin(), scalar.tokens().end());
+    detail::Tokens more = detail::tokens_of(reader);
+    tokens.insert(tokens.end(), more.begin(), more.end());
     detail::begin_arm(core_, std::move(tokens));
-    return detail::field<V, E, Presence::Maybe>(detail::arm_field(
-        core_, false, detail::typed<V, E, Presence::Maybe>()));
+    using V = typename R::ReadValue;
+    constexpr std::size_t depth = detail::raise(E, R::arrays);
+    return detail::field<V, depth, Presence::Maybe>(detail::arm_field(
+        core_, false, detail::typed<V, depth, Presence::Maybe>()));
   }
 
   /// `... of scalar default value`, as present as the block of the sections
@@ -2653,6 +2748,16 @@ public:
         core_, true, detail::typed<Record, E, Presence::Maybe>());
     return Arm<D, P, E, Presence::Maybe>(core_)
         .template enter<E, Presence::Maybe>(finished, body);
+  }
+
+  /// `... of reader`, with a reader that takes a function or a prefix, such
+  /// as `[n] int`; `body` finishes the reader it is given
+  // A statement, whose handle the caller may not need:
+  // NOLINTNEXTLINE(modernize-use-nodiscard)
+  template <class F> auto inline_(F body) const {
+    return Arm<D, P, E, Presence::Maybe>(core_)
+        .template reader<Presence::Maybe, detail::TargetKind::Inline>(
+            core_.modifier, body);
   }
 
 private:

@@ -205,6 +205,12 @@
   selected arm lacks reads as absent. `build()` checks every handle against the schema and throws
   `iris::build::BuildError`, with the call site of the statement, for one
   that does not fit and for the builder's own and the language's errors.
+- In the builder a section arm takes every reader that the language gives it:
+  `a.arm("xs", {"X"}).inline_([&](auto r) { return r.each(n).read(int_()); })`
+  is `xs: "X" [n] int`, and a scalar, a matrix, `raw()`, `chars()` or a named
+  reader goes through `.read(...)`. The payload of `.keyed(low, high)` does the
+  same, and a discarded arm has `.inline_`, `.after` and `.keyed`, which it
+  lacked although `iris gen builder` printed the last two.
 
 - The examples return for Iris 1.0. `cpp/examples` has a hand-written
   builder for each of the thirteen formats in `formats/`, a header with a

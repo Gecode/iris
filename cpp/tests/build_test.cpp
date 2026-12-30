@@ -294,6 +294,76 @@ void a_section_arm_in_a_choice_arm_is_maybe_with_any_modifier() {
         "keyed");
 }
 
+void arms_that_read_the_rest_of_the_label_line() {
+  SpecBuilder b;
+  const auto pair =
+      b.define_type("Pair", [](auto r) { return r.each(2).read(int_()); });
+  auto [size, w, slot, row] = b.sections(eof()).arms([&](auto &a) {
+    auto sizes = a.arm("size", {"SIZE"}).inline_([](auto r) {
+      return r.each(2).read(int_());
+    });
+    auto boxes = a.arm("boxes", {"BOX"}).many().inline_([](auto r) {
+      return r.open().block([](auto &s) { return s.field("w").read(int_()); });
+    });
+    a.arm("move", {"MOVE"}).optional().inline_([](auto r) {
+      return r.choice([](auto &c) {
+        c.token("go", [](auto &s) { s.pattern(pattern("go")); });
+      });
+    });
+    a.arm("title", {"TITLE"}).optional().read(raw());
+    auto slots = a.arm("slot", {"SLOT"}).keyed(1, 2).read(ty(pair));
+    auto rows = a.arm("row", {"ROW"}).keyed(1, 2).inline_([](auto r) {
+      return r.each(2).read(int_());
+    });
+    a.discard({"SKIP"}).inline_([](auto r) { return r.each(2).read(int_()); });
+    a.discard({"NOTE"}).many().after(
+        [](auto r) { return r.line().read(rest()); });
+    a.discard({"OLD"}).keyed(1, 2).read(int_());
+    a.discard({"OLDER"}).keyed(1, 2).read_or(int_(), 0);
+    a.discard({"OLDEST"}).keyed(1, 2).inline_([](auto r) {
+      return r.each(2).read(int_());
+    });
+    a.discard({"LAST"}).keyed(1, 2).block(
+        [](auto &s) { s.field("x").read(int_()); });
+    return std::tuple(sizes, boxes.second, slots, rows);
+  });
+  check_text(b, R"(type Pair = [2] int
+sections until eof {
+  size: "SIZE" [2] int
+  many boxes: "BOX" [] {
+    w: int
+  }
+  optional move: "MOVE" choice {
+    "go" => go {}
+  }
+  optional title: "TITLE" raw
+  slot: "SLOT" keyed 1..2 of Pair
+  row: "ROW" keyed 1..2 of [2] int
+  _: "SKIP" [2] int
+  many _: after "NOTE" line rest
+  _: "OLD" keyed 1..2 of int
+  _: "OLDER" keyed 1..2 of int default 0
+  _: "OLDEST" keyed 1..2 of [2] int
+  _: "LAST" keyed 1..2 of {
+    x: int
+  }
+}
+)");
+  const iris::Data data = b.build().read_text(
+      "SIZE 3 4\nBOX 1 2\nBOX\nSLOT 2 5 6\nROW 1 7 8\nSKIP 1 2\nNOTE\nno\n"
+      "OLD 1 5\nOLDEST 1 2 3\nLAST 2 4\n");
+  check(data.get(size)[1] == 4, "an inline array");
+  check(data.get(w).size() == 2 && data.get(w)[0][1] == 2 &&
+            data.get(w)[1].empty(),
+        "a block below an inline array");
+  const auto slots = data.get(slot);
+  check(slots && !(*slots)[0] && (*slots)[1] && (*(*slots)[1])[1] == 6,
+        "a named reader in a keyed arm");
+  const auto rows = data.get(row);
+  check(rows && (*rows)[0] && (*(*rows)[0])[0] == 7 && !(*rows)[1],
+        "an array in a keyed arm");
+}
+
 void a_capture_reader_is_escaped_inside_its_pattern() {
   SpecBuilder b;
   auto x = b.capture("x", one_of({"a", "b\\c"}));
@@ -835,6 +905,7 @@ int main() {
   try {
     settings_and_scalar_readers();
     a_section_arm_in_a_choice_arm_is_maybe_with_any_modifier();
+    arms_that_read_the_rest_of_the_label_line();
     a_capture_reader_is_escaped_inside_its_pattern();
     a_count_named_key_keeps_its_parentheses();
     a_binder_over_a_projected_field_starts_its_paths_at_its_elements();

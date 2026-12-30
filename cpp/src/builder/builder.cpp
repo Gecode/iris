@@ -609,18 +609,17 @@ Tokens arm_head(const ArmCore &arm, bool after) {
   return tokens;
 }
 
-ReadCore arm_after(const ArmCore &arm) {
-  const auto [made, own] = define_arm(arm, true);
-  const std::uint32_t reader = arm.state->begin_reader(arm.site, arm.arms);
-  return {.state = arm.state,
-          .scope = arm.arms,
-          .home = arm.arms,
-          .reader = reader,
-          .site = arm.site,
-          .target = TargetKind::Inline,
-          .live = true,
-          .inline_field = made,
-          .inline_record = own};
+ReadCore arm_reader(const ArmCore &arm, TargetKind target) {
+  ReadCore read{.state = arm.state,
+                .scope = arm.arms,
+                .home = arm.arms,
+                .site = arm.site,
+                .target = target,
+                .live = true};
+  if (target == TargetKind::Inline)
+    std::tie(read.inline_field, read.inline_record) = define_arm(arm, true);
+  read.reader = arm.state->begin_reader(arm.site, arm.arms);
+  return read;
 }
 
 std::size_t discard_record(const ArmCore &arm) {
