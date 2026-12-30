@@ -63,7 +63,7 @@ public final class BuildTsptw {
       var _ = spec.read(Path.of("formats/tsptw/cases/reversed-window/input.txt"));
     } catch (IrisException e) {
       String path = PathElement.text(Objects.requireNonNull(e.error().path()));
-      System.out.printf("%n%s at line %d, path %s%n", e.code().text(), e.line(), path);
+      System.out.printf("%n%s at line %d, path %s%n", e.code(), e.line(), path);
       System.out.println(e.error().message());
     }
   }

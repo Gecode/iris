@@ -126,6 +126,12 @@ public enum ErrorCode {
     return text;
   }
 
+  /** {@return the spelling of the code in error documents, as {@link #text} gives it} */
+  @Override
+  public String toString() {
+    return text;
+  }
+
   /** {@return the class the registry gives the code} */
   public ErrorClass errorClass() {
     return errorClass;

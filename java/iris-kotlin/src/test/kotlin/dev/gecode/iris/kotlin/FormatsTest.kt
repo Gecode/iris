@@ -126,8 +126,8 @@ class FormatsTest {
         }
         assertEquals(
             listOf(
-                "1 3333 E_CHECK_FAILED shop.order[0][1]",
-                "2 5555 E_CHECK_FAILED shop.lower",
+                "1 3333 E-CHECK-FAILED shop.order[0][1]",
+                "2 5555 E-CHECK-FAILED shop.lower",
             ),
             rejected,
         )

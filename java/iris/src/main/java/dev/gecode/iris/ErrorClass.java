@@ -32,4 +32,10 @@ public enum ErrorClass {
   public String text() {
     return text;
   }
+
+  /** {@return the spelling of the class in error documents, as {@link #text} gives it} */
+  @Override
+  public String toString() {
+    return text;
+  }
 }

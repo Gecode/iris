@@ -79,7 +79,7 @@ class OperationsTest {
                     }
                 "$index $name ${rejection?.code}"
             }
-        assertEquals(listOf("0 a null", "1 b E_CHECK_FAILED", "2 c null"), lines)
+        assertEquals(listOf("0 a null", "1 b E-CHECK-FAILED", "2 c null"), lines)
         val (_, _, rejection) = named.catalog(three)[1]
         assertEquals(ErrorClass.CHECK, rejection?.errorClass())
         assertEquals(1L, rejection?.instance)

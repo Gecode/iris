@@ -21,7 +21,7 @@ public final class Errors {
     try {
       var _ = cnf.read(Files.readAllBytes(Path.of(path)), path);
     } catch (IrisException e) {
-      System.out.println(e.code().text());
+      System.out.println(e.code());
       System.out.println(e.code() == ErrorCode.E_INPUT_BOUNDS);
       System.out.println(e.line() + " " + e.column());
       describe(e.error());

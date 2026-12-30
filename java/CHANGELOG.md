@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `ErrorCode` and `ErrorClass` print as error documents spell them:
+  `toString()` returns `text()`, such as `E-CHECK-FAILED` and `check`.
 - After `check n > 0` an arm `required when n > 0` is required in the schema.
   A check's comparison of an int, a bigint or a `size` with a literal bounds
   it, and bounds combine through `!`, `&&` and `||`. Only literals give

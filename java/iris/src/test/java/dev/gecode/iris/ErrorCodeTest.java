@@ -82,6 +82,15 @@ class ErrorCodeTest {
   }
 
   @Test
+  void codesAndClassesPrintAsInDocuments() {
+    assertEquals("E-CHECK-FAILED check", ErrorCode.E_CHECK_FAILED + " " + ErrorClass.CHECK);
+    for (ErrorCode code : ErrorCode.values()) {
+      assertEquals(code.text(), code.toString());
+      assertEquals(code.errorClass().text(), code.errorClass().toString());
+    }
+  }
+
+  @Test
   void theClassesAreThoseOfTheRegistry() throws IOException {
     assertEquals(
         registry().stream().map(Row::errorClass).collect(Collectors.toSet()),

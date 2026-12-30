@@ -105,7 +105,7 @@ public final class BuildJobshop {
       IrisError error = e.error();
       Span span = Objects.requireNonNull(error.inputSpan());
       System.out.printf(
-          "%n%s at %s:%d:%d%n", error.code().text(), span.origin(), span.line(), span.column());
+          "%n%s at %s:%d:%d%n", error.code(), span.origin(), span.line(), span.column());
       System.out.println(error.message());
       System.out.println("path " + PathElement.text(Objects.requireNonNull(error.path())));
       int start = Math.toIntExact(span.start());

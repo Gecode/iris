@@ -163,7 +163,7 @@ public final class BuildTsplib {
       var _ = spec.read(Path.of("formats/tsplib/cases/missing-weights/input.txt"));
     } catch (IrisException e) {
       String path = PathElement.text(Objects.requireNonNull(e.error().path()));
-      System.out.printf("%n%s, path %s%n", e.code().text(), path);
+      System.out.printf("%n%s, path %s%n", e.code(), path);
       System.out.println(e.error().message());
     }
   }
