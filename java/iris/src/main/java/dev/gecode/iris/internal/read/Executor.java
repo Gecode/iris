@@ -1427,6 +1427,14 @@ public final class Executor {
           case Plan.Times times -> elements(repeat, count(times, "the count"), base);
           case Plan.ReadCount(Plan.Scalar scalar) -> {
             long read = scalar(scalar);
+            if (read < 0) {
+              throw inputError(
+                  ErrorCode.E_INPUT_BOUNDS,
+                  "the count " + read + " is negative",
+                  scalar.region(),
+                  lastStart,
+                  lastEnd);
+            }
             yield elements(repeat, read, base);
           }
           case Plan.Open open -> open(repeat, open, base);

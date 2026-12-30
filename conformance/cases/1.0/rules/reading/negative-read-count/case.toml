@@ -1,0 +1,5 @@
+# Derivation: The range of the count admits -2, but a negative count is rejected at its token
+#   before the elements, on the path of its array.
+operation = "read"
+section = "spec/1.0/reading.md#repetition"
+source = "spec:spec/1.0/reading.md#repetition"
