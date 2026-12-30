@@ -9,6 +9,11 @@
 - A record starts at the first token that it reads, an array or matrix at its
   first element that has input, and a row of a matrix at its first such cell.
   A failed check without a better witness points there.
+- The `at` path of a check does not know what the condition tests, so
+  `check x is a at x.w` is a type error where the arms differ on `w`.
+- A tag of a choice cannot be `_`.
+- A name that denotes no scalar reader is the span of the type error where a
+  matrix element or a parameter needs one.
 - `Data.getInt` in Kotlin takes any `Field<Long>` in place of an
   `IntField<Long>`, so that no extension of the data names the package of the
   spec builder.

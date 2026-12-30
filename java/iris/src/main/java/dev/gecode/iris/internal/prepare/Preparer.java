@@ -389,8 +389,9 @@ public final class Preparer {
           checks = true;
           facts.inCheck(true);
           Plan.Expr prepared = expressions.condition(condition, scope);
-          facts.check(prepared, scope);
+          // The path locates a false condition, so its facts do not hold there.
           Plan.Load location = at == null ? null : expressions.location(at, scope);
+          facts.check(prepared, scope);
           facts.inCheck(false);
           actions.add(new Plan.Check(keyword, prepared, location, message));
         }
@@ -462,9 +463,7 @@ public final class Preparer {
     Readied readied = reader(reader, scope, Context.TOKENS);
     if (!(readied.plan() instanceof Plan.Scalar scalar) || readied.shape().layouts() != null) {
       throw error(
-          ErrorCode.E_SOURCE_TYPE,
-          "a parameter reads one token scalar",
-          readerRegion(reader, scope));
+          ErrorCode.E_SOURCE_TYPE, "a parameter reads one token scalar", useRegion(reader, scope));
     }
     Region converted = null;
     if (scalar.adjustment() != null) {
@@ -1012,9 +1011,7 @@ public final class Preparer {
     Readied cell = reader(matrix.cell(), scope, context);
     if (!(cell.plan() instanceof Plan.Scalar scalar) || !isNumber(scalar.kind())) {
       throw error(
-          ErrorCode.E_SOURCE_TYPE,
-          "a matrix reads numeric cells",
-          readerRegion(matrix.cell(), scope));
+          ErrorCode.E_SOURCE_TYPE, "a matrix reads numeric cells", useRegion(matrix.cell(), scope));
     }
     var row = new Shape.ArrayShape(offsetColumns++, cell.shape(), startColumns++);
     var shape = new Shape.MatrixShape(offsetColumns++, row, column(), startColumns++);
@@ -1149,6 +1146,9 @@ public final class Preparer {
             ErrorCode.E_SOURCE_CONTEXT, "only the last branch can be the fallback", branch.head());
       }
       String tag = branch.tag().text();
+      if (tag.equals("_")) {
+        throw error(ErrorCode.E_SOURCE_NAME, "'_' cannot name an arm", branch.tag().region());
+      }
       if (!tags.add(tag)) {
         throw error(
             ErrorCode.E_SOURCE_DUPLICATE,
@@ -1355,6 +1355,13 @@ public final class Preparer {
           readerRegion(named, view);
       default -> reader.region();
     };
+  }
+
+  /**
+   * Returns the region that reports a reader where a scalar must stand: its name, if it has one.
+   */
+  private static Region useRegion(Ast.Reader reader, Scope scope) {
+    return reader instanceof Ast.NamedReader ? reader.region() : readerRegion(reader, scope);
   }
 
   private Plan.Count sentinel(
