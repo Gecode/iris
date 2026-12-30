@@ -3,7 +3,7 @@
 
 use super::{
     Action, Amount, Arm, ArmBody, Branch, Condition, Count, Fields, Note, Piece, Presence, Program,
-    Reader, Rng, Rows, Sample, Settings, Step, Terminator, Type,
+    Reader, Rng, Rows, Sample, Settings, Step, Terminator, Test, Type,
 };
 
 pub(super) struct Builder<'a> {
@@ -379,8 +379,54 @@ impl Builder<'_> {
         }
     }
 
+    /// One or two tests of the values in scope and of `late`, which are the
+    /// earlier arms of the same sections without a value in every result.
+    fn condition(&mut self, late: &[(String, Type)]) -> Option<Condition> {
+        let mut tests = Vec::new();
+        tests.extend(self.test(late));
+        if self.rng.chance(35) {
+            tests.extend(self.test(late));
+        }
+        let any = self.rng.chance(30);
+        let texts: Vec<&str> = tests.iter().map(|test| test.text.as_str()).collect();
+        let text = texts.join(if any { " || " } else { " && " });
+        (!tests.is_empty()).then_some(Condition { text, tests, any })
+    }
+
+    fn test(&mut self, late: &[(String, Type)]) -> Option<Test> {
+        let mut paths = Vec::new();
+        for (name, ty) in late {
+            testable(&mut paths, name.clone(), ty, false);
+        }
+        for binding in self.visible() {
+            match binding.note {
+                Note::Computed => {}
+                Note::Elements(count) => {
+                    let Type::Array(element) = &binding.ty else {
+                        continue;
+                    };
+                    for index in 0..count.min(3) {
+                        let path = format!("{}[{index}]", binding.name);
+                        testable(&mut paths, path, element, false);
+                    }
+                }
+                _ => testable(&mut paths, binding.name.clone(), &binding.ty, false),
+            }
+        }
+        if paths.is_empty() || self.rng.chance(40) {
+            return self.scalar_test();
+        }
+        let same = self.rng.chance(75);
+        let (path, tags) = self.rng.pick(&paths).clone();
+        Some(if tags == 0 {
+            Test::presence(&path, same)
+        } else {
+            Test::tag(&path, self.rng.between(1, tags), same)
+        })
+    }
+
     /// A test of a count or a word in scope.
-    fn condition(&mut self) -> Option<Condition> {
+    fn scalar_test(&mut self) -> Option<Test> {
         let tested: Vec<(String, Note)> = self
             .visible()
             .filter(|binding| matches!(binding.note, Note::Count | Note::Words(_)))
@@ -394,7 +440,7 @@ impl Builder<'_> {
     }
 
     /// A test of the count or word `name`.
-    fn test_of(&mut self, name: &str, note: Note) -> Condition {
+    fn test_of(&mut self, name: &str, note: Note) -> Test {
         let (operator, literal, text) = if let Note::Words(words) = note {
             let literal = self.rng.below(words.len());
             let operator = *self.rng.pick(&["==", "!="]);
@@ -412,7 +458,7 @@ impl Builder<'_> {
             ">=" => "<=",
             equality => equality,
         };
-        Condition {
+        Test {
             text: if self.rng.chance(25) {
                 format!("{text} {mirrored} {name}")
             } else {
@@ -759,7 +805,119 @@ impl Builder<'_> {
             }
             builder.reader(inner)
         });
-        Self::repeat(&prefix, Count::Amount(amount), index, element)
+        let note = match amount.name {
+            None => Note::Elements(amount.plus),
+            Some(_) => Note::None,
+        };
+        Reader {
+            note,
+            ..Self::repeat(&prefix, Count::Amount(amount), index, element)
+        }
+    }
+
+    /// Two or three records with arms that can be absent, or variants with a
+    /// field of two types, and sections whose conditions test them.
+    fn elements(&mut self, body: &mut Body, context: Context) {
+        let count = self.rng.between(2, 3);
+        let element = self.framed(|builder| {
+            if builder.rng.chance(50) {
+                builder.sparse()
+            } else {
+                builder.tagged()
+            }
+        });
+        let count_of = Count::Amount(Amount::constant(count));
+        let reader = Reader {
+            note: Note::Elements(count),
+            ..Self::repeat(&format!("[{count}] "), count_of, None, element)
+        };
+        let ty = reader.ty.clone();
+        body.starts_lines |= reader.lines;
+        let rows = self.named_field(body, reader);
+        let Type::Array(element) = ty else {
+            unreachable!("a repetition reads an array");
+        };
+        for _ in 0..self.rng.below(3) {
+            let path = format!("{rows}[{}]", self.rng.between(0, count - 1));
+            self.copy(body, path, (*element).clone());
+        }
+        self.sections(body, context, true);
+    }
+
+    /// A computed field that is `path`, or a field of it that every arm has.
+    fn copy(&mut self, body: &mut Body, mut path: String, mut ty: Type) {
+        if let Type::Record(fields) = &ty
+            && !fields.is_empty()
+            && self.rng.chance(60)
+        {
+            let (field, inner) = self.rng.pick(fields).clone();
+            path += &format!(".{field}");
+            ty = inner;
+        }
+        let name = self.fresh();
+        self.bind(&name, ty.clone(), Note::Computed);
+        body.lines.push(format!("{name} = {path}"));
+        body.fields.push((name, ty));
+    }
+
+    /// A record of one or two optional arms.
+    fn sparse(&mut self) -> Reader {
+        let mut lines = Vec::new();
+        let mut arms = Vec::new();
+        let mut fields = Fields::new();
+        for _ in 0..self.rng.between(1, 2) {
+            self.next += 1;
+            let label = format!("s{}", self.next);
+            let reader = self.scalar();
+            let name = format!("x{}", self.next);
+            lines.push(format!("optional {name}: \"{label}\" {}", reader.text));
+            fields.push((name.clone(), reader.ty.clone().optional()));
+            arms.push(Arm {
+                name: Some(name),
+                labels: vec![label],
+                presence: Presence::Optional(75),
+                body: ArmBody::Inline(reader),
+                needs: Vec::new(),
+            });
+        }
+        let end = Terminator::Pattern(vec![Piece::Text(".".into())]);
+        compound(
+            format!(
+                "{{\n  sections until \".\" {{\n    {}\n  }}\n}}",
+                lines.join("\n    ")
+            ),
+            Type::Record(fields),
+            true,
+            Action::Block(vec![Step::Sections(arms, end)]),
+        )
+    }
+
+    /// A choice between two arms with a field of one name.
+    fn tagged(&mut self) -> Reader {
+        let name = self.fresh();
+        let mut lines = Vec::new();
+        let mut arms = Vec::new();
+        let mut branches = Vec::new();
+        for tag in ["t1", "t2"] {
+            let (pattern, pieces, _) = self.pattern(false, true);
+            let reader = self.scalar();
+            lines.push(format!(
+                "  \"{pattern}\" => {tag} {{ {name}: {} }}",
+                reader.text
+            ));
+            arms.push((tag.to_owned(), vec![(name.clone(), reader.ty.clone())]));
+            branches.push(Branch {
+                pieces: Some(pieces),
+                line: false,
+                body: vec![Step::Read(Some(name.clone()), Box::new(reader))],
+            });
+        }
+        compound(
+            format!("choice {{\n{}\n}}", lines.join("\n")),
+            Type::Variant(arms),
+            false,
+            Action::Choice(branches),
+        )
     }
 
     /// An element of an open repetition or the start of an instance, which
@@ -838,7 +996,7 @@ impl Builder<'_> {
 
     fn conditional(&mut self) -> Reader {
         let mut arm = self.scalar();
-        let Some(condition) = self.condition() else {
+        let Some(condition) = self.condition(&[]) else {
             return arm;
         };
         // An open range runs on into `else`.
@@ -1137,6 +1295,9 @@ impl Builder<'_> {
         if self.rng.chance(3) {
             return self.packed(body);
         }
+        if !context.line && self.rng.chance(4) {
+            return self.elements(body, context);
+        }
         let kind = self.rng.below(100);
         if context.line && kind >= 74 || kind < 70 {
             let reader = self.framed(|builder| builder.reader(context));
@@ -1170,7 +1331,7 @@ impl Builder<'_> {
                 body.steps.push(Step::Line(inner.steps));
                 body.fields.extend(inner.fields);
             }
-            _ => self.sections(body, context),
+            _ => self.sections(body, context, false),
         }
     }
 
@@ -1195,7 +1356,7 @@ impl Builder<'_> {
             4..=8 => {
                 let (text, ty) = self.computed();
                 let name = self.fresh();
-                self.bind(&name, ty.clone(), Note::None);
+                self.bind(&name, ty.clone(), Note::Computed);
                 // A record or an array only has aliases.
                 let field = self.rng.chance(60);
                 let prefix = if field { "" } else { "let " };
@@ -1229,18 +1390,72 @@ impl Builder<'_> {
         }
     }
 
-    /// A check of the count that `condition` tests, which can decide it.
-    fn deciding_check(&mut self, condition: &Condition) -> String {
-        let mut test = self.test_of(&condition.name, Note::Count).text;
+    /// Checks, each of a value that one of `tests` tests, which can decide
+    /// conditions one by one or together. What a check demands of an optional
+    /// arm makes the input likely to have it or not.
+    fn deciding_checks(&mut self, body: &mut Body, tests: &[Test], arms: &mut [Arm]) {
+        for test in tests {
+            if !self.rng.chance(70) {
+                continue;
+            }
+            let path = test.name.trim_end_matches(['?', '!']);
+            let text = if test.name.ends_with('?') {
+                let present = self.rng.chance(85);
+                for arm in arms.iter_mut() {
+                    if let Presence::Optional(chance) = &mut arm.presence
+                        && arm.name.as_deref() == Some(path)
+                    {
+                        *chance = if present { 90 } else { 10 };
+                    }
+                }
+                Test::presence(path, present).text
+            } else if test.name.ends_with('!') {
+                Test::tag(path, test.literal, true).text
+            } else if test.text.contains('"') {
+                test.text.clone()
+            } else {
+                self.count_check(path)
+            };
+            self.next += 1;
+            body.lines.push(format!("check {text} \"c{}\"", self.next));
+            if test.name.ends_with('!') {
+                self.arm_field(body, path, test.literal);
+            }
+        }
+    }
+
+    /// Now and then a computed field that names a field of the variant at
+    /// `path`, whose arm a check has told.
+    fn arm_field(&mut self, body: &mut Body, path: &str, number: i64) {
+        let root = path.split(['.', '[']).next().unwrap_or_default();
+        let mut found = Vec::new();
+        for binding in self.visible().filter(|binding| binding.name == root) {
+            match &binding.ty {
+                Type::Array(element) if path.ends_with(']') => {
+                    found.extend(arm_fields(element, number));
+                }
+                ty if path == root => found.extend(arm_fields(ty, number)),
+                _ => {}
+            }
+        }
+        if !found.is_empty() && self.rng.chance(60) {
+            let (field, ty) = self.rng.pick(&found).clone();
+            self.copy(body, format!("{path}.{field}"), ty);
+        }
+    }
+
+    /// A test of the count `name`, or two joined.
+    fn count_check(&mut self, name: &str) -> String {
+        let mut test = self.test_of(name, Note::Count).text;
         if self.rng.chance(20) {
             test = format!("!({test})");
         }
         if self.rng.chance(40) {
             let operator = *self.rng.pick(&["&&", "||"]);
-            let other = self.test_of(&condition.name, Note::Count).text;
+            let other = self.test_of(name, Note::Count).text;
             test = format!("{test} {operator} {other}");
         }
-        format!("check {test} \"c{}\"", self.next)
+        test
     }
 
     /// Outside an instance a false check ends the read, so there half of the
@@ -1263,13 +1478,22 @@ impl Builder<'_> {
         format!("check {text} \"c{}\"", self.next)
     }
 
-    fn sections(&mut self, body: &mut Body, context: Context) {
+    /// Sections. With `guarded` most arms have a condition.
+    fn sections(&mut self, body: &mut Body, context: Context, guarded: bool) {
         let mut lines = Vec::new();
         let mut arms: Vec<Arm> = Vec::new();
         // Later arms can use a field that always has a value; the others
         // come into scope when the sections close.
-        let mut late = Vec::new();
+        let mut late = Fields::new();
         for _ in 0..self.rng.between(1, 5) {
+            // Now and then a later arm uses one of the others, which is an
+            // error of the first statement with a use.
+            if let Some((name, ty)) = late.last().cloned()
+                && self.rng.chance(2)
+                && self.scope[self.frame..].iter().all(|b| b.name != name)
+            {
+                self.bind(&name, ty, Note::None);
+            }
             self.next += 1;
             let style = *self.rng.pick(&["", ":", " :"]);
             let mut labels = vec![format!("s{}{style}", self.next)];
@@ -1278,7 +1502,11 @@ impl Builder<'_> {
             }
             let written: Vec<String> = labels.iter().map(|label| format!("\"{label}\"")).collect();
             let written = written.join(" | ");
-            let kind = self.rng.below(12);
+            let kind = if guarded && self.rng.chance(60) {
+                7
+            } else {
+                self.rng.below(12)
+            };
             let bounded = context.bounded();
             let (reader, body) = match kind {
                 8..=9 => {
@@ -1314,7 +1542,9 @@ impl Builder<'_> {
             let mut modifier = String::new();
             let mut suffix = String::new();
             let mut ty = ty;
-            let condition = (kind == 7 || kind == 9).then(|| self.condition()).flatten();
+            let condition = (kind == 7 || kind == 9)
+                .then(|| self.condition(&late))
+                .flatten();
             match (&body, kind) {
                 (ArmBody::Keyed(..), _) => {
                     ty = match default {
@@ -1327,7 +1557,7 @@ impl Builder<'_> {
                 }
                 (_, 3) => {
                     modifier = "optional ".into();
-                    presence = Presence::Optional;
+                    presence = Presence::Optional(50);
                     ty = ty.optional();
                 }
                 (_, 4) => {
@@ -1406,25 +1636,34 @@ impl Builder<'_> {
         } else {
             ""
         };
-        // Most records with a conditional arm check what its condition tests,
-        // before or after the sections.
-        let tested = arms.iter().find_map(|arm| match &arm.presence {
-            Presence::When(condition) if !condition.text.contains('"') => Some(condition.clone()),
-            _ => None,
-        });
-        let check = tested
-            .filter(|_| self.rng.chance(75))
-            .map(|condition| self.deciding_check(&condition));
+        // Most records with a conditional arm check what the conditions test,
+        // before or after the sections, which bind the names of the arms.
         let before = self.rng.chance(50);
+        let mut tests: Vec<Test> = Vec::new();
+        for arm in &arms {
+            if let Presence::When(condition) = &arm.presence {
+                tests.extend(condition.tests.iter().cloned());
+            }
+        }
         if before {
-            body.lines.extend(check.clone());
+            tests.retain(|test| {
+                let root = test.name.split(['.', '[', '?', '!']).next();
+                arms.iter().all(|arm| arm.name.as_deref() != root)
+            });
+        }
+        tests.truncate(4);
+        if !self.rng.chance(80) {
+            tests.clear();
+        }
+        if before {
+            self.deciding_checks(body, &tests, &mut arms);
         }
         let arms_text = lines.join("\n").replace('\n', "\n  ");
         body.lines.push(format!(
             "sections until {until}{skip} {{\n  {arms_text}\n}}"
         ));
         if !before {
-            body.lines.extend(check);
+            self.deciding_checks(body, &tests, &mut arms);
         }
         body.steps.push(Step::Sections(arms, terminator));
     }
@@ -1435,5 +1674,36 @@ fn arm_sample(reader: &Reader) -> Sample {
     match &reader.action {
         Action::Token(sample) => sample.clone(),
         _ => unreachable!("a scalar reader reads a token"),
+    }
+}
+
+/// Add the paths from `path` on whose presence or tag `input` knows, each with
+/// the number of its tags, or 0 for a presence. A tag below an `optional`
+/// value would demand that value.
+fn testable(paths: &mut Vec<(String, i64)>, path: String, ty: &Type, optional: bool) {
+    match ty {
+        Type::Optional(inner) => {
+            paths.push((path.clone(), 0));
+            testable(paths, path, inner, true);
+        }
+        Type::Record(fields) => {
+            for (name, field) in fields {
+                let path = format!("{path}.{name}");
+                if optional && !matches!(field, Type::Optional(_)) {
+                    paths.push((path.clone(), 0));
+                }
+                testable(paths, path, field, optional);
+            }
+        }
+        Type::Variant(arms) if !optional => paths.push((path, arms.len() as i64)),
+        _ => {}
+    }
+}
+
+/// The fields of the arm `number` of the variant `ty`.
+fn arm_fields(ty: &Type, number: i64) -> Fields {
+    match ty {
+        Type::Variant(arms) => arms[number as usize - 1].1.clone(),
+        _ => Fields::new(),
     }
 }

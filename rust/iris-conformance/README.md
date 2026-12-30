@@ -167,7 +167,9 @@ without them all are generated.
   of every type with bounds, sentinels and decimals, matrices in every row form
   and layout, choices, conditionals, sections with every form of arm, named
   readers, settings, parameters, libraries, computed and local values, checks
-  with locations, and instances with counts and keys. The generator keeps the
+  with locations, and instances with counts and keys. Conditions of arms test
+  counts, words, the presence of other arms and the arms of variants, also of
+  one element, and separate checks of these values decide them one by one. The generator keeps the
   types and the values that direct a read, so that over nine in ten reader specs
   are valid and over a third of the inputs read to the end. Some tokens, counts
   and lines are wrong on purpose, among them sizes far beyond the input, which

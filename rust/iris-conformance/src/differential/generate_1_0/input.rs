@@ -4,7 +4,7 @@
 
 use super::{
     Action, Amount, Arm, ArmBody, Branch, Condition, Count, Piece, Presence, Reader, Rng, Rows,
-    Sample, Settings, Step, Terminator,
+    Sample, Settings, Step, Terminator, Test,
 };
 
 /// The most tokens and lines of an input, after which repetitions end early.
@@ -35,6 +35,8 @@ struct Writer<'a> {
     text: String,
     /// The values that direct reading, innermost last
     known: Vec<(String, i64)>,
+    /// Those inside the value read last, by their paths from it
+    inside: Vec<(String, i64)>,
     /// Whether the current line has a token or part of a pattern
     partial: bool,
     /// Whether tokens stay on the current line
@@ -56,6 +58,7 @@ pub(super) fn write(
         settings,
         text: String::new(),
         known,
+        inside: Vec::new(),
         partial: false,
         bounded: false,
         huge,
@@ -127,12 +130,22 @@ impl Writer<'_> {
         self.partial = true;
     }
 
-    fn value(&self, name: &str) -> i64 {
-        self.known
-            .iter()
-            .rev()
+    fn known(&self, name: &str) -> Option<i64> {
+        let mut known = self.known.iter().rev();
+        known
             .find(|(known, _)| known == name)
-            .map_or(0, |&(_, value)| value)
+            .map(|&(_, value)| value)
+    }
+
+    fn value(&self, name: &str) -> i64 {
+        self.known(name).unwrap_or(0)
+    }
+
+    /// Whether no value on `path` is known to be absent.
+    fn present(&self, path: &str) -> bool {
+        let ends = path.match_indices(['.', '[']).map(|(end, _)| end);
+        ends.chain([path.len()])
+            .all(|end| self.known(&format!("{}?", &path[..end])) != Some(0))
     }
 
     fn amount(&self, amount: &Amount) -> i64 {
@@ -143,14 +156,26 @@ impl Writer<'_> {
     }
 
     fn holds(&self, condition: &Condition) -> bool {
-        let value = self.value(&condition.name);
-        match condition.operator {
-            "==" => value == condition.literal,
-            "!=" => value != condition.literal,
-            "<" => value < condition.literal,
-            "<=" => value <= condition.literal,
-            ">" => value > condition.literal,
-            _ => value >= condition.literal,
+        let mut tests = condition.tests.iter();
+        if condition.any {
+            tests.any(|test| self.passes(test))
+        } else {
+            tests.all(|test| self.passes(test))
+        }
+    }
+
+    fn passes(&self, test: &Test) -> bool {
+        let value = match test.name.strip_suffix('?') {
+            Some(path) => i64::from(self.present(path)),
+            None => self.value(&test.name),
+        };
+        match test.operator {
+            "==" => value == test.literal,
+            "!=" => value != test.literal,
+            "<" => value < test.literal,
+            "<=" => value <= test.literal,
+            ">" => value > test.literal,
+            _ => value >= test.literal,
         }
     }
 
@@ -212,11 +237,32 @@ impl Writer<'_> {
         }
     }
 
+    /// Bind what is known of the value read last.
+    fn bind_read(&mut self, name: Option<&String>, value: Option<i64>) {
+        let inside = std::mem::take(&mut self.inside);
+        self.bind(name, value);
+        if let Some(name) = name {
+            let paths = inside.into_iter();
+            self.known
+                .extend(paths.map(|(path, value)| (format!("{name}{path}"), value)));
+        }
+    }
+
     /// Write in a scope of its own.
     fn scoped(&mut self, write: impl FnOnce(&mut Self)) {
         let known = self.known.len();
         write(self);
         self.known.truncate(known);
+    }
+
+    /// Write a record in a scope of its own, whose names are its fields.
+    fn record(&mut self, write: impl FnOnce(&mut Self)) {
+        let known = self.known.len();
+        write(self);
+        let fields = self.known.drain(known..);
+        self.inside = fields
+            .map(|(name, value)| (format!(".{name}"), value))
+            .collect();
     }
 
     /// Write one line.
@@ -233,7 +279,7 @@ impl Writer<'_> {
             match step {
                 Step::Read(name, reader) => {
                     let value = self.reader(reader);
-                    self.bind(name.as_ref(), value);
+                    self.bind_read(name.as_ref(), value);
                 }
                 Step::Set(name, amount) => {
                     let value = self.amount(amount);
@@ -270,6 +316,7 @@ impl Writer<'_> {
     /// Write what `reader` takes, and return its value if it is known.
     fn reader(&mut self, reader: &Reader) -> Option<i64> {
         let mut value = None;
+        self.inside.clear();
         match &reader.action {
             Action::Token(sample) => {
                 let (text, known) = self.sample(sample);
@@ -284,7 +331,7 @@ impl Writer<'_> {
                 self.text.push_str(&text);
                 self.partial = true;
             }
-            Action::Block(steps) => self.scoped(|writer| writer.steps(steps)),
+            Action::Block(steps) => self.record(|writer| writer.steps(steps)),
             Action::Line(inner) => self.line(|writer| value = writer.reader(inner)),
             Action::Pattern(pieces) => {
                 self.scoped(|writer| writer.line(|writer| writer.pattern(pieces)));
@@ -311,7 +358,7 @@ impl Writer<'_> {
                 let (rows, columns) = (self.amount(rows), self.amount(columns));
                 self.matrix(rows, columns, cell, kind);
             }
-            Action::Choice(branches) => self.scoped(|writer| writer.choice(branches)),
+            Action::Choice(branches) => self.choice(branches),
             Action::If(condition, then, other) => {
                 let arm = if self.holds(condition) { then } else { other };
                 value = self.reader(arm);
@@ -337,12 +384,16 @@ impl Writer<'_> {
             }
             Count::Open | Count::Blank(_) | Count::Sentinel(_) => self.rng.between(0, 4),
         };
+        let mut inside = Vec::new();
         for position in 0..self.elements(length) {
             self.scoped(|writer| {
                 writer.bind(index, Some(position));
                 writer.reader(element);
             });
+            let paths = self.inside.drain(..);
+            inside.extend(paths.map(|(path, value)| (format!("[{position}]{path}"), value)));
         }
+        self.inside = inside;
         match count {
             Count::Blank(eof) if !*eof || self.rng.chance(50) => {
                 self.start_line();
@@ -390,17 +441,21 @@ impl Writer<'_> {
     }
 
     fn choice(&mut self, branches: &[Branch]) {
-        let branch = self.rng.pick(branches).clone();
-        match &branch.pieces {
-            Some(pieces) if branch.line => self.line(|writer| writer.pattern(pieces)),
-            Some(pieces) => {
-                // Write the pieces as one token.
-                self.token("");
-                self.pattern(pieces);
+        let index = self.rng.below(branches.len());
+        let branch = &branches[index];
+        self.record(|writer| {
+            match &branch.pieces {
+                Some(pieces) if branch.line => writer.line(|writer| writer.pattern(pieces)),
+                Some(pieces) => {
+                    // Write the pieces as one token.
+                    writer.token("");
+                    writer.pattern(pieces);
+                }
+                None => {}
             }
-            None => {}
-        }
-        self.steps(&branch.body);
+            writer.steps(&branch.body);
+        });
+        self.inside.push(("!".into(), index as i64 + 1));
     }
 
     fn pattern(&mut self, pieces: &[Piece]) {
@@ -460,8 +515,14 @@ impl Writer<'_> {
                 (_, Presence::Once) => 1,
                 (_, Presence::Many) => self.rng.between(0, 3),
                 (_, Presence::When(condition)) => i64::from(self.holds(condition)),
-                (_, Presence::Optional | Presence::Default(_)) => self.rng.between(0, 1),
+                (_, Presence::Default(_)) => self.rng.between(0, 1),
+                (_, &Presence::Optional(chance)) => i64::from(self.rng.chance(chance)),
             };
+            if let (Some(name), Presence::Optional(_) | Presence::When(_)) =
+                (&arm.name, &arm.presence)
+            {
+                self.known.push((format!("{name}?"), times.min(1)));
+            }
             for _ in 0..self.elements(times) {
                 self.arm(arm);
             }
@@ -504,6 +565,6 @@ impl Writer<'_> {
                 }
             }
         }
-        self.bind(arm.name.as_ref(), value);
+        self.bind_read(arm.name.as_ref(), value);
     }
 }

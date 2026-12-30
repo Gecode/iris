@@ -60,6 +60,10 @@ enum Note {
     Words(Vec<String>),
     /// The word of a type declared with `layouts`
     Packing,
+    /// An array of this many elements, so that a literal can index it
+    Elements(i64),
+    /// A computed value, which `input` does not know
+    Computed,
 }
 
 /// `times * name + plus`, or `plus` alone: an int that `input` can evaluate.
@@ -106,14 +110,48 @@ impl Amount {
     }
 }
 
-/// A test that `input` can evaluate: a count or a word against a literal.
-/// Words stand for their positions in the vocabulary.
+/// A test that `input` can evaluate.
 #[derive(Clone, Debug)]
 struct Condition {
     text: String,
+    /// The tests that it joins, one or two
+    tests: Vec<Test>,
+    /// Whether one true test makes it true
+    any: bool,
+}
+
+/// A value against a literal: a count, a word, which stands for its position
+/// in the vocabulary, the presence of a value or the tag of a variant.
+#[derive(Clone, Debug)]
+struct Test {
+    text: String,
+    /// The name that `input` knows the value by. A path before `?` names its
+    /// presence, as 0 or 1, and one before `!` the number of its tag.
     name: String,
     operator: &'static str,
     literal: i64,
+}
+
+impl Test {
+    fn presence(path: &str, present: bool) -> Self {
+        let not = if present { "" } else { "!" };
+        Self {
+            text: format!("{not}present({path})"),
+            name: format!("{path}?"),
+            operator: "==",
+            literal: present.into(),
+        }
+    }
+
+    fn tag(path: &str, number: i64, same: bool) -> Self {
+        let test = format!("{path} is t{number}");
+        Self {
+            text: if same { test } else { format!("!({test})") },
+            name: format!("{path}!"),
+            operator: if same { "==" } else { "!=" },
+            literal: number,
+        }
+    }
 }
 
 /// The token of a scalar reader.
@@ -228,7 +266,8 @@ struct Arm {
 #[derive(Clone, Debug)]
 enum Presence {
     Once,
-    Optional,
+    /// The chance in percent that the input has it
+    Optional(u64),
     Many,
     Default(Option<i64>),
     When(Condition),
@@ -400,6 +439,16 @@ mod tests {
             " % ",
             "\": ",
             ":rest}",
+            "required when present(",
+            "required when !present(",
+            " && present(",
+            " || present(",
+            "check present(",
+            "check !present(",
+            "[0].x",
+            "check present(rows",
+            "[1] is t",
+            "= rows",
         ] {
             let count = specs.iter().filter(|spec| spec.contains(construct)).count();
             assert!(count >= 5, "{construct:?} occurs in {count} specs");
