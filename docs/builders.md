@@ -979,6 +979,27 @@ What the builder does not use:
 with the view's handles as constants, a `specBuilder()` that returns the
 `Builder`, and a `main` that prints the text.
 
+#### Friction in the format builders
+
+The thirteen hand-written builders in
+[`java/iris-examples`](../java/iris-examples/src/main/java/examples) showed
+these rough edges. None of the proposals is implemented, and none decides the
+builder's stability.
+
+| Friction | Proposal |
+|---|---|
+| **Paths far from the statements.** A handle repeats its parent's path, and only `build()` finds a wrong one. `BuildTsplib` has the same four fields under `nodes` and `display`, and needs a record of handles whose factory joins strings, `optionalFloat1(path + ".x")`. | `under("nodes")` returns the handle factories with that prefix: `under("nodes").float1("x")`. A repeated group then takes one argument, and no path is joined by hand. |
+| **The depth in every name.** Most handles are single values, yet read `int0("n")`, `string0("name")`. | Plain names at depth 0, `intField("n")` and `stringField("name")`, and digits only for arrays. `int` is a keyword, so the bare type name is not free. |
+| **`optional` marks every level.** `optionalFloat1("nodes.x")` reads as `@Nullable List<@Nullable Double>`, though the coordinates of a section that occurs are all present. The caller tests each element or reads records instead, as `BuildTsplib` does. | `optional(float1("nodes.x"))` for a field that is absent only as a whole, read as a nullable `double[]`. `build()` knows from the schema whether elements can be absent, and refuses it then. The present factories stay for absent elements. |
+| **`import static Iris.*`.** A method of the class hides every imported method of its name: a private `decimal(Data, IntField<Long>)` in `BuildBinpack` made `decimal(1)` a type error that names the private method. | Say so in the Javadoc of `Iris`, with the qualified call `Iris.decimal(1)` as the way out. The statements need the import, so there is no better default. |
+| **`after(...)` around the reader.** The text puts `after` before the label, `weights: after "EDGE_WEIGHT_SECTION" matrix[n, n]`, and the builder wraps the reader in it, inside the longest expression of the arm. Leaving it out is a syntax error of the printed text, at the right call site, that does not mention `after`. | Mark the label: `arm(weights, after("EDGE_WEIGHT_SECTION"), matrix(n, n, atLeast(0)))`. The reader then stands alone, and the order is that of the text. |
+| **Nested lambdas.** A table is `array(n, line(block(() -> { ... })))`, and google-java-format indents the body by 14 columns, so bodies move to methods for their layout alone. | `line(Runnable)` and `array(count, Runnable)` for a record body, beside `readLine(Runnable)`: `array(n, line(() -> { ... }))`. |
+| **Order of the static fields.** A spec constant declared above a handle fails, when its body is a method, with `NullPointerException: Cannot read field "handle"` in an `ExceptionInInitializerError`. | The statements and operands reject a null handle and say to declare it above the spec. A lazy constant removes the cause later. |
+| **No text from a `Spec`.** `spec(body)` drops the `Builder`, so printing the text needs a second `builder(body)`. | `Spec.source()`, for built and parsed specs alike. |
+| **Records and selection.** `RecordReader.read` takes no `Selector`, so `BuildJobshop` writes `reader.of(spec.read(path, Selector.key(name)))`. | `read(path, selector)`, and `readAll` for a list of records. |
+| **`ErrorCode` in text.** `"%s".formatted(e.code())` prints the constant's name, `E_CHECK_FAILED`, not the registered code `E-CHECK-FAILED` that every other message shows. | `toString()` returns `text()`. |
+| **Rejections without a call site.** A catalog's rejection names a span of the printed text alone. Its statement is found by reading that instance again. | `spec.callSite(error)`, which looks up the span of any error of that spec. |
+
 ### TypeScript
 
 TypeScript can infer the most, and users expect it to, as Zod, Kysely, and
