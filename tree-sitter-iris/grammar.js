@@ -102,7 +102,7 @@ module.exports = grammar({
           choice(field("name", $._arm_name), seq($.arm_modifier, field("name", $._name))),
           ":",
           $.labels,
-          choice(seq($._scalar, optional(seq("default", $._atom))), $.block),
+          $._inline_reader,
         ),
         seq(
           field("name", $._arm_name),
@@ -113,7 +113,7 @@ module.exports = grammar({
           "..",
           field("upper", $._sum),
           "of",
-          choice(seq($._scalar, optional(seq("default", $._atom))), $.block),
+          $._inline_reader,
         ),
         seq(
           choice(
@@ -129,19 +129,21 @@ module.exports = grammar({
           broken($, $._reader),
         ),
       ),
+    // What an arm reads on the rest of its line. Only a scalar has a default.
+    _inline_reader: ($) =>
+      choice(seq($._scalar, optional(seq("default", $._atom))), $._structure),
     arm_modifier: ($) => choice("optional", "many", seq("required", "when", $._expression)),
     labels: ($) => seq($.string, repeat(seq("|", broken($, $.string)))),
     block: ($) => seq("{", separated($, $._item), "}"),
-    _reader: ($) =>
+    _reader: ($) => choice($._scalar, $._structure, $.keyed_reader),
+    _structure: ($) =>
       choice(
-        $._scalar,
         $.block,
         $.conditional_reader,
         $.line_reader,
         $.raw_reader,
         $.chars_reader,
         $.array_reader,
-        $.keyed_reader,
         $.matrix_reader,
         $.choice_reader,
       ),

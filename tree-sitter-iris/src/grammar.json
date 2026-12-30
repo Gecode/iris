@@ -820,43 +820,8 @@
               "name": "labels"
             },
             {
-              "type": "CHOICE",
-              "members": [
-                {
-                  "type": "SEQ",
-                  "members": [
-                    {
-                      "type": "SYMBOL",
-                      "name": "_scalar"
-                    },
-                    {
-                      "type": "CHOICE",
-                      "members": [
-                        {
-                          "type": "SEQ",
-                          "members": [
-                            {
-                              "type": "STRING",
-                              "value": "default"
-                            },
-                            {
-                              "type": "SYMBOL",
-                              "name": "_atom"
-                            }
-                          ]
-                        },
-                        {
-                          "type": "BLANK"
-                        }
-                      ]
-                    }
-                  ]
-                },
-                {
-                  "type": "SYMBOL",
-                  "name": "block"
-                }
-              ]
+              "type": "SYMBOL",
+              "name": "_inline_reader"
             }
           ]
         },
@@ -908,43 +873,8 @@
               "value": "of"
             },
             {
-              "type": "CHOICE",
-              "members": [
-                {
-                  "type": "SEQ",
-                  "members": [
-                    {
-                      "type": "SYMBOL",
-                      "name": "_scalar"
-                    },
-                    {
-                      "type": "CHOICE",
-                      "members": [
-                        {
-                          "type": "SEQ",
-                          "members": [
-                            {
-                              "type": "STRING",
-                              "value": "default"
-                            },
-                            {
-                              "type": "SYMBOL",
-                              "name": "_atom"
-                            }
-                          ]
-                        },
-                        {
-                          "type": "BLANK"
-                        }
-                      ]
-                    }
-                  ]
-                },
-                {
-                  "type": "SYMBOL",
-                  "name": "block"
-                }
-              ]
+              "type": "SYMBOL",
+              "name": "_inline_reader"
             }
           ]
         },
@@ -1037,6 +967,45 @@
               ]
             }
           ]
+        }
+      ]
+    },
+    "_inline_reader": {
+      "type": "CHOICE",
+      "members": [
+        {
+          "type": "SEQ",
+          "members": [
+            {
+              "type": "SYMBOL",
+              "name": "_scalar"
+            },
+            {
+              "type": "CHOICE",
+              "members": [
+                {
+                  "type": "SEQ",
+                  "members": [
+                    {
+                      "type": "STRING",
+                      "value": "default"
+                    },
+                    {
+                      "type": "SYMBOL",
+                      "name": "_atom"
+                    }
+                  ]
+                },
+                {
+                  "type": "BLANK"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "SYMBOL",
+          "name": "_structure"
         }
       ]
     },
@@ -1179,6 +1148,19 @@
         },
         {
           "type": "SYMBOL",
+          "name": "_structure"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "keyed_reader"
+        }
+      ]
+    },
+    "_structure": {
+      "type": "CHOICE",
+      "members": [
+        {
+          "type": "SYMBOL",
           "name": "block"
         },
         {
@@ -1200,10 +1182,6 @@
         {
           "type": "SYMBOL",
           "name": "array_reader"
-        },
-        {
-          "type": "SYMBOL",
-          "name": "keyed_reader"
         },
         {
           "type": "SYMBOL",
