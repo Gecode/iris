@@ -6,7 +6,7 @@ exercise it. Each section below matches one heading of
 [Values](../spec/1.0/values.md), [Reading](../spec/1.0/reading.md),
 [Operations](../spec/1.0/operations.md), [Data](../spec/1.0/data.md) and
 [Errors](../spec/1.0/errors.md). A row names one rule and some of the cases
-that test it, not every one. It has 316 rule rows in 37 sections.
+that test it, not every one. It has 318 rule rows in 37 sections.
 
 The kind of a case says where it comes from:
 
@@ -120,6 +120,8 @@ keeps its own [coverage map](COVERAGE.md).
 | In an instance, a computed field that names a value present in every accepted instance is required in the result | [instance-checked-member](cases/1.0/rules/values/instance-checked-member), [instance-checked-alias](cases/1.0/rules/values/instance-checked-alias) | New |
 | It has its type without the check while the instance is read: absent after a rejection, and a type error if the arms disagree | [instance-rejected-member](cases/1.0/rules/values/instance-rejected-member), [instance-rejected-count](cases/1.0/rules/values/instance-rejected-count), [instance-member-types](cases/1.0/rules/values/instance-member-types) | New |
 | A computed field whose expression is a path has the type that the facts at the end of its record give, before or after the check | [alias-narrowed-by-later-check](cases/1.0/rules/values/alias-narrowed-by-later-check), [alias-narrowed-by-earlier-check](cases/1.0/rules/values/alias-narrowed-by-earlier-check), [alias-names-checked-value](cases/1.0/rules/values/alias-names-checked-value), [alias-chain-narrowed](cases/1.0/rules/values/alias-chain-narrowed), [projection-narrowed](cases/1.0/rules/values/projection-narrowed) | New |
+| An index into an optional array gives a computed field a required type | [alias-index-optional-array](cases/1.0/rules/values/alias-index-optional-array) | New |
+| A computed field of an arm that the checks exclude keeps its optional type | [alias-field-of-other-arm](cases/1.0/rules/values/alias-field-of-other-arm) | New |
 | Of a value inside arms with different guarantees only the declared type holds | [nested-check-different-arms](cases/1.0/rules/values/nested-check-different-arms) | New |
 | A field that a bare line block adds keeps the value or test that it names | [line-block-named-test](cases/1.0/rules/values/line-block-named-test), [line-block-alias-other-record](cases/1.0/rules/values/line-block-alias-other-record) | New |
 

@@ -292,7 +292,9 @@ Use the following rules to derive the same public types before input.
    the field or after it, and name the path or the field. If the path goes
    through arms whose readers guarantee different things, only what they all
    declare holds. So `x = v` and `check v is cap`,
-   in either order, leave x the arm cap alone. The x of rule
+   in either order, leave x the arm cap alone. An index into an absent array
+   fails, so `x = xs[0]` is an `int` in every result, also where xs is
+   optional. The x of rule
    3 is an `int` in the result, although it can be absent while the
    instance is read. Retain ordinary scalar types. Bounds
    can justify omitting a run-time test. They introduce no host

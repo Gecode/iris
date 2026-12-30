@@ -506,9 +506,28 @@ impl Resolver<'_> {
         for (public, value) in fields.settled() {
             if let Some(place) = self.scopes.origin(value) {
                 // A computed value has no decimal scale.
-                *public = self.delivered(place).unscaled();
+                *public = self.repeated(place, public).unscaled();
             }
             known.narrow(public, &Path::of(value));
+        }
+    }
+    /// The type of a value of the type `computed` that repeats the one at
+    /// `place`. An index into an absent array fails, so the element that it
+    /// selects is there where the type of that array leaves it open.
+    fn repeated(&self, place: &Path, computed: &Schema) -> Schema {
+        let mut schema = self.delivered(place);
+        let (mut inner, mut computed) = (&mut schema, computed);
+        loop {
+            if is_required(computed) {
+                demand(inner);
+            }
+            if let Schema::Optional(present) = inner {
+                inner = present;
+            }
+            let (Schema::Array(element), Schema::Array(own)) = (inner, computed.required()) else {
+                return schema;
+            };
+            (inner, computed) = (element, own);
         }
     }
     /// The type of the values at `place` in every result that the checks
@@ -518,7 +537,7 @@ impl Resolver<'_> {
             unreachable!("a field is no binder")
         };
         let delivered = match self.scopes.origin(value) {
-            Some(origin) => Cow::Owned(self.delivered(origin)),
+            Some(origin) => Cow::Owned(self.repeated(origin, self.scopes.delivered(value))),
             None => Cow::Borrowed(self.scopes.delivered(value)),
         };
         let none = FactList::default();
@@ -1141,7 +1160,11 @@ impl<'f> KnownFacts<'f> {
                 }
                 (Step::Member(name), Schema::Variant(declared), Schema::Variant(delivered)) => {
                     let tag = self.tag(&at);
-                    let (declared, lacking) = members(declared, tag, name);
+                    let (declared, lacking) = match members(declared, tag, name) {
+                        // No result has a value here.
+                        (fields, _) if fields.is_empty() => members(declared, None, name),
+                        fields => fields,
+                    };
                     let (delivered, lacking) = match members(delivered, tag, name) {
                         // A check that contradicts the reader names an arm
                         // that it never delivers.

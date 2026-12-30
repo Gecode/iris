@@ -1,0 +1,6 @@
+v: choice {
+  "a" => a {}
+  "b" => b { f: int }
+}
+x = v.f
+check v is a "need an a"

@@ -1,0 +1,5 @@
+sections until eof {
+  optional xs: "X" [] int
+}
+x = xs[0]
+y = x
