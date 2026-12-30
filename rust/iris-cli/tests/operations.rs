@@ -1,12 +1,17 @@
 //! The file operations of `iris read` and `iris list`: selection, read-all,
 //! catalogs, parameters, libraries and limits, with their usage errors and
-//! error documents.
+//! error documents. The tests check codes, places and documents, never the
+//! wording of a message.
 use gecode_iris_conformance::canonical::{Outcome, OutcomeKind};
+use schema::Schemas;
 use std::{
     io::Write,
     path::Path,
     process::{Command, Output, Stdio},
 };
+
+#[path = "../../iris-conformance/tests/schema/mod.rs"]
+mod schema;
 
 /// A directory of named files, where `iris` runs so that it names them by
 /// their relative paths.
@@ -51,13 +56,29 @@ fn stderr(output: &Output) -> String {
     String::from_utf8_lossy(&output.stderr).into_owned()
 }
 /// Checks that `output` failed with an Iris error, exit 1 and nothing on
-/// standard output, and returns its error document, which must decode as a
-/// canonical 1.0 error.
+/// standard output, and returns its error document, which must match the 1.0
+/// error schema and decode as a canonical 1.0 error.
 fn error_document(output: &Output) -> serde_json::Value {
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert!(output.stdout.is_empty(), "{output:?}");
+    assert!(output.stderr.ends_with(b"}\n"), "{output:?}");
     Outcome::decode(OutcomeKind::Error, &output.stderr, "1.0").unwrap();
-    serde_json::from_slice(&output.stderr).unwrap()
+    let document = serde_json::from_slice(&output.stderr).unwrap();
+    let schemas = Schemas::load_version("1.0");
+    assert_eq!(schemas.expectation("error", &document), Ok(()));
+    document
+}
+/// Checks that `output` failed with an Iris error in text: exit 1, nothing on
+/// standard output, and a first line that starts with `place`, the file and
+/// position, and ends with the code. Returns the lines after it, the excerpt.
+fn text_error(output: &Output, place: &str, code: &str) -> String {
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+    let text = stderr(output);
+    let (first, rest) = text.split_once('\n').unwrap();
+    assert!(first.starts_with(&format!("{place}: ")), "{text}");
+    assert!(first.ends_with(&format!(" [{code}]")), "{text}");
+    rest.to_owned()
 }
 /// Checks that `output` is a usage error: exit 2, nothing on standard output
 /// and a message on standard error.
@@ -86,7 +107,7 @@ fn selection_takes_an_index_or_a_key_typed_by_the_declared_key() {
         ("strings.iris", STRING_KEYS),
         ("ints.iris", INT_KEYS),
         ("strings.txt", "A 1\nB 2\n1 3\n"),
-        ("ints.txt", "1111 1\n3333 2\n"),
+        ("ints.txt", "1111 1\n3333 2\n-5 3\n"),
     ]);
     let read = |args: &[&str]| json(&files.iris(&[&["read", "--json"][..], args].concat()));
     let record = |name: &str, v: i64| serde_json::json!({"name": name, "v": v});
@@ -107,6 +128,13 @@ fn selection_takes_an_index_or_a_key_typed_by_the_declared_key() {
         read(&["ints.iris", "ints.txt", "--key", "3333"]),
         serde_json::json!({"id": 3333, "v": 2})
     );
+    // An int key is a number, whatever its spelling, and may start with -.
+    for key in [&["--key", "-5"][..], &["--key=-5"], &["--key", "-05"]] {
+        assert_eq!(
+            read(&[&["ints.iris", "ints.txt"][..], key].concat()),
+            serde_json::json!({"id": -5, "v": 3})
+        );
+    }
     // The selector applies to every input.
     let both = files.iris(&[
         "read",
@@ -135,11 +163,7 @@ fn selection_takes_an_index_or_a_key_typed_by_the_declared_key() {
 fn duplicate_keys_select_by_index_and_list_every_instance() {
     let files = Files::new(&[("keys.iris", STRING_KEYS), ("keys.txt", "A 1\nB 2\nA 3\n")]);
     let ambiguous = files.iris(&["read", "keys.iris", "keys.txt", "--key", "A"]);
-    assert_eq!(ambiguous.status.code(), Some(1));
-    assert_eq!(
-        stderr(&ambiguous),
-        "keys.txt: 2 instances have the key \"A\"; select one by index [E-CALL-SELECTION]\n"
-    );
+    assert_eq!(text_error(&ambiguous, "keys.txt", "E-CALL-SELECTION"), "");
     let document = error_document(&files.iris(&[
         "read",
         "keys.iris",
@@ -170,10 +194,7 @@ fn caller_errors_name_the_input_and_keep_their_documents() {
         ("plain.txt", "5"),
     ]);
     let unselected = files.iris(&["read", "keys.iris", "keys.txt"]);
-    assert_eq!(
-        stderr(&unselected),
-        "keys.txt: the file has 2 instances, so a read needs a selector [E-CALL-SELECTION]\n"
-    );
+    assert_eq!(text_error(&unselected, "keys.txt", "E-CALL-SELECTION"), "");
     for (args, code) in [
         (&["keys.iris", "keys.txt"][..], "E-CALL-SELECTION"),
         (
@@ -198,10 +219,7 @@ fn caller_errors_name_the_input_and_keep_their_documents() {
         assert_eq!(document["class"], "caller", "{args:?}");
     }
     let unkeyed = files.iris(&["read", "plain.iris", "plain.txt", "--key", "A"]);
-    assert_eq!(
-        stderr(&unkeyed),
-        "plain.txt: the reader spec declares no instance key to select by [E-CALL-SELECTOR]\n"
-    );
+    assert_eq!(text_error(&unkeyed, "plain.txt", "E-CALL-SELECTOR"), "");
     // A file without instances has one, at index 0.
     let first = files.iris(&["read", "plain.iris", "plain.txt", "--index", "0", "--json"]);
     assert_eq!(json(&first), serde_json::json!({"v": 5}));
@@ -225,21 +243,9 @@ fn overflow_is_a_usage_error_in_options_and_an_input_error_in_files() {
         let args = [&["read", "keys.iris", "keys.txt"][..], option].concat();
         assert_usage_error(&files.iris(&args));
     }
-    for (spec, input, message) in [
-        (
-            "decimal.iris",
-            "decimal.txt",
-            "decimal.txt:1:1: the decimal has more places than the reader [E-INPUT-OVERFLOW]",
-        ),
-        (
-            "int.iris",
-            "int.txt",
-            "int.txt:1:1: integer outside the signed 64-bit range [E-INPUT-OVERFLOW]",
-        ),
-    ] {
+    for (spec, input) in [("decimal.iris", "decimal.txt"), ("int.iris", "int.txt")] {
         let human = files.iris(&["read", spec, input]);
-        assert_eq!(human.status.code(), Some(1));
-        assert!(stderr(&human).starts_with(message), "{}", stderr(&human));
+        text_error(&human, &format!("{input}:1:1"), "E-INPUT-OVERFLOW");
         let document =
             error_document(&files.iris(&["read", spec, input, "--error-format", "json"]));
         assert_eq!(document["code"], "E-INPUT-OVERFLOW");
@@ -294,6 +300,8 @@ fn list_prints_a_listing_or_the_catalog_document() {
     let text = stdout(&catalog);
     Outcome::decode(OutcomeKind::Data, text.as_bytes(), "1.0").unwrap();
     let catalog: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let schemas = Schemas::load_version("1.0");
+    assert_eq!(schemas.expectation("data", &catalog), Ok(()));
     let rejected: Vec<_> = catalog["catalog"]
         .as_array()
         .unwrap()
@@ -304,7 +312,17 @@ fn list_prints_a_listing_or_the_catalog_document() {
         rejected,
         [None, Some("E-CHECK-FAILED"), None, Some("E-CHECK-FAILED")]
     );
-    assert_usage_error(&files.iris(&["list", "checked.iris", "checked.txt", "--dzn"]));
+    // A catalog has no dzn form, and a listing selects no instance.
+    for option in [
+        &["--dzn"][..],
+        &["--summary"],
+        &["--index", "0"],
+        &["--key", "a"],
+        &["--all"],
+    ] {
+        let args = [&["list", "checked.iris", "checked.txt"][..], option].concat();
+        assert_usage_error(&files.iris(&args));
+    }
 }
 
 #[test]
@@ -364,13 +382,7 @@ fn truncated_input_fails_every_operation_at_the_same_place() {
             assert_eq!(document["input_span"]["start"], 9, "{args:?}");
             let human = files.iris_with_stdin(&args[..args.len() - 2], stdin);
             let name = if from_stdin { "<stdin>" } else { "t.txt" };
-            assert!(
-                stderr(&human).starts_with(&format!(
-                    "{name}:2:4: expected an integer [E-INPUT-MISSING]"
-                )),
-                "{}",
-                stderr(&human)
-            );
+            text_error(&human, &format!("{name}:2:4"), "E-INPUT-MISSING");
         }
     }
 }
@@ -391,21 +403,14 @@ fn parameters_are_exact_strings_given_once() {
         json(&read(&["--param", "tag=a=b", "--json"])),
         serde_json::json!({"t": "a=b"})
     );
-    for (args, message) in [
-        (
-            &["--param", "tag="][..],
-            "the argument does not fit the parameter",
-        ),
-        (&[], "the parameter needs an argument"),
-        (
-            &["--param", "tag=a", "--param", "nope=1"],
-            "the spec has no parameter 'nope'",
-        ),
+    for args in [
+        &["--param", "tag="][..],
+        &[],
+        &["--param", "tag=a", "--param", "nope=1"],
     ] {
         let args = [args, &["--error-format", "json"]].concat();
         let document = error_document(&read(&args));
         assert_eq!(document["code"], "E-CALL-PARAMETER", "{args:?}");
-        assert_eq!(document["message"], message, "{args:?}");
     }
     // A repeated name is refused before any file is read.
     let repeated = files.iris(&[
@@ -418,10 +423,7 @@ fn parameters_are_exact_strings_given_once() {
         "tag=b",
     ]);
     assert_usage_error(&repeated);
-    assert_eq!(
-        stderr(&repeated),
-        "iris read: the parameter 'tag' is given more than once\n"
-    );
+    assert!(stderr(&repeated).contains("'tag'"));
     let listed = files.iris(&[
         "list",
         "p.iris",
@@ -472,15 +474,13 @@ fn libraries_register_in_order_for_every_command() {
     ] {
         assert!(!stdout(&with(generate, &["shop.iris"])).is_empty());
         let unresolved = with(generate, &[]);
-        assert_eq!(unresolved.status.code(), Some(1), "{generate:?}");
-        assert!(stderr(&unresolved).contains("[E-SOURCE-LIBRARY]"));
+        text_error(&unresolved, "r.iris:1:7", "E-SOURCE-LIBRARY");
     }
     // A later library of the same namespace is refused at its own name.
     let twice = with(&["read", "r.iris", "r.txt"], &["shop.iris", "again.iris"]);
     assert_eq!(
-        stderr(&twice),
-        "again.iris:1:9: an earlier library has this namespace [E-SOURCE-LIBRARY]\n\
-         1 | library Shop\n  |         ^\n"
+        text_error(&twice, "again.iris:1:9", "E-SOURCE-LIBRARY"),
+        "1 | library Shop\n  |         ^\n"
     );
     let document = error_document(&with(
         &["check", "r.iris", "--error-format", "json"],
@@ -488,11 +488,9 @@ fn libraries_register_in_order_for_every_command() {
     ));
     assert_eq!(document["code"], "E-SOURCE-LIBRARY");
     let syntax = with(&["read", "r.iris", "r.txt"], &["bad.iris"]);
-    assert_eq!(syntax.status.code(), Some(1));
     assert_eq!(
-        stderr(&syntax),
-        "bad.iris:2:16: expected a literal [E-LIBRARY-SYNTAX]\n\
-         2 | let max_jobs = jobs\n  |                ^\n"
+        text_error(&syntax, "bad.iris:2:16", "E-LIBRARY-SYNTAX"),
+        "2 | let max_jobs = jobs\n  |                ^\n"
     );
     let document = error_document(&with(
         &["read", "r.iris", "r.txt", "--error-format", "json"],
@@ -526,10 +524,7 @@ fn limits_are_finite_by_default_and_can_be_raised() {
     for format in ["human", "json"] {
         let output = files.iris(&["read", "huge.iris", "empty.txt", "--error-format", format]);
         assert_host_stop(&output, "empty.txt", "--max-work");
-        assert_eq!(
-            stderr(&output),
-            "empty.txt: stopped at the work limit of 10000000 units (raise it with --max-work)\n"
-        );
+        assert!(stderr(&output).contains(" 10000000 "), "{output:?}");
     }
     assert_host_stop(
         &files.iris(&["list", "huge.iris", "empty.txt"]),
@@ -576,10 +571,7 @@ fn nesting_beyond_the_maximum_stops_every_command_at_its_place() {
     let deep = format!("{}y: int{}", "x: {".repeat(blocks), "}".repeat(blocks));
     let files = Files::new(&[("deep.iris", &deep), ("one.txt", "1")]);
     // The stop is at the type inside the 257th block.
-    let expected = format!(
-        "deep.iris:1:{}: readers and expressions are nested too deeply for this implementation\n",
-        "x: {".len() * blocks + "y: ".len() + 1
-    );
+    let place = format!("deep.iris:1:{}: ", "x: {".len() * blocks + "y: ".len() + 1);
     for format in ["human", "json"] {
         for args in [
             &["check", "deep.iris"][..],
@@ -589,7 +581,140 @@ fn nesting_beyond_the_maximum_stops_every_command_at_its_place() {
             let output = files.iris(&[args, &["--error-format", format]].concat());
             assert_eq!(output.status.code(), Some(1), "{args:?}: {output:?}");
             assert!(output.stdout.is_empty(), "{args:?}: {output:?}");
-            assert_eq!(stderr(&output), expected, "{args:?}");
+            let text = stderr(&output);
+            assert!(text.starts_with(&place), "{args:?}: {text}");
+            assert_eq!(text.lines().count(), 1, "{args:?}: {text}");
         }
+    }
+}
+
+/// A rejected instance fails the operations that return it and no other,
+/// while an error of the file fails every operation.
+#[test]
+fn a_rejection_is_of_one_instance_and_other_errors_of_the_file() {
+    let files = Files::new(&[
+        ("c.iris", "instances { v: int\n  check v > 0 \"positive\" }"),
+        ("rejected.txt", "1 -2 3"),
+        ("broken.txt", "1 -2 x"),
+    ]);
+    let read = |input: &str, options: &[&str]| {
+        files.iris(
+            &[
+                &["read", "c.iris", input, "--error-format", "json"],
+                options,
+            ]
+            .concat(),
+        )
+    };
+    for (index, v) in [("0", 1), ("2", 3)] {
+        let selected = read("rejected.txt", &["--index", index, "--json"]);
+        assert_eq!(json(&selected), serde_json::json!({"v": v}));
+    }
+    for options in [&["--index", "1"][..], &["--all"]] {
+        let document = error_document(&read("rejected.txt", options));
+        assert_eq!(document["code"], "E-CHECK-FAILED", "{options:?}");
+        assert_eq!(document["instance"], 1, "{options:?}");
+    }
+    for options in [&["--index", "0"][..], &["--index", "1"], &["--all"]] {
+        let document = error_document(&read("broken.txt", options));
+        assert_eq!(document["class"], "input", "{options:?}");
+        assert_eq!(document["instance"], 2, "{options:?}");
+    }
+    let list = ["list", "c.iris", "broken.txt", "--error-format", "json"];
+    assert_eq!(error_document(&files.iris(&list))["instance"], 2);
+}
+
+/// Output starts once every input is read, so an error leaves none.
+#[test]
+fn one_bad_input_among_several_prints_nothing() {
+    let files = Files::new(&[("v.iris", "v: int"), ("good.txt", "1"), ("bad.txt", "x")]);
+    for operation in [
+        &["read"][..],
+        &["read", "--json"],
+        &["read", "--dzn"],
+        &["read", "--all", "--json"],
+        &["list"],
+        &["list", "--json"],
+    ] {
+        let args = [operation, &["v.iris", "good.txt", "bad.txt"]].concat();
+        text_error(&files.iris(&args), "bad.txt:1:1", "E-INPUT-TOKEN");
+        let args = [operation, &["v.iris", "good.txt", "missing.txt"]].concat();
+        let output = files.iris(&args);
+        assert_eq!(output.status.code(), Some(1), "{args:?}");
+        assert!(output.stdout.is_empty(), "{args:?}");
+    }
+}
+
+/// Every kind of value in the three outputs of `read`.
+#[test]
+fn every_kind_of_value_has_a_summary_a_json_and_a_dzn_form() {
+    let files = Files::new(&[
+        (
+            "k.iris",
+            "i: int\nb = i > 2\nf: float\nd: decimal places 2\nn: bigint\nw: word\n\
+             a: [2] int\nm: matrix[2, 2] int\nr: { x: int }\n\
+             c: choice { \"h\" => hard {}, \"s\" => soft { cost: int } }\n\
+             sections until eof { optional note: \"NOTE\" word }",
+        ),
+        (
+            "k.txt",
+            "3 0.5 1.25 99999999999999999999 hi 1 2 1 2 3 4 7 s 9 ",
+        ),
+    ]);
+    let read = |option: &str| stdout(&files.iris(&["read", "k.iris", "k.txt", option]));
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&read("--json")).unwrap(),
+        serde_json::json!({
+            "i": 3, "b": true, "f": 0.5, "d": 125, "n": "99999999999999999999", "w": "hi",
+            "a": [1, 2], "m": [[1, 2], [3, 4]], "r": {"x": 7},
+            "c": {"$tag": "soft", "cost": 9}
+        })
+    );
+    assert_eq!(
+        read("--summary"),
+        "k.txt\n  i: int 3\n  b: bool true\n  f: float 0.5\n  d: decimal 1.25\n  \
+         n: bigint 99999999999999999999\n  w: string \"hi\"\n  a: array 2\n  \
+         m: matrix 2x2\n  r: record\n  c: variant soft\n  note: absent\n"
+    );
+    assert_eq!(
+        read("--dzn"),
+        "i = 3;\nb = true;\nf = 0.5;\nd = 125;\nn = \"99999999999999999999\";\nw = \"hi\";\n\
+         a = [1, 2];\nm = array2d(1..2, 1..2, [1, 2, 3, 4]);\nr = (x: 7);\n\
+         c = (tag: \"soft\", cost: 9);\nnote = <>;\n"
+    );
+}
+
+/// Data without a dzn form is an Iris error with a document of its own,
+/// although the same read succeeds in the other forms.
+#[test]
+fn a_dzn_export_error_is_an_error_document() {
+    let files = Files::new(&[("names.iris", "var: int"), ("names.txt", "1")]);
+    let args = ["read", "names.iris", "names.txt"];
+    assert_eq!(files.iris(&args).status.code(), Some(0));
+    let output = files.iris(&[&args[..], &["--dzn", "--error-format", "json"]].concat());
+    let document = error_document(&output);
+    assert_eq!(document["code"], "E-EXPORT-NAME");
+    assert_eq!(document["class"], "export");
+    assert_eq!(document["path"], serde_json::json!(["var"]));
+}
+
+/// The default of `--max-file-bytes` holds for every file that a command
+/// reads. The files are sparse, so the test writes no 64 MiB.
+#[cfg(unix)]
+#[test]
+fn the_default_file_limit_is_64_mib() {
+    let files = Files::new(&[("v.iris", "v: int"), ("v.txt", "1")]);
+    let huge = std::fs::File::create(files.path().join("huge")).unwrap();
+    huge.set_len((64 << 20) + 1).unwrap();
+    for args in [
+        &["read", "v.iris", "huge"][..],
+        &["read", "huge", "v.txt"],
+        &["list", "v.iris", "huge"],
+        &["check", "huge"],
+        &["check", "v.iris", "--library", "huge"],
+        &["gen", "--lang", "rust", "huge"],
+        &["gen", "builder", "--lang", "rust", "huge"],
+    ] {
+        assert_host_stop(&files.iris(args), "huge", "--max-file-bytes");
     }
 }

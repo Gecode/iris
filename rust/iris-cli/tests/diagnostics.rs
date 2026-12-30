@@ -44,7 +44,6 @@ fn read_errors_match_the_library_document_and_keep_input_coordinates() {
     let expected: serde_json::Value = serde_json::from_slice(&error.to_json().unwrap()).unwrap();
     assert_eq!(actual, expected);
     assert_eq!(actual["code"], "E-INPUT-MISSING");
-    assert_eq!(actual["message"], "expected an integer");
     assert_eq!(actual["path"], serde_json::json!(["rows", 0, "y"]));
     assert_eq!(actual["input_span"]["origin"], "<stdin>");
     assert_eq!(actual["spec_span"]["origin"], spec_path.to_str().unwrap());
