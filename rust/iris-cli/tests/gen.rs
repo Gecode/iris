@@ -24,17 +24,6 @@ fn generation_and_check_report_the_same_preparation_error() {
     assert_eq!(checked.stderr, generated.stderr);
     assert!(generated.stdout.is_empty());
 }
-#[test]
-fn a_language_without_an_iris_1_0_backend_names_its_task() {
-    let builder = iris(&["gen", "builder", "--lang", "kotlin", "-"], b"x: int");
-    assert_eq!(builder.status.code(), Some(1));
-    assert!(builder.stdout.is_empty());
-    assert!(String::from_utf8_lossy(&builder.stderr).contains("v1-049"));
-    let unavailable = iris(&["gen", "--lang", "kotlin", "-"], b"x: int");
-    assert_eq!(unavailable.status.code(), Some(2));
-    assert!(unavailable.stdout.is_empty());
-}
-
 /// The opening job shop's builder program and views, as recorded.
 #[test]
 fn the_jobshop_recordings_are_current() {
@@ -97,6 +86,21 @@ fn the_jobshop_recordings_are_current() {
                 "-",
             ][..],
             &include_bytes!("fixtures/jobshop-view.java")[..],
+        ),
+        (
+            &["gen", "builder", "--lang", "kotlin", "-"][..],
+            &include_bytes!("fixtures/jobshop-builder.kt")[..],
+        ),
+        (
+            &[
+                "gen",
+                "--lang",
+                "kotlin",
+                "--stdin-filepath",
+                "jobshop.iris",
+                "-",
+            ][..],
+            &include_bytes!("fixtures/jobshop-view.kt")[..],
         ),
     ] {
         let output = iris(args, &spec);

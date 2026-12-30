@@ -6,16 +6,6 @@
       "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
       "replacement": "opening_consumer"
     },
-    "rust/iris-gen/tests/kotlin_view.rs": {
-      "task": "v1-049",
-      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
-      "replacement": "record_views"
-    },
-    "rust/iris-gen/tests/kotlin_backend.rs": {
-      "task": "v1-049",
-      "reason": "The saved source tests the 0.1 API and corpus. Run it in the pinned historical checkout. The owning task ports this API to 1.0.",
-      "replacement": "record_views"
-    },
     "rust/iris-driver/tests/scalar_differential.rs": {
       "task": "v1-075",
       "reason": "The saved source compares the Rust 0.1 reader with Gecode 6.5.0, which reads only Iris 0.1, so it stays historical and runs in the pinned historical checkout (assurance.yml). The owning task compares the native 1.0 implementations on generated inputs instead.",
@@ -57,6 +47,8 @@
       "tests/cpp_view.rs",
       "tests/java_backend.rs",
       "tests/java_view.rs",
+      "tests/kotlin_backend.rs",
+      "tests/kotlin_view.rs",
       "tests/python_backend.rs",
       "tests/python_view.rs",
       "tests/record_views.rs",

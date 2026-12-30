@@ -67,3 +67,11 @@ path = "tests/java_backend.rs"
 [[test]]
 name = "java_view"
 path = "tests/java_view.rs"
+
+[[test]]
+name = "kotlin_backend"
+path = "tests/kotlin_backend.rs"
+
+[[test]]
+name = "kotlin_view"
+path = "tests/kotlin_view.rs"

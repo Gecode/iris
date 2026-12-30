@@ -6,12 +6,10 @@ use super::{
 };
 use crate::CheckedSpec;
 use clap::{
-    Arg, Args, Command as ClapCommand, Subcommand,
-    builder::{PossibleValue, PossibleValuesParser, TypedValueParser},
-    error::{ContextKind, ContextValue, Error, ErrorKind},
+    Args, Subcommand,
+    builder::{PossibleValuesParser, TypedValueParser},
 };
 use gecode_iris_gen::{Language, ViewError, builder_code, view_code_from};
-use std::ffi::OsStr;
 use std::{
     io::{self, Write},
     path::{Path, PathBuf},
@@ -23,7 +21,7 @@ pub(super) struct Arguments {
     #[command(subcommand)]
     command: Option<Command>,
     /// The language of the generated views.
-    #[arg(long, required = true, value_parser = ViewLanguageParser)]
+    #[arg(long, required = true, value_parser = language_parser())]
     lang: Option<Language>,
     /// Generate typed record views and handles for this reader spec. Use - for standard input.
     #[arg(required = true)]
@@ -34,7 +32,7 @@ pub(super) struct Arguments {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Generate a builder program that prints the reader spec (Rust, Python, TypeScript, C++ and Java for Iris 1.0).
+    /// Generate a builder program that prints the reader spec (Rust, Python, TypeScript, C++, Java or Kotlin).
     Builder {
         /// The language of the program.
         #[arg(long, value_parser = language_parser())]
@@ -46,64 +44,12 @@ enum Command {
     },
 }
 
-/// A parser whose values are the languages that have a builder backend.
+/// A parser whose values are the languages of the generated code.
 fn language_parser() -> impl TypedValueParser<Value = Language> {
     PossibleValuesParser::new(Language::ALL.iter().map(|language| language.name())).map(|name| {
         name.parse()
             .expect("the possible values are the languages' names")
     })
-}
-
-/// A parser whose values are the languages that have a view printer. Another
-/// language with a builder backend gets an error that says so.
-#[derive(Clone)]
-struct ViewLanguageParser;
-
-impl TypedValueParser for ViewLanguageParser {
-    type Value = Language;
-
-    fn parse_ref(
-        &self,
-        command: &ClapCommand,
-        argument: Option<&Arg>,
-        value: &OsStr,
-    ) -> Result<Language, Error> {
-        let name = value.to_string_lossy();
-        match name.parse::<Language>() {
-            Ok(language) if language.has_view() => Ok(language),
-            Ok(language) => {
-                let message = format!("{} views are not implemented yet", language.name());
-                Err(Error::raw(ErrorKind::InvalidValue, message).with_cmd(command))
-            }
-            Err(_) => {
-                let mut error = Error::new(ErrorKind::InvalidValue).with_cmd(command);
-                if let Some(argument) = argument {
-                    let argument = ContextValue::String(argument.to_string());
-                    error.insert(ContextKind::InvalidArg, argument);
-                }
-                error.insert(ContextKind::InvalidValue, ContextValue::String(name.into()));
-                let valid = view_languages().map(|language| language.name().to_owned());
-                error.insert(
-                    ContextKind::ValidValue,
-                    ContextValue::Strings(valid.collect()),
-                );
-                Err(error)
-            }
-        }
-    }
-
-    fn possible_values(&self) -> Option<Box<dyn Iterator<Item = PossibleValue> + '_>> {
-        Some(Box::new(
-            view_languages().map(|language| PossibleValue::new(language.name())),
-        ))
-    }
-}
-
-fn view_languages() -> impl Iterator<Item = Language> {
-    Language::ALL
-        .iter()
-        .copied()
-        .filter(|language| language.has_view())
 }
 
 pub(super) fn run(arguments: Arguments) -> u8 {

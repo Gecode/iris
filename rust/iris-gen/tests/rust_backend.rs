@@ -471,21 +471,11 @@ fn a_handle_named_like_a_keyword_is_a_raw_field_of_the_handles() {
 }
 
 #[test]
-fn other_languages_name_the_task_of_their_builder() {
+fn every_language_has_a_builder() {
     let parsed = parse(b"x: int\n", "test.iris", LanguageVersion::V1_0).unwrap();
     let analysis = analyze(&parsed);
     for language in Language::ALL {
-        if !matches!(
-            language,
-            Language::Rust
-                | Language::Python
-                | Language::TypeScript
-                | Language::Cpp
-                | Language::Java
-        ) {
-            let error = builder_code(&parsed, &analysis, *language).unwrap_err();
-            assert!(error.to_string().contains("v1-0"), "{error}");
-        }
+        builder_code(&parsed, &analysis, *language).unwrap();
     }
 }
 

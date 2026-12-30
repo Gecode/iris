@@ -10,7 +10,8 @@ use super::HandleType;
 use super::expr::Operand;
 use super::names::{Identifiers, Words};
 use super::tree::{
-    Arm, Body, Constant, ConstantValue, Literal, Method, Node, Parameter, Statement, Tree, Variable,
+    Arm, Body, Constant, ConstantValue, Literal, Method, Node, Parameter, Scope, Statement, Tree,
+    Variable,
 };
 use crate::program::{
     Bound, BranchKind, DefId, DefKind, Event, Expr, Finish, Leaf, MatrixLayout, Modifier, Pattern,
@@ -902,6 +903,11 @@ impl<'a> Writer<'a> {
             let method = Method {
                 name: name.clone(),
                 parameters,
+                scope: match block.kind {
+                    Kind::Choice => Scope::Branches,
+                    Kind::Sections { .. } => Scope::Arms,
+                    _ => Scope::Statements,
+                },
                 statements: block.statements,
             };
             self.methods.push((block.number, method));

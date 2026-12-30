@@ -128,6 +128,7 @@ fn node(tree: tree::Node) -> Node {
 fn step(receiver: Node, step: Step) -> Node {
     match step {
         Step::Method(name, arguments) => receiver.method(name, nodes(arguments)),
+        Step::Sum(_, lambda) => receiver.method("sum", vec![node(*lambda)]),
         Step::Binary(operator, right) => {
             receiver.method(operator_name(operator), vec![node(right)])
         }

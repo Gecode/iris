@@ -40,6 +40,7 @@ pub(crate) enum ConstantValue {
 pub(crate) struct Method {
     pub(crate) name: String,
     pub(crate) parameters: Vec<Parameter>,
+    pub(crate) scope: Scope,
     pub(crate) statements: Vec<Statement>,
 }
 
@@ -57,6 +58,14 @@ pub(crate) enum Variable {
     Expr(Value),
     /// The reader of a `type`, and whether it reads a scalar.
     Reader { value: Value, scalar: bool },
+}
+
+/// The statements that a block holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Scope {
+    Statements,
+    Branches,
+    Arms,
 }
 
 /// An expression, a reader or another argument.
@@ -90,6 +99,8 @@ pub(crate) enum Literal {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Step {
     Method(&'static str, Vec<Node>),
+    /// `sum(lambda)` of a comprehension, whose value has this type.
+    Sum(Value, Box<Node>),
     Binary(Binary, Node),
     Neg,
     Not,

@@ -43,7 +43,6 @@ fn exported(name: &str, path: &[&str], value: &str, depth: &str, presence: &str)
 
 #[test]
 fn a_spec_without_entries_prints_a_module_that_exports_only_the_handle_type() {
-    assert!(Language::TypeScript.has_view());
     assert_eq!(
         code("_: int\n"),
         format!("{HEADER}\nexport type {{ Handle }} from \"gecode-iris\";\n")

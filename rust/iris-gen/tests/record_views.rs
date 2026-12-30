@@ -16,23 +16,8 @@ fn views_use_the_prepared_schema_even_when_arrays_are_empty() {
     assert!(source.contains("fn jobs(self) -> impl ExactSizeIterator"));
     assert!(builder_code(&parsed, &analysis, Language::Rust).is_ok());
     for language in Language::ALL {
-        if !matches!(
-            language,
-            Language::Rust
-                | Language::Python
-                | Language::TypeScript
-                | Language::Cpp
-                | Language::Java
-        ) {
-            assert!(matches!(
-                builder_code(&parsed, &analysis, *language),
-                Err(ViewError::NoBuilder(_))
-            ));
-            assert!(matches!(
-                view_code(&parsed, &analysis, *language),
-                Err(ViewError::NoPrinter(_))
-            ));
-        }
+        assert!(builder_code(&parsed, &analysis, *language).is_ok());
+        assert!(view_code(&parsed, &analysis, *language).is_ok());
     }
 }
 

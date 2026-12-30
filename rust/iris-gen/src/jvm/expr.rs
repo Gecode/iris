@@ -311,12 +311,12 @@ impl Writer<'_> {
                     filter,
                 } => {
                     let parameter = &binders.names[binder];
-                    let lambda = |body: Node| vec![Node::Lambda(parameter.clone(), Box::new(body))];
+                    let lambda = |body: Node| Node::Lambda(parameter.clone(), Box::new(body));
                     let body = pop();
                     let filter = filter.then(|| pop().typed(Value::Bool));
                     let mut over = Node::Call("over", vec![pop().node]);
                     if let Some(filter) = filter {
-                        over = over.method("filter", lambda(filter));
+                        over = over.method("filter", vec![lambda(filter)]);
                     }
                     match quantifier {
                         Quantifier::All | Quantifier::Any => {
@@ -326,7 +326,7 @@ impl Writer<'_> {
                                 "any"
                             };
                             let body = body.typed(Value::Bool);
-                            Operand::new(over.method(method, lambda(body)), Value::Bool)
+                            Operand::new(over.method(method, vec![lambda(body)]), Value::Bool)
                         }
                         Quantifier::Sum => {
                             let value = match body.value {
@@ -334,7 +334,8 @@ impl Writer<'_> {
                                 _ => Value::Dyn,
                             };
                             let body = body.converted(value);
-                            Operand::new(over.method("sum", lambda(body)), value)
+                            let sum = Step::Sum(value, Box::new(lambda(body)));
+                            Operand::new(over.then(sum), value)
                         }
                     }
                 }

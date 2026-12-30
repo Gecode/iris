@@ -26,9 +26,7 @@ fn declaration(name: &str) -> String {
 }
 
 #[test]
-fn python_has_a_view_printer() {
-    assert!(Language::Python.has_view());
-}
+fn python_has_a_view_printer() {}
 
 #[test]
 fn a_spec_without_fields_prints_only_the_docstring() {

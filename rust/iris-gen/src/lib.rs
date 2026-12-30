@@ -6,6 +6,7 @@
 mod cpp;
 mod java;
 mod jvm;
+mod kotlin;
 mod lower;
 pub mod program;
 mod python;
@@ -50,26 +51,6 @@ impl Language {
             Self::TypeScript => "typescript",
         }
     }
-
-    /// The task that ports the language's builder backend to Iris 1.0.
-    fn builder_task(self) -> &'static str {
-        match self {
-            Self::Rust => "v1-044",
-            Self::Python => "v1-052",
-            Self::Cpp => "v1-045",
-            Self::Java => "v1-046",
-            Self::Kotlin => "v1-049",
-            Self::TypeScript => "v1-055",
-        }
-    }
-
-    /// Whether the live language has a view printer for this host.
-    pub fn has_view(self) -> bool {
-        matches!(
-            self,
-            Self::Rust | Self::Python | Self::TypeScript | Self::Cpp | Self::Java
-        )
-    }
 }
 
 /// A language name that no backend has.
@@ -102,10 +83,6 @@ impl FromStr for Language {
 pub enum ViewError {
     /// The first error that `iris check` reports.
     Spec(gecode_iris_sema::Error),
-    /// The language has no view printer; see [`Language::has_view`].
-    NoPrinter(Language),
-    /// The language has no builder backend for Iris 1.0 yet.
-    NoBuilder(Language),
     /// Two result paths would give handles one identifier, or a path would
     /// give a handle a name that the generated code keeps for its own
     /// member, as `spec` and `root` of `iris!`.
@@ -135,15 +112,6 @@ impl fmt::Display for ViewError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Spec(error) => write!(formatter, "{error}"),
-            Self::NoBuilder(language) => write!(
-                formatter,
-                "{} has no Iris 1.0 builder generator yet ({})",
-                language.name(),
-                language.builder_task()
-            ),
-            Self::NoPrinter(language) => {
-                write!(formatter, "{} has no view generator yet", language.name())
-            }
             Self::HandleName {
                 identifier,
                 path,
@@ -205,7 +173,7 @@ pub fn builder_code(
         Language::TypeScript => (typescript::handle_names, typescript::builder_program),
         Language::Cpp => (cpp::handle_names, cpp::builder_program),
         Language::Java => (java::handle_names, java::builder_program),
-        _ => return Err(ViewError::NoBuilder(language)),
+        Language::Kotlin => (kotlin::handle_names, kotlin::builder_program),
     };
     let names = handle_names(&handles)?;
     let program = lower::lower(&parse.syntax(), handles);
@@ -223,7 +191,8 @@ pub fn view_code(
 }
 
 /// The typed views of `parse`, read from the file `origin`, which names
-/// the namespace of a C++ header and the class of a Java view:
+/// the namespace of a C++ header, the class of a Java view and the object of a
+/// Kotlin one:
 /// `jobshop.iris` gives `jobshop` and `Jobshop`, and `-`, standard input,
 /// gives `spec` and `Spec`. The other languages ignore it.
 pub fn view_code_from(
@@ -251,7 +220,11 @@ pub fn view_code_from(
             let names = java::handle_names(&handles)?;
             Ok(java::view_class(&handles, &names, origin))
         }
-        _ => Err(ViewError::NoPrinter(language)),
+        Language::Kotlin => {
+            let handles = view::handles(view.schema);
+            let names = kotlin::handle_names(&handles)?;
+            Ok(kotlin::view_object(&handles, &names, origin))
+        }
     }
 }
 

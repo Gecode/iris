@@ -86,7 +86,7 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (gen)
 _arguments "${_arguments_options[@]}" : \
-'--lang=[The language of the generated views]:LANG:(rust python cpp java typescript)' \
+'--lang=[The language of the generated views]:LANG:(rust python cpp java kotlin typescript)' \
 '--stdin-filepath=[Name standard input PATH in diagnostics and output; requires the operand -]:PATH:_files' \
 '*--library=[Register the library declared in FILE before the spec'\''s names resolve; repeat to register several in order. - reads standard input]:FILE:_files' \
 '--max-file-bytes=[Refuse a reader spec, library or input longer than BYTES]:BYTES:_default' \
@@ -292,7 +292,7 @@ _iris__subcmd__fmt_commands() {
 (( $+functions[_iris__subcmd__gen_commands] )) ||
 _iris__subcmd__gen_commands() {
     local commands; commands=(
-'builder:Generate a builder program that prints the reader spec (Rust, Python, TypeScript, C++ and Java for Iris 1.0)' \
+'builder:Generate a builder program that prints the reader spec (Rust, Python, TypeScript, C++, Java or Kotlin)' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'iris gen commands' commands "$@"
@@ -305,7 +305,7 @@ _iris__subcmd__gen__subcmd__builder_commands() {
 (( $+functions[_iris__subcmd__gen__subcmd__help_commands] )) ||
 _iris__subcmd__gen__subcmd__help_commands() {
     local commands; commands=(
-'builder:Generate a builder program that prints the reader spec (Rust, Python, TypeScript, C++ and Java for Iris 1.0)' \
+'builder:Generate a builder program that prints the reader spec (Rust, Python, TypeScript, C++, Java or Kotlin)' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'iris gen help commands' commands "$@"
@@ -359,7 +359,7 @@ _iris__subcmd__help__subcmd__fmt_commands() {
 (( $+functions[_iris__subcmd__help__subcmd__gen_commands] )) ||
 _iris__subcmd__help__subcmd__gen_commands() {
     local commands; commands=(
-'builder:Generate a builder program that prints the reader spec (Rust, Python, TypeScript, C++ and Java for Iris 1.0)' \
+'builder:Generate a builder program that prints the reader spec (Rust, Python, TypeScript, C++, Java or Kotlin)' \
     )
     _describe -t commands 'iris help gen commands' commands "$@"
 }

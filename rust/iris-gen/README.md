@@ -4,9 +4,8 @@ Generates spec builder programs and typed views from Iris 1.0 reader specs, as
 described in [docs/builders.md](../../docs/builders.md). It belongs to the
 builder work of [PLAN.md §8.15](../../PLAN.md#815-spec-builders). It depends
 only on `gecode-iris-syntax` and `gecode-iris-sema`, and `iris gen builder` and
-`iris gen` are its commands. Rust, Python, TypeScript, C++ and Java have a
-builder backend and a view printer; Kotlin answers `ViewError::NoBuilder` or
-`NoPrinter`, naming the task that ports it.
+`iris gen` are its commands. Rust, Python, TypeScript, C++, Java and Kotlin
+each have a builder backend and a view printer.
 
 `builder_code` lowers a spec that `iris check` accepts into a `Program`, a flat
 list of events with expressions in postfix form, and renders it. Nothing in a
@@ -515,109 +514,71 @@ failure prints. From `java/`, `./gradlew :iris-views:test` compiles and reads
 through the views of every format and of specs for spellings, depth, kinds and
 widths, in packages that have classes named like the types that views use.
 
-## Archived 0.1 API
-
-The sections below describe the Kotlin backend and printer at revision
-`e32d9f308c9593116505843ef1f3cb432250cd56`, which task v1-049 ports, with what
-they share with the Java ones of that revision. See [development checks](../../conformance/gaps/README.md).
-
 ## The Kotlin backend
 
 The program is a complete file without a package declaration, which the caller
-adds. Its `fun specBuilder(): IrisBuilder<Unit>` returns the builder of
-`dev.gecode.iris.kotlin.build`, and its `main` prints the spec. It compiles under
-the flags of `java/`, warnings as errors, and passes ktfmt in kotlinlang style
-unchanged, as Spotless runs it in `java/`. It writes ktfmt's layout itself: a
-call goes on one line if it fits, and otherwise breaks after its opening
-parenthesis and puts each argument on a line of its own, with a trailing comma
-when there are several; ktfmt never fills a line with arguments. An assignment
-breaks after `=` first, and a block is a trailing lambda, `repeat(n) { ... }`.
+adds. Each handle is a private top-level property,
+`private val jobsM = int1("jobs.m")`, with the names, types and paths of the
+view, `fun specBuilder(): Builder` builds the spec with
+`dev.gecode.iris.kotlin.build`, and `main` prints it. `src/jvm/lowering.rs`
+makes the same tree of calls as for Java, and `src/kotlin/builder.rs` writes it as
+Kotlin:
 
-- Every handle is a top-level property, such as
-  `private val x = dynamic("x")` or
-  `private val job = recordName("job", "jobs")`, so that a statement may name a
-  handle defined later in the spec. A name that the spec never defines is a
-  local `val x = undefined("x")`, and `_` as a name is `forwardDynamic("_")`,
-  since both are statements of the open scope.
-- A block whose statements would start beyond column 36 becomes an extension
-  function on the class of its scope, such as
-  `private fun DeepScope.block1(t: IntType)`, that takes each type and
-  undefined name from an enclosing function that it uses. The arms of
-  `sections` stay where they are.
-- A type that a statement uses is a local `val t = defineType("t", ...)`.
-- An `if` chain is a sequence of statements: `ifThen`, then `elseIf`,
-  `otherwise` or `elseReadIf`. An arm's options are named arguments,
-  `arm("b", optional = true, last = true)`, and an optional arm with a block is
-  `optionalArm`.
-- Operators are Kotlin's: `+ - * / %` and unary `-` as operators, comparisons
-  and `&& || == !=` as the infix functions `lt`, `and`, `eq` and the others, `!`
-  as an operator, `^` as `pow`, and `lo..hi` and `range(lo).below(hi)` as ranges,
-since ktfmt 0.64 removes the import of `rangeUntil` that `lo..<hi` needs. Every
-  infix call has the same precedence in Kotlin and associates to the left, so
-  an infix operand that is itself an infix call goes in parentheses. A record
-  field is `x[field]` and an index `x.at(i)`.
-- A comprehension is `sum(over(xs).named("v")) { v -> body }`, with `_ ->` when
-  the body does not use its variable, and no parameter for a variable named
-  `it`, which is the lambda's own. A body that does not fit on its line
-  becomes a function `private fun body1(v: DynExpr): Expr` that takes the
-  comprehension variable and any outer variables it uses.
+- A block is the last lambda of its statement. The arrays and lines before it
+  are an opening, `read(jobs, array(n).line()) { ... }`; an array that names its
+  index, `array(n) { i -> block { ... } }`, cannot be one and nests as in Java.
+- Blocks that would nest more than 4 deep become an extension of the receiver,
+  such as `private fun StatementScope.jobsBody(count: IntExpr)`, which takes the
+  local variables of the blocks around it that it uses.
+- Arithmetic, `!` and `..` are operators, and comparisons, `and`, `or` and
+  `isTag` infix calls. Kotlin gives all infix functions one precedence, so an
+  infix operand of an infix call goes in parentheses. A range without its end is
+  `atLeast(0).below(n)`, since ktfmt 0.64 removes the import that `0..<n` needs.
+- A `sum` inside four others names its type, `sum<IntExpr> { e -> e }`. kotlinc
+  infers the type of a sum from its lambda, and stops with "Arguments depth is
+  too high" somewhere between 64 and 128 inferred sums in each other.
 - A Kotlin number or string on the left of an operator goes through `lit`, and
-  an operand that the types refuse goes through `.dynamic()`, as in Java.
-  `gecode.int_max` is `Gecode.intMax`.
-- A value too wide for its place goes into `val e1 = ...`, and a long string
-  into a constant `private const val T1`, which keeps it whole, as ktfmt does.
+  options such as `skipOther` and `key` are named arguments.
 
-The program imports each declaration of `dev.gecode.iris.kotlin.build` that it
-names, the operator functions of `%`, unary `-` and `..` among them,
-since detekt refuses a wildcard import and ktfmt removes an unused one.
+The program imports each declaration that it names, since detekt refuses a
+wildcard and ktfmt removes an unused import. It compiles under the flags of
+`java/`, warnings as errors, and passes ktfmt in kotlinlang style unchanged, as
+Spotless runs it there. ktfmt lays out code with the engine of
+google-java-format, `src/jvm/doc.rs`, to which `src/kotlin/layout.rs` gives
+ktfmt's levels and breaks. ktfmt formats again after it adds trailing commas and
+breaks lambdas, so the layout repeats until nothing changes.
 
-Identifiers are lower camel case. A name that is a Kotlin hard keyword or `_`,
-a property of every scope (`depth`, `record`, `session`), or the identifier of
-another name gets a numeric suffix: `val` binds `val2`. Temporaries, lengths and
-other rules are Java's. String literals are ASCII, with `$` escaped and
-everything else as `\uNNNN` escapes of UTF-16 units.
+Identifiers follow the rules of Java's with Kotlin's hard keywords, and a handle
+named like the factory that makes it, such as `int2`, ends in `Field`. String
+literals escape `$` too.
 
-The Kotlin round trip needs Java 27, like the Java one. It writes every builder
-in a package of its own under `target/tmp/kotlin-round-trip` and passes them to
-the `iris-kotlin-round-trip` module of `java/`, whose Gradle build checks them
-with Spotless and detekt, compiles them in one kotlinc run with the runner, and
-runs the runner. detekt uses the build's rules, except four that measure the
-spec rather than the generated code, such as `MagicNumber`; the module's
-`detekt.yml` lists them and says why. From `rust/`:
+## Kotlin views
 
-```sh
-cargo test --locked -p gecode-iris --test builder_round_trip_kotlin -- --ignored --nocapture
-```
-
-Gradle's output goes to `target/tmp/kotlin-round-trip/gradle.log`.
-
-## Views
-
-`view` turns a spec that `iris check` accepts into a `View`, a list of handles
-that belongs to no language, and `view_code` prints it. Each `Handle` holds the
-entry's name and its `Access`: `Typed` with a value type, a depth and whether the
-entry may be absent, or `Dynamic`. Every fact comes from
-`SemanticModel::output_entries`; this crate infers nothing. A typed handle is a
-promise that `get` cannot fail on data that a read produces, so an entry is
-`Dynamic` unless its facts leave one value type and one depth. `Num` needs each
-definition to leave both int and float open, so `x:int x:float` is `Dynamic`.
-
-The Kotlin printer writes an `object` of the handles, named after the file name
-of the spec's origin in upper camel case, such as
-`public val machine: IntField<List<LongArray>> = int2("machine")`, with the
-factories of `dev.gecode.iris.kotlin.build`, Kotlin's names for its keywords and
-those factories, and the layouts ktfmt gives in kotlinlang style. It has no
-package line, which the user adds after the first comment. It imports the
+`view_code` with `Language::Kotlin` prints an `object` named as the Java class
+is, without a package line, which the user adds after the first comment. It has
+one public property per handle, such as
+`public val jobsStepsMachine: IntField<List<LongArray>> = int2("jobs.steps.machine")`,
+with its type written out, so that explicit API mode takes it. An optional
+field's type has `?` at each level that may be null. The object imports the
 standard library's types that it names, such as `kotlin.Long`, since a class of
 the same name in the user's package would take the place of a default import but
 not of an explicit one.
 
-`tests/kotlin_view.rs` checks the text of each handle type, the object name, the
-identifiers and the layouts. At that revision `iris-views` in `java/` also
-compiled the Kotlin views and read each format case through them.
+The Kotlin round trip needs Java 27, like the Java one, and shares its steps in
+`gecode-iris/tests/round_trip/jvm.rs`. It passes a builder and a view for every
+spec to the `iris-kotlin-round-trip` module of `java/`, which checks them with
+ktfmt through Spotless and with detekt, compiles them in one kotlinc run, and
+runs them with the runner of the Java round trip. The type and nullability of
+each handle come from the property's Kotlin type. detekt uses the build's rules,
+except those that measure the spec rather than the generated code; the module's
+`detekt.yml` lists them and says why. The limit specs nest 255 calls in each other,
+which overflow the default stack of a thread in these tools, so the test starts
+Gradle with `-Xss64m` and runs the compiler inside it. From `rust/`, with uv:
 
-The round trips print `compared C, skipped S, extra E, differences D`. They
-fail on any difference, when compared and skipped specs do not add up to the
-corpus, or when fewer than 770 specs are compared. `tests/round_trip/mod.rs` in
-gecode-iris holds what they share: the corpus, the extra specs of the layout
-and lint rules, and the limit specs.
+```sh
+cargo test --locked -p gecode-iris --test builder_round_trip_kotlin -- --ignored --nocapture
+cargo test --locked -p gecode-iris-gen --test kotlin_backend --test kotlin_view
+```
+
+Gradle's output goes to `target/tmp/kotlin-round-trip/gradle.log`.
+`:iris-views:test` compiles and reads through Kotlin views beside the Java ones.
