@@ -38,6 +38,34 @@ class ReadingBoundariesTest {
     assertEquals(new Span("in", 1, 4, 1, 2), token.error().inputSpan());
   }
 
+  private static ErrorCode boundsOf(String spec, String input) {
+    return assertThrows(IrisException.class, () -> Spec.parse(spec).read(input)).code();
+  }
+
+  @Test
+  void theBoundsOfAnElementCanNameItsIndex() {
+    // Elements share the bounds that no index changes.
+    Spec indexed = Spec.parse("xs: [3 as i] 0..i\n");
+    Data data = indexed.read("0 1 2");
+    assertArrayEquals(new long[] {0, 1, 2}, data.root().getArray("xs").toLongArray());
+    assertEquals(ErrorCode.E_INPUT_BOUNDS, boundsOf("xs: [3 as i] 0..i\n", "0 2 2"));
+    assertEquals(ErrorCode.E_INPUT_BOUNDS, boundsOf("n: int\nxs: [] 0..n\n", "3 1 2 3 4"));
+    // Each inner array has bounds of its own.
+    Spec nested = Spec.parse("rows: [3 as i] line [] 0..i\n");
+    assertEquals(3, nested.read("0 0\n0 1\n2 2\n").root().getArray("rows").size());
+    assertEquals(
+        ErrorCode.E_INPUT_BOUNDS, boundsOf("rows: [3 as i] line [] 0..i\n", "0 0\n0 2\n2 2\n"));
+    assertEquals(ErrorCode.E_INPUT_BOUNDS, boundsOf("n: int\nm: matrix[2, 2] 0..n\n", "3 1 2 3 4"));
+  }
+
+  @Test
+  void aStringIsEscapedFromItsFirstSpecialCharacter() {
+    Data data =
+        Spec.parse("a: line rest\nb: line rest\nc: line rest\n").read("plå in\nx\"y\\z\n😀\n");
+    assertEquals("{\"a\":\"plå in\",\"b\":\"x\\\"y\\\\z\",\"c\":\"😀\"}", data.toString());
+    assertTrue(data.toDzn().startsWith("a = \"plå in\";\nb = \"x\\\"y\\\\z\";\n"));
+  }
+
   @Test
   void anOpenRepetitionReadsALongInput() {
     int count = 200_000;

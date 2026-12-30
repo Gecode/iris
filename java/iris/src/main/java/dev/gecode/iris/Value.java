@@ -3,6 +3,7 @@ package dev.gecode.iris;
 import dev.gecode.iris.internal.prepare.Shape;
 import dev.gecode.iris.internal.prepare.Type;
 import dev.gecode.iris.internal.read.Storage;
+import dev.gecode.iris.internal.read.Work;
 import java.math.BigInteger;
 import java.util.Iterator;
 import java.util.List;
@@ -244,6 +245,11 @@ public sealed interface Value
       return view(storage, select(shape, name), row);
     }
 
+    /** Returns the value of field {@code index}, in the order of {@link #names}. */
+    Value field(int index) {
+      return view(storage, shape.fields().get(index), row);
+    }
+
     /**
      * Returns whether field {@code name} has a value.
      *
@@ -465,6 +471,29 @@ public sealed interface Value
     /** {@return the number of elements} */
     public int size() {
       return storage.offset(shape.offsets(), row + 1) - start();
+    }
+
+    /** {@return whether each element is an int that is present} */
+    boolean hasInts() {
+      return shape.element() instanceof Shape.ScalarShape scalar
+          && scalar.type() == Type.Scalar.INT;
+    }
+
+    /**
+     * Appends the ints of an array that {@linkplain #hasInts() has them}, with {@code separator}
+     * between them, each for {@code units} of {@code work}.
+     */
+    void join(StringBuilder out, String separator, int units, Work work) {
+      int column = ((Shape.ScalarShape) shape.element()).column();
+      int start = start();
+      int end = start + size();
+      for (int at = start; at < end; at++) {
+        work.charge(units);
+        if (at > start) {
+          out.append(separator);
+        }
+        out.append(storage.value(column, at));
+      }
     }
 
     private int elementRow(int index) {

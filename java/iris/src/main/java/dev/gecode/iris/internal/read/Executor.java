@@ -896,11 +896,7 @@ public final class Executor {
   int read(Plan.Reader reader, int row) {
     work.step();
     return switch (reader) {
-      case Plan.Scalar scalar -> {
-        store(scalar, row, scalar(scalar));
-        span(scalar, row, lastStart, lastEnd);
-        yield lastStart;
-      }
+      case Plan.Scalar scalar -> stored(scalar, row, bounds(scalar));
       case Plan.Characters characterRow -> characters(characterRow, row);
       case Plan.Block block -> {
         block(block, row, Input.NONE, null);
@@ -917,6 +913,47 @@ public final class Executor {
       case Plan.Conditional conditional -> conditional(conditional, row);
       case Plan.Choice choice -> choice(choice, row);
     };
+  }
+
+  /** Reads {@code scalar} within {@code bounds} at {@code row} and returns where it starts. */
+  private int stored(Plan.Scalar scalar, int row, Bounds bounds) {
+    store(scalar, row, scalar(scalar, bounds));
+    span(scalar, row, lastStart, lastEnd);
+    return lastStart;
+  }
+
+  /**
+   * The elements of one array, or the cells of one matrix. The first scalar element evaluates the
+   * bounds of all of them, unless the index of an element can change them.
+   */
+  private final class Elements {
+    private final Plan.Reader reader;
+    private final boolean indexed;
+    private @Nullable Bounds bounds;
+
+    Elements(Plan.Reader reader, boolean indexed) {
+      this.reader = reader;
+      this.indexed = indexed;
+    }
+
+    /** Reads an element at {@code row} and returns where it starts, or {@link Input#NONE}. */
+    int read(int row) {
+      if (!(reader instanceof Plan.Scalar scalar)) {
+        return Executor.this.read(reader, row);
+      }
+      work.step();
+      return stored(scalar, row, bounds(scalar));
+    }
+
+    /** Returns the bounds of the next element, read by {@code scalar}. */
+    Bounds bounds(Plan.Scalar scalar) {
+      Bounds known = bounds;
+      if (known == null || indexed) {
+        known = Executor.this.bounds(scalar);
+        bounds = known;
+      }
+      return known;
+    }
   }
 
   /** Reads the record of the first branch that matches, which no failure in it undoes. */
@@ -1069,9 +1106,12 @@ public final class Executor {
 
   /** Reads a scalar from the input at the cursor and returns its value. */
   long scalar(Plan.Scalar scalar) {
+    return scalar(scalar, bounds(scalar));
+  }
+
+  private long scalar(Plan.Scalar scalar, Bounds bounds) {
     return switch (scalar.kind()) {
       case INT, BIGINT, FLOAT, DECIMAL, WORD, CHOICE, INDEX -> {
-        Bounds bounds = bounds(scalar);
         int start = locate(scalar);
         int end = input.tokenEnd(start);
         long value = convert(scalar, bounds, start, end);
@@ -1514,11 +1554,12 @@ public final class Executor {
     Column cellEnds = offsets[shape.element().offsets()];
     int firstRow = (int) rowEnds.get(row);
     int firstCell = (int) cellEnds.get(firstRow);
+    Elements cellReader = new Elements(matrix.cell(), false);
     for (long k = 0; k < rowCount; k++) {
       int matrixRow = rowOf(firstRow, k);
       path.push(k);
       if (cells == null) {
-        matrixRow(matrix, columns, matrixRow, start);
+        matrixRow(matrix, cellReader, columns, matrixRow, start);
       } else {
         packedRow(matrix, cells, (int) k, matrixRow, start);
       }
@@ -1580,13 +1621,14 @@ public final class Executor {
     Cells cells = new Cells(order, size, new Column(), new Column());
     boolean growing = Cells.growing(order);
     int offDiagonal = order.diagonal() ? 0 : 1;
+    Elements read = new Elements(matrix.cell(), false);
     for (long outer = 0; outer < size; outer++) {
       work.step();
       long end = growing ? outer + 1 - offDiagonal : size;
       for (long inner = growing ? 0 : outer + offDiagonal; inner < end; inner++) {
         path.push(order.byRows() ? outer : inner);
         path.push(order.byRows() ? inner : outer);
-        cells.values().add(scalar(matrix.cell()));
+        cells.values().add(scalar(matrix.cell(), read.bounds(matrix.cell())));
         cells.spans().add(lastSpan());
         path.pop();
         path.pop();
@@ -1620,8 +1662,10 @@ public final class Executor {
     offsets[shape.offsets()].add(base + cells.size());
   }
 
-  /** Reads row {@code row} of a matrix entered at {@code entry}. */
-  private void matrixRow(Plan.Matrix matrix, long columns, int row, int entry) {
+  /**
+   * Reads row {@code row} of a matrix entered at {@code entry}, whose cells {@code cells} reads.
+   */
+  private void matrixRow(Plan.Matrix matrix, Elements cells, long columns, int row, int entry) {
     work.step();
     Region keyword = matrix.keyword();
     boolean wrapped = matrix.boundary() == Ast.Rows.WRAPPED && columns > 0;
@@ -1635,7 +1679,7 @@ public final class Executor {
     putStart(shape.starts(), row, entry);
     for (long k = 0; k < columns; k++) {
       path.push(k);
-      int start = read(matrix.cell(), rowOf(base, k));
+      int start = cells.read(rowOf(base, k));
       if (k == 0) {
         putStart(shape.starts(), row, start);
       }
@@ -1661,20 +1705,21 @@ public final class Executor {
 
   /** Reads {@code count} elements, which is not negative. */
   private int elements(Plan.Repeat repeat, long count, int base) {
+    Elements elements = new Elements(repeat.element(), repeat.index() >= 0);
     for (long k = 0; k < count; k++) {
-      element(repeat, k, base);
+      element(repeat, elements, k, base);
     }
     return (int) count;
   }
 
-  private void element(Plan.Repeat repeat, long index, int base) {
+  private void element(Plan.Repeat repeat, Elements elements, long index, int base) {
     work.step();
     int row = rowOf(base, index);
     path.push(index);
     if (repeat.index() >= 0) {
       evaluator.set(repeat.index(), index);
     }
-    int start = read(repeat.element(), row);
+    int start = elements.read(row);
     if (index == 0) {
       startArray(repeat, start);
     }
@@ -1689,6 +1734,7 @@ public final class Executor {
   }
 
   private int open(Plan.Repeat repeat, Plan.Open open, int base) {
+    Elements elements = new Elements(repeat.element(), repeat.index() >= 0);
     int count = 0;
     while (true) {
       int entry;
@@ -1708,7 +1754,7 @@ public final class Executor {
       if (repeat.index() >= 0) {
         evaluator.set(repeat.index(), count);
       }
-      int start = read(repeat.element(), base + count);
+      int start = elements.read(base + count);
       if (count == 0) {
         startArray(repeat, start);
       }
@@ -1729,6 +1775,7 @@ public final class Executor {
   }
 
   private int untilBlank(Plan.Repeat repeat, Plan.UntilBlank until, int base) {
+    Elements elements = new Elements(repeat.element(), repeat.index() >= 0);
     int count = 0;
     while (true) {
       finishLine(until.until());
@@ -1751,18 +1798,19 @@ public final class Executor {
         input.skipLine();
         return count;
       }
-      element(repeat, count, base);
+      element(repeat, elements, count, base);
       count++;
     }
   }
 
   private int untilSentinel(Plan.Repeat repeat, Plan.UntilSentinel until, int base) {
     Plan.Scalar scalar = (Plan.Scalar) repeat.element();
+    Elements elements = new Elements(scalar, repeat.index() >= 0);
     int count = 0;
     while (true) {
       work.step();
       path.push(count);
-      Bounds bounds = until.text() == null ? bounds(scalar) : null;
+      Bounds bounds = until.text() == null ? elements.bounds(scalar) : null;
       int start = input.nextToken();
       if (start < 0) {
         path.pop();

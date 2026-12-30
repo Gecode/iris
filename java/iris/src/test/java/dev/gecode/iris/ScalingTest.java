@@ -199,6 +199,15 @@ class ScalingTest {
     return high;
   }
 
+  @Test
+  void chargesTheBoundsOfAnArrayOnce() {
+    Spec bounded = Spec.parse("n: int\nxs: [100] 0..n * n + n\n");
+    Spec plain = Spec.parse("n: int\nxs: [100] int\n");
+    String input = "9 " + "1 ".repeat(100);
+    long bounds = leastWork(bounded, input) - leastWork(plain, input);
+    assertTrue(bounds < 10, "bounds take " + bounds + " units");
+  }
+
   private static boolean reads(Spec spec, String input, long work) {
     try {
       spec.read(input.getBytes(UTF_8), "input", ReadOptions.of().withMaxWork(work));

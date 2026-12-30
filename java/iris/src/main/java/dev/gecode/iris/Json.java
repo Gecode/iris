@@ -16,7 +16,9 @@ final class Json {
       return;
     }
     out.append('"');
-    for (int k = 0; k < text.length(); k++) {
+    int plain = plain(text);
+    out.append(text, 0, plain);
+    for (int k = plain; k < text.length(); k++) {
       char c = text.charAt(k);
       switch (c) {
         case '"' -> out.append("\\\"");
@@ -34,6 +36,19 @@ final class Json {
       }
     }
     out.append('"');
+  }
+
+  /** Returns how many characters of {@code text} come before the first that can need an escape. */
+  static int plain(String text) {
+    int k = 0;
+    while (k < text.length() && isPlain(text.charAt(k))) {
+      k++;
+    }
+    return k;
+  }
+
+  private static boolean isPlain(char c) {
+    return c >= 0x20 && c != '"' && c != '\\' && !Character.isSurrogate(c);
   }
 
   /**

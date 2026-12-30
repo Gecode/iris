@@ -4,12 +4,12 @@ import dev.gecode.iris.internal.read.Work;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.Consumer;
 
 /**
  * Writes data as dzn for MiniZinc, by the section on dzn of {@code spec/1.0/data.md}.
@@ -317,23 +317,14 @@ final class Dzn {
   private void assignment(Assignment assignment, Value.RecordValue data) {
     out.append(assignment.name()).append(" = ");
     switch (assignment.source()) {
-      case Source.Single(Element element) ->
-          reach(data, assignment.path(), value -> element(value, element));
+      case Source.Single(Element element) -> element(project(data, assignment.path()), element);
       case Source.Elements(Element element) ->
           list(data, extended(assignment.path(), EACH), element);
       case Source.Column(Element element) -> list(data, assignment.path(), element);
-      case Source.Matrix() -> reach(data, assignment.path(), this::matrix);
+      case Source.Matrix() -> matrix(project(data, assignment.path()));
       case Source.Offsets() -> {
-        long[] total = {0};
         out.append("[0");
-        reach(
-            data,
-            assignment.path(),
-            value -> {
-              work.charge(1);
-              total[0] += ((Value.ArrayValue) value).size();
-              out.append(", ").append(total[0]);
-            });
+        offsets(project(data, assignment.path()), levels(assignment.path()), 0);
         out.append(']');
       }
     }
@@ -342,34 +333,64 @@ final class Dzn {
 
   private void list(Value.RecordValue data, List<String> path, Element element) {
     out.append('[');
-    int start = out.length();
-    reach(
-        data,
-        path,
-        value -> {
-          if (out.length() > start) {
-            out.append(", ");
-          }
-          element(value, element);
-        });
+    list(project(data, path), levels(path), element, out.length());
     out.append(']');
   }
 
-  /** Gives {@code to} each value that {@code path} reaches from {@code value}, in order. */
-  private void reach(Value value, List<String> path, Consumer<Value> to) {
-    if (path.isEmpty()) {
-      to.accept(value);
+  /** Writes the values {@code levels} arrays down in {@code value} to the list at {@code start}. */
+  private void list(Value value, int levels, Element element, int start) {
+    if (levels == 0) {
+      separate(start);
+      element(value, element);
       return;
     }
-    List<String> rest = path.subList(1, path.size());
-    if (value instanceof Value.ArrayValue array) {
-      for (Value element : array) {
-        work.charge(1);
-        reach(element, rest, to);
+    var array = (Value.ArrayValue) value;
+    if (levels == 1 && element instanceof Element.Scalar && array.hasInts()) {
+      if (array.size() > 0) {
+        separate(start);
+        array.join(out, ", ", 2, work);
       }
-    } else {
-      reach(((Value.RecordValue) value).get(path.getFirst()), rest, to);
+      return;
     }
+    for (Value item : array) {
+      work.charge(1);
+      list(item, levels - 1, element, start);
+    }
+  }
+
+  /** Writes what comes between two elements, unless the next is the first since {@code start}. */
+  private void separate(int start) {
+    if (out.length() > start) {
+      out.append(", ");
+    }
+  }
+
+  /** Returns the value that the fields of {@code path} select, inside all its arrays. */
+  @SuppressWarnings("ReferenceEquality") // A field cannot be spelled like it either.
+  private static Value project(Value.RecordValue data, List<String> path) {
+    return data.project(path.stream().filter(step -> step != EACH).toArray(String[]::new));
+  }
+
+  /** Returns how many arrays {@code path} goes through. */
+  private static int levels(List<String> path) {
+    return Collections.frequency(path, EACH);
+  }
+
+  /** Writes the total size of the arrays {@code levels} arrays down in {@code value} so far. */
+  private long offsets(Value value, int levels, long before) {
+    long total = before;
+    var array = (Value.ArrayValue) value;
+    if (levels == 0) {
+      work.charge(1);
+      total += array.size();
+      out.append(", ").append(total);
+      return total;
+    }
+    for (Value item : array) {
+      work.charge(1);
+      total = offsets(item, levels - 1, total);
+    }
+    return total;
   }
 
   private void matrix(Value value) {
@@ -378,11 +399,14 @@ final class Dzn {
     out.append(", 1..").append(matrix.columns()).append(", [");
     int start = out.length();
     for (Value.ArrayValue row : matrix) {
-      for (Value cell : row) {
-        if (out.length() > start) {
-          out.append(", ");
+      if (row.hasInts() && row.size() > 0) {
+        separate(start);
+        row.join(out, ", ", 1, work);
+      } else {
+        for (Value cell : row) {
+          separate(start);
+          scalar(cell);
         }
-        scalar(cell);
       }
     }
     out.append("])");
@@ -394,10 +418,10 @@ final class Dzn {
       case Element.Fields() -> {
         var record = (Value.RecordValue) value;
         String separator = "(";
-        for (String name : record.names()) {
-          out.append(separator).append(name).append(": ");
+        for (int k = 0; k < record.names().size(); k++) {
+          out.append(separator).append(record.names().get(k)).append(": ");
           separator = ", ";
-          scalar(record.get(name));
+          scalar(record.field(k));
         }
         out.append(')');
       }
@@ -463,7 +487,9 @@ final class Dzn {
   private void string(String text) {
     work.charge(text.length());
     out.append('"');
-    for (int k = 0; k < text.length(); k++) {
+    int plain = Json.plain(text);
+    out.append(text, 0, plain);
+    for (int k = plain; k < text.length(); k++) {
       char c = text.charAt(k);
       switch (c) {
         case '"' -> out.append("\\\"");

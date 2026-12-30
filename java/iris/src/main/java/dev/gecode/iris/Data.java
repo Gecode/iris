@@ -150,14 +150,14 @@ public final class Data {
       StringBuilder out, Value.RecordValue record, String separator, Work work) {
     work.charge(record.names().size());
     String before = separator;
-    for (String name : record.names()) {
-      Value field = record.get(name);
+    for (int k = 0; k < record.names().size(); k++) {
+      Value field = record.field(k);
       if (field instanceof Value.AbsentValue) {
         continue;
       }
       out.append(before);
       before = ",";
-      Json.string(out, name);
+      Json.string(out, record.names().get(k));
       out.append(':');
       writeJson(out, field, work);
     }
@@ -165,6 +165,12 @@ public final class Data {
 
   private static void writeElements(
       StringBuilder out, Iterable<? extends Value> elements, Work work) {
+    if (elements instanceof Value.ArrayValue array && array.hasInts()) {
+      out.append('[');
+      array.join(out, ",", 1, work);
+      out.append(']');
+      return;
+    }
     out.append('[');
     boolean first = true;
     for (Value element : elements) {

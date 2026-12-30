@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Reads and exports take less time. The elements of an array share the bounds
+  that no element can change, evaluated once and charged once. `toJson()` and
+  `toDzn()` write arrays of ints from their column.
 - A checked type follows a value further. A computed field whose expression is
   a path has the type that the checks of its record leave, whether they stand
   before or after it: after `x = v.limit` and `check present(x)`, x is required
