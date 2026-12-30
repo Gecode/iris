@@ -35,10 +35,8 @@ nullaway { onlyNullMarked = true }
 tasks.compileJava {
     options.release = 27
     options.encoding = "UTF-8"
-    // @IrisSpec stays unclaimed, and its jar is an automatic module.
-    options.compilerArgs.addAll(
-        listOf("-Xlint:all", "-Xlint:-processing", "-Xlint:-requires-automatic", "-Werror")
-    )
+    // @IrisSpec stays unclaimed.
+    options.compilerArgs.addAll(listOf("-Xlint:all", "-Xlint:-processing", "-Werror"))
     options.compilerArgs.add("-Airis.root=$rootDir")
     inputs.dir(specs).withPathSensitivity(PathSensitivity.RELATIVE)
     options.errorprone.nullaway {

@@ -27,6 +27,9 @@
   its factories of the same names. `Values`, which the handles of any depth
   read, moved from `dev.gecode.iris.build` to `dev.gecode.iris` and is an
   interface.
+- `dev.gecode:iris-processor` has a module descriptor, so a named module that
+  uses `@IrisSpec` compiles with `-Xlint:all -Werror` without
+  `-Xlint:-requires-automatic`.
 - The factories of handles for single values have plain names, `intField("n")`
   and `stringField("name")`, and digits count arrays only, as in `int2`.
   `optional(handle)` makes a handle of a field that is absent only as a whole:

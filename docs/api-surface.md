@@ -469,9 +469,8 @@ For Iris 1.0 the annotation has a second member, `libraries`, which names librar
 declarations, the handles are named after result paths, and the record nests a
 record class for each record field. The text and table below are of 0.1.
 
-`dev.gecode:iris-processor` is an automatic module,
-`dev.gecode.iris.processor` (`java/iris-processor/build.gradle.kts:18`),
-with two public types: the annotation `@IrisSpec`, kept only in source
+`dev.gecode:iris-processor` is the module `dev.gecode.iris.processor`
+(`java/iris-processor/src/main/java/module-info.java`), with two public types: the annotation `@IrisSpec`, kept only in source
 (`IrisSpec.java:43`–`46`), and `IrisSpecProcessor`, registered as a service.
 Its promise is less the annotation than what it writes: for a type
 `Jobshop`, the classes `JobshopHandles` (the `Spec`, one typed handle per
@@ -1225,15 +1224,11 @@ is missing, extra, renamed or of another type or presence, which trial changes
 of each kind confirmed. Error Prone and NullAway check presence as the client
 wrote it. The client showed three things that the documentation now says: the
 generated classes are public only where the annotated type is; a named module
-needs `requires static` for the processor, an automatic module, with a lint to
-switch off; and a module that exports views needs
+needs `requires static` for the processor; and a module that exports views needs
 `requires transitive dev.gecode.iris`.
 
 **Open questions.**
 
-- The processor is an automatic module, so `-Xlint:all -Werror` needs
-  `-Xlint:-requires-automatic` in a named module. A module descriptor for it
-  would remove that.
 - `Data.toString()` prints the class name and a hash, while a `Value` prints
   its JSON.
 - Narrowing through a handle has no form: a caller narrows with
