@@ -291,14 +291,21 @@ views and classes of fixed reader specs, and run on the artifacts of a local
 Maven repository. Update them with each intentional change to the contract
 until publication; see [their README](release-check/README.md).
 
+## Performance
+
+`iris-bench` is the Java phase program of
+[`scripts/reader-benchmark.py`](../scripts/README.md#benchmark-the-readers),
+which measures preparation, reading, access and rendering for every language.
+[The reader measurements](../docs/1.0-reader-performance.md) record the
+results. The module is not published.
+
 ## Iris 0.1 modules
 
-The benchmarks still use the 0.1 API, and `settings.gradle.kts` leaves them
-out of the build.
+Every module of the build uses the 1.0 API.
 [`conformance/gaps/java-tests.json`](../conformance/gaps/java-tests.json)
-lists them, and the removed test methods, with the task that ports each.
+lists the removed test methods, with the task that ports each.
 `TestInventoryTest` fails when a module is neither built nor listed. The saved
-revision `e32d9f308c9593116505843ef1f3cb432250cd56` holds their sources and
+revision `e32d9f308c9593116505843ef1f3cb432250cd56` holds the 0.1 sources and
 this README as it described them; the historical job of
 [`java.yml`](../.github/workflows/java.yml) builds and tests them there.
 
@@ -533,7 +540,7 @@ the Rust standard library and the JDK launcher.
 
 Gradle 9.8.2 (wrapper), Spotless 8.11.0 with google-java-format 2.0.0, Error
 Prone 2.52.0, NullAway 0.14.3, JSpecify 1.0.1, JUnit 5.14.4, Kotlin 2.4.21, ktfmt
-0.64, detekt 2.0.0-alpha.6, Dokka 2.2.0 and JMH 1.37.
+0.64, detekt 2.0.0-alpha.6 and Dokka 2.2.0.
 
 ### Java 27 gaps
 

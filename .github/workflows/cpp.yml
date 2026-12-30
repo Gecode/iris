@@ -18,6 +18,9 @@ on:
       - 'conformance/**'
       - 'formats/**'
       - 'docs/1.0-reader-cases.md'
+      # reader-benchmark runs the benchmark script on the programs of cpp/bench.
+      - 'scripts/reader-benchmark.py'
+      - 'scripts/test-reader-benchmark.py'
       # builder-round-trip and format-builder-sources compare specs as syntax
       # trees with the Specification's grammar.
       - 'spec/1.0/**'

@@ -862,5 +862,9 @@ The Rust crate follows the workspace's rustfmt and Clippy settings.
   builder's API, and `node.ts`, `browser.ts`, `workerd.ts`, `inline.ts` and
   `manual.ts` pair it with each entry point.
 - `examples/` holds the TypeScript guide's examples and their recorded output.
+- `bench/reader.ts` is the phase program of
+  [`scripts/reader-benchmark.py`](../scripts/README.md#benchmark-the-readers),
+  whose results are in [the reader
+  measurements](../docs/1.0-reader-performance.md).
 - `scripts/build.ts` builds the package, and `scripts/test.ts` runs the
   tests.

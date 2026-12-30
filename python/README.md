@@ -431,7 +431,12 @@ script). The pure-Python modules hold the plain value types: `_data`
 `Location`, `CallSite`, `Witness`, `ResourceStop` and `NarrowingError`) and
 `_schema` (`Schema`). `_native.pyi` types the extension.
 
-It does not join the `rust/` workspace because:
+`bench/reader.py` is the Python phase program of
+[`scripts/reader-benchmark.py`](../scripts/README.md#benchmark-the-readers),
+whose results are in [the reader
+measurements](../docs/1.0-reader-performance.md).
+
+The crate does not join the `rust/` workspace because:
 
 - The `cargo build`, `clippy` and `test --workspace` commands and the Rust
   CI would then build the PyO3 crate on every platform, and cargo-dist would

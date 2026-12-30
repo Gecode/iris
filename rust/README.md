@@ -453,6 +453,12 @@ trigger restrictions.
 
 ## Performance
 
+[`scripts/reader-benchmark.py`](../scripts/README.md#benchmark-the-readers)
+measures preparation, reading, access and rendering of the live reader through
+the programs of [`benches/reader`](benches/reader), beside the other languages
+and the saved Iris 0.1 reader. [The reader
+measurements](../docs/1.0-reader-performance.md) record the results.
+
 The [pre-1.0 reader baseline](../docs/0.1-reader-baseline.md) adds deterministic
 doubling DIMACS, uneven-job and catalog workloads, phase timings and process
 memory measurements. It records the 0.1 source revision and how to rebuild it

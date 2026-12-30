@@ -498,8 +498,8 @@ reported upstream. Gecode itself needs no changes.
   return `IntArray`, `LongArray`, and `DoubleArray`, `Sequence` views,
   `Params` from `mapOf(...)`, delegated properties (`val n: Int by data`),
   and later a kotlinx.serialization decoder into data classes.
-- Tests: JUnit 5, plus the conformance driver as a Gradle task. JMH
-  benchmarks on the format library inputs.
+- Tests: JUnit 5, plus the conformance driver as a Gradle task.
+  `java/iris-bench` is the Java program of `scripts/reader-benchmark.py`.
 
 ### 8.4 C++ (`cpp/`)
 

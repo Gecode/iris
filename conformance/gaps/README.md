@@ -46,12 +46,12 @@ Java reader has finished every step too, so the file has no entries and all
 272 cases of the steps, the 270 in `docs/1.0-reader-cases.md` and the 2 in
 `read/`, must pass with the rest of the suite. `java-tests.json` lists the
 suspended Gradle modules, sources, test files and test methods, with the task
-that ports each and its live replacement: the benchmarks and two tests of
-the Java guide. `TestInventoryTest` checks that every module in `java/` is
-built or listed, that a suspended module is still in the tree, and that every
-other listed path is gone. The Java and Kotlin format builders are live:
-`FormatBuildersTest` in `java/iris-examples` requires all 52 format cases to
-pass through the builders of each language.
+that ports each and its live replacement: two tests of the Java guide.
+`TestInventoryTest` checks that every module in `java/` is built or listed,
+that a suspended module is still in the tree, and that every other listed path
+is gone. The Java and Kotlin format builders are live: `FormatBuildersTest` in
+`java/iris-examples` requires all 52 format cases to pass through the builders
+of each language.
 
 The historical workflow checks out
 `e32d9f308c9593116505843ef1f3cb432250cd56` into its own Git repository and
@@ -137,4 +137,4 @@ checks their views, and `example-from_gecode` runs `from_gecode.cpp`.
 | `budget` | Ported by v1-035 as the resource stops of `spec-api`, including instances that a selection discards; v1-004 added the caller's `ReadOptions::max_work`, tested in `spec-api` and the release client |
 | `dzn-names` and `dzn-conformance` | Retired by v1-035: the `data-api` export-name tests replace `dzn-names`, since 1.0 builds no `Data` from entries, and the dzn conformance cases, with `dzn-minizinc`, replace `dzn-conformance` |
 | `catalog-conformance` | Covered by the live `conformance-required` and `conformance-gaps` tests, which run the 1.0 `catalog` cases through the runner (v1-034) |
-| `bench-summary` and the `bench` preset | v1-076 |
+| `bench-summary` and the `bench` preset | Replaced by v1-076: `scripts/reader-benchmark.py` measures the live library beside the saved one through `cpp/bench`, and `reader-benchmark` tests both. The comparison with Gecode 6.5.0 stays at the saved revision, whose language Gecode reads |

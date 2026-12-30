@@ -11,7 +11,6 @@ kotlin = "2.4.21"
 ktfmt = "0.64"
 detekt = "2.0.0-alpha.6"
 dokka = "2.2.0"
-jmh = "1.37"
 maven-publish = "0.37.0"
 
 [libraries]
@@ -29,8 +28,6 @@ google-java-format = { module = "com.google.googlejavaformat:google-java-format"
 junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }
 junit-jupiter = { module = "org.junit.jupiter:junit-jupiter" }
 junit-launcher = { module = "org.junit.platform:junit-platform-launcher" }
-jmh-core = { module = "org.openjdk.jmh:jmh-core", version.ref = "jmh" }
-jmh-generator = { module = "org.openjdk.jmh:jmh-generator-annprocess", version.ref = "jmh" }
 kotlin-stdlib = { module = "org.jetbrains.kotlin:kotlin-stdlib", version.ref = "kotlin" }
 kotlin-reflect = { module = "org.jetbrains.kotlin:kotlin-reflect", version.ref = "kotlin" }
 kotlin-compiler = { module = "org.jetbrains.kotlin:kotlin-compiler-embeddable", version.ref = "kotlin" }

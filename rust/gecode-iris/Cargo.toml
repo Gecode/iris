@@ -32,6 +32,19 @@ gecode-iris-gen = { path = "../iris-gen" }
 serde_json = "1.0"
 trybuild = "1.0"
 
+[target.'cfg(unix)'.dev-dependencies]
+rustix = { version = "1.1", features = ["time"] }
+
+[[bench]]
+name = "reader"
+path = "../benches/reader/main.rs"
+harness = false
+
+[[bench]]
+name = "reader-allocations"
+path = "../benches/reader/allocations.rs"
+harness = false
+
 [[test]]
 name = "memory"
 path = "tests/memory.rs"

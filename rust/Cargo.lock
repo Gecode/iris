@@ -340,6 +340,7 @@ dependencies = [
  "gecode-iris-core",
  "gecode-iris-gen",
  "gecode-iris-macros",
+ "rustix",
  "serde_json",
  "trybuild",
 ]

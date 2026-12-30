@@ -224,6 +224,7 @@ if(IRIS_BUILD_TESTS)
   iris_set_warnings(iris-driver)
   enable_testing()
   add_subdirectory(tests)
+  add_subdirectory(bench)
 endif()
 
 if(IRIS_FUZZ OR IRIS_BUILD_TESTS)

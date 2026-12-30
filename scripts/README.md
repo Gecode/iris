@@ -394,12 +394,54 @@ against `conformance/cases/1.0` and the live `formats/`, by the rules of the
 [accounting contract](../conformance/README.md#accounting-for-the-01-corpus).
 The conformance workflow runs it on Linux.
 
+## Benchmark the readers
+
+`scripts/reader-benchmark.py` measures the Iris 1.0 readers of every language,
+and the saved Iris 0.1 readers of Rust and C++, on DIMACS CNF, ragged jobs and
+catalogs of doubling sizes. From the root, with uv:
+
+```bash
+scripts/reader-benchmark.py build BUILD --cmake "uvx --from cmake==4.4.4 cmake"
+scripts/reader-benchmark.py run NAME BUILD/programs.json --results RESULTS
+scripts/reader-benchmark.py analyze RESULTS/NAME --json NAME.json
+```
+
+`build` makes the phase programs, which are `rust/benches/reader`,
+`cpp/bench`, `java/iris-bench`, `python/bench/reader.py` and
+`typescript/bench/reader.ts`; `--programs` selects some of them. A build of a
+0.1 program exports the saved revision into `BUILD` with `git archive`. Each
+program takes `SPEC INPUT OPERATION PHASE MODE` and runs one phase of one
+operation: preparing the reader spec, reading, summing the columns, summing
+them through typed handles, writing JSON or dzn, or failing on an error at the
+start or the end of the input.
+
+`run` generates the inputs with fixed seeds and requires the expected data of
+every program before it measures: the sum of the columns, the JSON as a value,
+the place and code of each error, and the same bytes of dzn from every
+language. It then measures each phase in processes of its own, timing with an
+executable that counts nothing. Each measurement goes to a file as soon as it
+is done, so the same command continues an interrupted run, and it refuses a
+name whose sizes, samples, rounds, programs or script differ. `analyze` prints
+the tables of a finished run or of the JSON file of one. [The reader
+measurements](../docs/1.0-reader-performance.md) say what the phases mean in
+each language.
+
+`python3 -I scripts/test-reader-benchmark.py TIMED COUNTED` tests the script
+on tiny workloads with the two phase programs of a 1.0 reader: that a run
+resumes, that it refuses a changed configuration and wrong results, and that
+`analyze` reads what it wrote. `ctest` runs it as `reader-benchmark` with the
+C++ programs. Check both scripts with Ruff 0.17.3 (`format --check
+--line-length 100` and `check --line-length 100 --select E,F,I,UP,B`) and ty
+0.0.96 (`check --python-version 3.11`).
+
 ## Benchmark the C++ library against Gecode
 
 The benchmark compares the Iris 0.1 C++ library with Gecode 6.5.0. The live
-C++ library reads Iris 1.0 and has no `bench` preset, so run the script from a
-checkout of `e32d9f308c9593116505843ef1f3cb432250cd56`; v1-076 measures the
-1.0 library. From any directory of that checkout:
+C++ library reads Iris 1.0, which Gecode does not, and has no `bench` preset,
+so run the script from a checkout of
+`e32d9f308c9593116505843ef1f3cb432250cd56`. [The benchmark of the
+readers](#benchmark-the-readers) measures the 1.0 library. From any directory
+of that checkout:
 
 ```bash
 python3 -I scripts/cpp-gecode-benchmark.py OUTDIR [--max-load LOAD]

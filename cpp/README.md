@@ -861,6 +861,11 @@ names clang-tidy 22.1.8; with another version, the client's build says
 that it skips clang-tidy (see
 [Public API and stability](#public-api-and-stability)).
 
+`reader-benchmark` runs [the benchmark script](../scripts/README.md#benchmark-the-readers)
+on tiny workloads with the programs of `bench/`, which requires their results
+and tests the script itself. It needs Python 3.11 or later and is left out on
+Windows.
+
 The 0.1 library's tests and benchmark are not in this tree. The C++ workflow runs them at the
 saved revision, and [conformance/gaps](../conformance/gaps/README.md#c)
 lists the tasks that port each family.
@@ -970,10 +975,14 @@ the C++ and assurance workflows run that at the saved revision, against the
 
 ## Performance
 
-The benchmark against Gecode 6.5.0, `scripts/cpp-gecode-benchmark.py`,
+[`scripts/reader-benchmark.py`](../scripts/README.md#benchmark-the-readers)
+measures preparation, reading, access and rendering through the programs of
+`bench/`, beside the other languages and the saved Iris 0.1 library.
+[The reader measurements](../docs/1.0-reader-performance.md) record the
+results. The benchmark against Gecode 6.5.0, `scripts/cpp-gecode-benchmark.py`,
 times the 0.1 library at the saved revision (see
-[scripts/README.md](../scripts/README.md#benchmark-the-c-library-against-gecode));
-v1-076 measures the 1.0 library. A read charges work for every token, line
+[scripts/README.md](../scripts/README.md#benchmark-the-c-library-against-gecode)).
+A read charges work for every token, line
 and repetition, and stops with `iris::ResourceStop` past
 2^22 + 16 × (input bytes + 1) × (plan size + 1), so a large declared count
 alone cannot force unbounded work; storage grows with the values read.
