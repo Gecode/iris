@@ -4,43 +4,51 @@ use super::{Execution, Origin, cursor::Cursor};
 use crate::{Failure, record::Column};
 use gecode_iris_sema::{
     BigInt, DecimalError, decimal_units, is_decimal_spelling,
-    prepare::{Constant, DefaultValue, Expression, Labels, Reader, ReaderKind as R},
+    prepare::{Adjustment, Constant, DefaultValue, Expression, Labels, Reader, ReaderKind as R},
 };
 use gecode_iris_syntax::TextRange;
 use std::{cmp::Ordering, ops::Range};
 
-/// The evaluated bounds and adjustment of a numeric reader.
-#[derive(Default)]
-pub(super) struct Limits {
-    lower: Option<Limit>,
-    upper: Option<Limit>,
+/// The evaluated bounds and adjustment of a scalar reader.
+pub(super) enum Limits {
+    Int(IntLimits),
+    /// The lower and upper bounds of another reader, if any.
+    Other(Option<Limit>, Option<Limit>),
+}
+/// The least and the greatest int that an int reader accepts, of which the
+/// least is the greater one when it accepts none, and its adjustment.
+#[derive(Clone, Copy)]
+pub(super) struct IntLimits {
+    least: i64,
+    greatest: i64,
     adjustment: Option<(i64, TextRange)>,
 }
 /// One end of a numeric range.
-struct Limit {
+pub(super) struct Limit {
     value: Scalar,
     exclusive: bool,
+}
+impl IntLimits {
+    fn admits(&self, value: i64) -> bool {
+        self.least <= value && value <= self.greatest
+    }
 }
 impl Limits {
     /// Whether `value`, of the bounds' type, lies within them.
     pub(super) fn admits(&self, value: &Scalar) -> bool {
-        let lower = self
-            .lower
-            .as_ref()
-            .is_none_or(|limit| match value.order(&limit.value) {
-                Ordering::Greater => true,
-                Ordering::Equal => !limit.exclusive,
-                Ordering::Less => false,
-            });
-        let upper = self
-            .upper
-            .as_ref()
-            .is_none_or(|limit| match value.order(&limit.value) {
-                Ordering::Less => true,
-                Ordering::Equal => !limit.exclusive,
-                Ordering::Greater => false,
-            });
-        lower && upper
+        match (self, value) {
+            (Self::Int(limits), Scalar::Int(value)) => limits.admits(*value),
+            (Self::Other(lower, upper), _) => {
+                let within = |limit: &Option<Limit>, side| {
+                    limit.as_ref().is_none_or(|limit| {
+                        let order = value.order(&limit.value);
+                        order == side || order.is_eq() && !limit.exclusive
+                    })
+                };
+                within(lower, Ordering::Greater) && within(upper, Ordering::Less)
+            }
+            _ => unreachable!("a value of the reader's type"),
+        }
     }
 }
 /// A converted or copied scalar.
@@ -118,17 +126,21 @@ impl Scalar {
     }
 }
 impl<'a> Execution<'a> {
-    /// Evaluate the bounds, from left to right, and the adjustment of
-    /// `reader`, a numeric reader or another scalar reader without any.
+    /// Evaluate the bounds, from left to right, and the adjustment of the
+    /// scalar `reader`.
     pub(super) fn limits(&mut self, reader: &Reader) -> Result<Limits, Failure> {
         let (lower, upper) = match &reader.kind {
             R::Int {
                 lower,
                 upper,
                 exclusive,
-                ..
+                adjustment,
+            } => {
+                let limits =
+                    self.int_limits(lower.as_ref(), upper.as_ref(), *exclusive, adjustment)?;
+                return Ok(Limits::Int(limits));
             }
-            | R::BigInt {
+            R::BigInt {
                 lower,
                 upper,
                 exclusive,
@@ -153,18 +165,38 @@ impl<'a> Execution<'a> {
             ),
             _ => (None, None),
         };
-        let adjustment = match &reader.kind {
-            R::Int {
-                adjustment: Some(adjustment),
-                ..
-            } => Some((self.eval_int(&adjustment.amount)?, adjustment.keyword)),
-            _ => None,
+        Ok(Limits::Other(lower, upper))
+    }
+    fn int_limits(
+        &mut self,
+        lower: Option<&Expression>,
+        upper: Option<&Expression>,
+        exclusive: bool,
+        adjustment: &Option<Adjustment>,
+    ) -> Result<IntLimits, Failure> {
+        let mut limits = IntLimits {
+            least: i64::MIN,
+            greatest: i64::MAX,
+            adjustment: None,
         };
-        Ok(Limits {
-            lower,
-            upper,
-            adjustment,
-        })
+        if let Some(lower) = lower {
+            limits.least = self.eval_int(lower)?;
+        }
+        if let Some(upper) = upper {
+            let upper = self.eval_int(upper)?;
+            if !exclusive {
+                limits.greatest = upper;
+            } else if let Some(greatest) = upper.checked_sub(1) {
+                limits.greatest = greatest;
+            } else {
+                // No int is below the least one.
+                (limits.least, limits.greatest) = (i64::MAX, i64::MIN);
+            }
+        }
+        if let Some(adjustment) = adjustment {
+            limits.adjustment = Some((self.eval_int(&adjustment.amount)?, adjustment.keyword));
+        }
+        Ok(limits)
     }
     fn limit(
         &mut self,
@@ -182,13 +214,34 @@ impl<'a> Execution<'a> {
     }
     /// Read the scalar `reader` at the cursor into `column`.
     pub(super) fn scalar(&mut self, reader: &'a Reader, column: usize) -> Result<(), Failure> {
-        let limits = self.limits(reader)?;
+        self.repeated_scalar(reader, &mut None, column)
+    }
+    /// Read the scalar `reader` at the cursor into `column` within `limits`,
+    /// which the first of several reads evaluates for all of them, when
+    /// nothing that its bounds name changes in between.
+    #[inline]
+    pub(super) fn repeated_scalar(
+        &mut self,
+        reader: &'a Reader,
+        limits: &mut Option<Limits>,
+        column: usize,
+    ) -> Result<(), Failure> {
+        let limits = match limits {
+            Some(limits) => limits,
+            None => limits.insert(self.limits(reader)?),
+        };
         let bytes = match reader.kind {
             R::Raw => self.cursor.rest_of_line(),
             R::Rest => self.cursor.trimmed_rest(),
             _ => self.token(reader)?,
         };
-        let value = self.convert(reader, &limits, bytes.clone())?;
+        if let Limits::Int(limits) = limits {
+            let value = self.int_within(limits, reader.span, bytes.clone())?;
+            self.cursor.offset = bytes.end;
+            self.store_int(column, value, bytes);
+            return Ok(());
+        }
+        let value = self.convert(reader, limits, bytes.clone())?;
         self.cursor.offset = match reader.kind {
             R::Raw | R::Rest => self.cursor.rest_of_line().end,
             _ => bytes.end,
@@ -264,10 +317,11 @@ impl<'a> Execution<'a> {
     }
     /// Read a count token with the int reader `reader`.
     pub(super) fn read_count(&mut self, reader: &Reader) -> Result<usize, Failure> {
-        let limits = self.limits(reader)?;
+        let Limits::Int(limits) = self.limits(reader)? else {
+            unreachable!("a count is an int")
+        };
         let bytes = self.token(reader)?;
-        let value = self.parse_int(reader.span, bytes.clone())?;
-        let value = self.check_int(&limits, value, reader.span, bytes.clone())?;
+        let value = self.int_within(&limits, reader.span, bytes.clone())?;
         self.cursor.offset = bytes.end;
         self.note_read(bytes.start);
         usize::try_from(value).map_err(|_| {
@@ -288,8 +342,10 @@ impl<'a> Execution<'a> {
     ) -> Result<Scalar, Failure> {
         Ok(match reader.kind {
             R::Int { .. } => {
-                let value = self.parse_int(reader.span, bytes.clone())?;
-                Scalar::Int(self.check_int(limits, value, reader.span, bytes)?)
+                let Limits::Int(limits) = limits else {
+                    unreachable!("the limits of an int reader")
+                };
+                Scalar::Int(self.int_within(limits, reader.span, bytes)?)
             }
             R::BigInt { .. } => {
                 let value = Scalar::BigInt(self.parse_bigint(reader.span, bytes.clone())?);
@@ -357,7 +413,15 @@ impl<'a> Execution<'a> {
         }
     }
     /// The int spelled by the token at `bytes`.
+    #[inline]
     pub(super) fn parse_int(&self, span: TextRange, bytes: Range<usize>) -> Result<i64, Failure> {
+        match short_int(&self.cursor.bytes[bytes.clone()]) {
+            Some(value) => Ok(value),
+            None => self.parse_long_int(span, bytes),
+        }
+    }
+    #[inline(never)]
+    fn parse_long_int(&self, span: TextRange, bytes: Range<usize>) -> Result<i64, Failure> {
         // Lines are checked for UTF-8 before their tokens are read.
         let text = std::str::from_utf8(&self.cursor.bytes[bytes.clone()]).unwrap_or_default();
         text.parse::<i64>().map_err(|_| {
@@ -452,15 +516,28 @@ impl<'a> Execution<'a> {
             ))
         }
     }
+    /// The int spelled by the token at `bytes`, checked against `limits` and
+    /// then adjusted.
+    #[inline]
+    fn int_within(
+        &self,
+        limits: &IntLimits,
+        span: TextRange,
+        bytes: Range<usize>,
+    ) -> Result<i64, Failure> {
+        let value = self.parse_int(span, bytes.clone())?;
+        self.check_int(limits, value, span, bytes)
+    }
     /// Check `value` against the bounds, then adjust it.
+    #[inline]
     pub(super) fn check_int(
         &self,
-        limits: &Limits,
+        limits: &IntLimits,
         value: i64,
         span: TextRange,
         bytes: Range<usize>,
     ) -> Result<i64, Failure> {
-        if !limits.admits(&Scalar::Int(value)) {
+        if !limits.admits(value) {
             return Err(self.input_error(
                 "E-INPUT-BOUNDS",
                 "integer outside the declared range",
@@ -468,6 +545,11 @@ impl<'a> Execution<'a> {
                 bytes,
             ));
         }
+        self.adjusted(limits, value)
+    }
+    /// `value` less the amount of the adjustment, if any.
+    #[inline]
+    fn adjusted(&self, limits: &IntLimits, value: i64) -> Result<i64, Failure> {
         match limits.adjustment {
             Some((amount, keyword)) => value.checked_sub(amount).ok_or_else(|| {
                 self.evaluation_error("E-EVAL-OVERFLOW", "integer overflow", keyword)
@@ -479,6 +561,16 @@ impl<'a> Execution<'a> {
     pub(super) fn store(&mut self, column: usize, value: Scalar, bytes: Range<usize>) {
         self.note_read(bytes.start);
         self.push_scalar(column, value, Origin::Token(bytes));
+    }
+    /// Append an int read from `bytes` to `column`.
+    #[inline]
+    pub(super) fn store_int(&mut self, column: usize, value: i64, bytes: Range<usize>) {
+        self.note_read(bytes.start);
+        let Column::Int(values) = &mut self.columns[column] else {
+            unreachable!("prepared int column")
+        };
+        values.push(value);
+        self.origins[column].push(Origin::Token(bytes));
     }
     /// Append a scalar that came from `origin` to `column`.
     pub(super) fn push_scalar(&mut self, column: usize, value: Scalar, origin: Origin) {
@@ -519,14 +611,12 @@ impl<'a> Execution<'a> {
         if !limits.admits(&Scalar::Int(value)) {
             return Err(self.default_bounds(default.span));
         }
-        match limits.adjustment {
-            Some((amount, keyword)) => {
-                value.checked_sub(amount).map(Scalar::Int).ok_or_else(|| {
-                    self.evaluation_error("E-EVAL-OVERFLOW", "integer overflow", keyword)
-                })
-            }
-            None => Ok(Scalar::Int(value)),
-        }
+        // Only an int reader adjusts, and not the decimal one.
+        let value = match limits {
+            Limits::Int(limits) => self.adjusted(&limits, value)?,
+            Limits::Other(..) => value,
+        };
+        Ok(Scalar::Int(value))
     }
     /// The failure of a default at `span` outside its reader's bounds.
     fn default_bounds(&self, span: TextRange) -> Failure {
@@ -536,6 +626,28 @@ impl<'a> Execution<'a> {
             span,
         )
     }
+}
+/// The int that `text`, an optional sign and at most 18 digits, spells: too
+/// few digits to overflow.
+#[inline]
+fn short_int(text: &[u8]) -> Option<i64> {
+    let (negative, digits) = match text {
+        [b'-', digits @ ..] => (true, digits),
+        [b'+', digits @ ..] => (false, digits),
+        digits => (false, digits),
+    };
+    if digits.is_empty() || digits.len() > 18 {
+        return None;
+    }
+    let mut value = 0;
+    for digit in digits {
+        let digit = digit.wrapping_sub(b'0');
+        if digit > 9 {
+            return None;
+        }
+        value = value * 10 + i64::from(digit);
+    }
+    Some(if negative { -value } else { value })
 }
 /// Whether `text` is one or more ASCII digits.
 pub(super) fn digits(text: &str) -> bool {

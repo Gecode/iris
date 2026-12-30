@@ -384,6 +384,41 @@ impl Execution<'_> {
             value => value,
         }
     }
+    /// The ints of a present array that a column holds side by side, charged
+    /// as reading each of them is, or `None` for any other array.
+    fn stored_ints(&mut self, array: &Evaluated) -> Result<Option<&[i64]>, Failure> {
+        let (column, rows) = match array {
+            Evaluated::Stored(selected) if selected.nested_accesses.is_empty() => {
+                let Column::Array { offsets, element } = &self.columns[selected.column] else {
+                    return Ok(None);
+                };
+                let rows = offsets[selected.row]..offsets[selected.row + 1];
+                (selected.projected_element.unwrap_or(*element), rows)
+            }
+            Evaluated::MatrixRow { column, row, index } => {
+                let Column::Matrix {
+                    shapes,
+                    offsets,
+                    element,
+                } = &self.columns[*column]
+                else {
+                    unreachable!("a matrix row's column")
+                };
+                let (_, columns) = shapes[*row];
+                let start = offsets[*row] + index * columns;
+                (*element, start..start + columns)
+            }
+            _ => return Ok(None),
+        };
+        if !matches!(self.columns[column], Column::Int(_)) {
+            return Ok(None);
+        }
+        self.cursor.work.charge_units(rows.len() as u64)?;
+        let Column::Int(values) = &self.columns[column] else {
+            unreachable!("an int column")
+        };
+        Ok(Some(&values[rows]))
+    }
     /// Whether no two scalar elements of `array` are equal, located at the
     /// first repeated element. Float zeros are equal.
     fn distinct(
@@ -392,6 +427,16 @@ impl Execution<'_> {
         span: TextRange,
     ) -> Result<(bool, Option<ValueLocation>), Failure> {
         let len = self.array_len(array);
+        // Comparing the elements of a short array costs less than a set.
+        if len <= 16
+            && let Some(ints) = self.stored_ints(array)?
+        {
+            let repeated = (1..len).find(|at| ints[..*at].contains(&ints[*at]));
+            return Ok(match repeated {
+                Some(at) => (false, self.location(&self.element_of(array, at))),
+                None => (true, None),
+            });
+        }
         // Clearing a set can cost its capacity. Release an oversized table
         // after a wide row so subsequent short rows stay cheap.
         if self.seen.capacity() > len.saturating_mul(4) {
@@ -428,6 +473,13 @@ impl Execution<'_> {
         name: TextRange,
     ) -> Result<Evaluated, Failure> {
         let mut total = zero(schema);
+        // An overflow fails below, where the elements are added again.
+        if let Evaluated::Int(zero) = total
+            && let Some(ints) = self.stored_ints(array)?
+            && let Some(sum) = ints.iter().try_fold(zero, |sum, int| sum.checked_add(*int))
+        {
+            return Ok(Evaluated::Int(sum));
+        }
         for index in 0..self.array_len(array) {
             self.charge()?;
             let value = self.demand(self.element_of(array, index), span)?;
@@ -443,6 +495,18 @@ impl Execution<'_> {
         span: TextRange,
         name: TextRange,
     ) -> Result<Evaluated, Failure> {
+        if let Some(ints) = self.stored_ints(array)? {
+            let ints = ints.iter().enumerate();
+            // Of equal elements, the first is wanted.
+            let best = if greatest {
+                ints.rev().max_by_key(|(_, int)| **int)
+            } else {
+                ints.min_by_key(|(_, int)| **int)
+            };
+            if let Some((index, _)) = best {
+                return Ok(self.element_of(array, index));
+            }
+        }
         let mut best: Option<Evaluated> = None;
         let wanted = if greatest {
             Ordering::Greater
@@ -1364,8 +1428,9 @@ mod tests {
         pub(super) static EVALUATED: Cell<usize> = const { Cell::new(0) };
     }
 
-    /// The bounds of an element are evaluated for every element, so the
-    /// common forms do without the general evaluator, at the same charge.
+    /// The bounds of a scalar element are evaluated once for all elements,
+    /// and those of an element that names its index for each one. The common
+    /// forms do without the general evaluator, at the same charge.
     #[test]
     fn evaluates_plain_bounds_directly() {
         let input = format!("9\n{}\n", "-5 ".repeat(1000));
@@ -1379,9 +1444,90 @@ mod tests {
             (EVALUATED.get(), data.work)
         };
         let (_, unbounded) = read("int");
-        assert_eq!(read("-m..m"), (0, unbounded + 3000));
+        assert_eq!(read("-m..m"), (0, unbounded + 3));
         assert_eq!(read("-9..<9"), read("-9..9"));
-        assert_eq!(read("-m..m + 0"), (3000, unbounded + 5000));
+        assert_eq!(read("-m..m + 0"), (3, unbounded + 5));
+    }
+
+    /// The first element of a repetition, or cell of a matrix, evaluates the
+    /// bounds, so an empty one evaluates none.
+    #[test]
+    fn evaluates_the_bounds_of_elements_once() {
+        let evaluated = |source: &str, input: &str| {
+            let spec = Spec::parse(source.as_bytes(), "reader").unwrap();
+            EVALUATED.set(0);
+            spec.read(input.as_bytes(), "input", &Params::new())
+                .unwrap();
+            EVALUATED.get()
+        };
+        let empty = evaluated("m: int\nxs: [m] 0..m + 9\n", "0");
+        for source in [
+            "m: int\nxs: [m] 0..m + 9\n",
+            "m: int\nxs: [] 0..m + 9\n",
+            "m: int\nxs: [until -1] -1..m + 9\n",
+            "m: int\nxs: matrix[2, 2] 0..m + 9 wrapped\n",
+            "m: int\nxs: matrix[2, 2] 0..m + 9 strict\n",
+        ] {
+            let input = match source.contains("until") {
+                true => "4\n1 2\n3 4 -1\n",
+                false => "4\n1 2\n3 4\n",
+            };
+            assert_eq!(evaluated(source, input), empty + 3, "{source}");
+        }
+    }
+
+    /// The aggregates of stored ints agree with those of the same ints
+    /// gathered from their arrays, on values and on where failures are.
+    #[test]
+    fn aggregates_stored_ints_as_it_does_gathered_ones() {
+        const MAX: &str = "9223372036854775807";
+        let long = |last: &str| {
+            format!(
+                "{} {last}",
+                (0..20).map(|i| format!("{i} ")).collect::<String>()
+            )
+        };
+        for input in [
+            "4 1 3 -2",
+            "7",
+            "",
+            "5 6 5 6",
+            "1 1",
+            &format!("{MAX} 1 -1"),
+            &format!("{MAX} -1 1"),
+            &long("20"),
+            &long("3"),
+        ] {
+            let read = |array: &str| {
+                let of = |call: &str, input: &str| {
+                    let source = format!("xss: [1] line [] int\n{}\n", call.replace("xs", array));
+                    let spec = Spec::parse(source.as_bytes(), "reader").unwrap();
+                    match spec.read(input.as_bytes(), "input", &Params::new()) {
+                        Ok(data) => String::from_utf8(data.to_json().unwrap()).unwrap(),
+                        Err(Failure::Language(error)) => {
+                            format!("{} {:?}", error.code, error.details.input_span)
+                        }
+                        Err(other) => panic!("{other:?}"),
+                    }
+                };
+                [
+                    "r = sum(xs)",
+                    "r = min(xs)",
+                    "r = max(xs)",
+                    "check distinct(xs) \"repeated\"",
+                ]
+                .map(|call| of(call, input))
+            };
+            assert_eq!(read("xss[0]"), read("flatten(xss)"), "{input}");
+        }
+    }
+
+    /// An index in the bounds gives each element its own.
+    #[test]
+    fn evaluates_bounds_that_name_the_index_for_each_element() {
+        let spec = Spec::parse(b"xs: [3 as i] 0..i\n", "reader").unwrap();
+        assert!(spec.read(b"0 1 2", "input", &Params::new()).is_ok());
+        assert!(spec.read(b"0 2 2", "input", &Params::new()).is_err());
     }
 
     #[test]

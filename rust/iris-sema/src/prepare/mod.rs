@@ -364,6 +364,21 @@ impl Reader {
         }
     }
 }
+impl ReaderKind {
+    /// Whether the reader takes exactly one token.
+    pub fn is_token(&self) -> bool {
+        matches!(
+            self,
+            Self::Int { .. }
+                | Self::BigInt { .. }
+                | Self::Float { .. }
+                | Self::Decimal { .. }
+                | Self::Word
+                | Self::OneOf { .. }
+                | Self::Layouts(_)
+        )
+    }
+}
 #[derive(Debug, Clone)]
 pub enum ReaderKind {
     Int {

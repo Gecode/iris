@@ -2,7 +2,10 @@
 //! bounded by the input lines as the row boundary says, or one triangle of
 //! a square matrix in a packed layout's order. No dimension reserves
 //! storage.
-use super::{Execution, PathPart, scalar::Scalar};
+use super::{
+    Execution, PathPart,
+    scalar::{Limits, Scalar},
+};
 use crate::{Failure, HostError, record::Column};
 use gecode_iris_sema::{
     BigInt,
@@ -33,11 +36,12 @@ impl<'a> Execution<'a> {
         };
         match order {
             CellOrder::Full => {
+                let mut limits = None;
                 for row in 0..rows {
                     // Charging each row bounds a matrix with many empty rows.
                     self.charge()?;
                     self.path.push(PathPart::Index(row));
-                    self.matrix_row(columns, element, boundary, cells)?;
+                    self.matrix_row(columns, element, &mut limits, boundary, cells)?;
                     self.path.pop();
                 }
             }
@@ -112,10 +116,11 @@ impl<'a> Execution<'a> {
             })
         };
         let start = self.columns[cells].len();
+        let mut limits = None;
         for (i, j) in pairs() {
             self.path.push(PathPart::Index(i));
             self.path.push(PathPart::Index(j));
-            let read = self.scalar(element, cells);
+            let read = self.repeated_scalar(element, &mut limits, cells);
             self.path.pop();
             self.path.pop();
             read?;
@@ -165,14 +170,15 @@ impl<'a> Execution<'a> {
         &mut self,
         columns: usize,
         element: &'a Reader,
+        limits: &mut Option<Limits>,
         boundary: RowBoundary,
         cells: usize,
     ) -> Result<(), Failure> {
         match boundary {
-            RowBoundary::Free => self.cells(columns, element, cells),
+            RowBoundary::Free => self.cells(columns, element, limits, cells),
             RowBoundary::Strict { keyword } => {
                 self.begin_line(keyword)?;
-                self.cells(columns, element, cells)?;
+                self.cells(columns, element, limits, cells)?;
                 self.end_line(keyword)
             }
             RowBoundary::Wrapped { keyword } => {
@@ -182,15 +188,22 @@ impl<'a> Execution<'a> {
                 // Tokens are read across lines, skipping blank ones, so a row
                 // starts on a fresh nonblank line once the last one is done.
                 self.finish_line(keyword)?;
-                self.cells(columns, element, cells)?;
+                self.cells(columns, element, limits, cells)?;
                 self.finish_line(keyword)
             }
         }
     }
-    fn cells(&mut self, columns: usize, element: &'a Reader, cells: usize) -> Result<(), Failure> {
+    /// Read `columns` cells within the `limits` of the matrix.
+    fn cells(
+        &mut self,
+        columns: usize,
+        element: &'a Reader,
+        limits: &mut Option<Limits>,
+        cells: usize,
+    ) -> Result<(), Failure> {
         for at in 0..columns {
             self.path.push(PathPart::Index(at));
-            self.scalar(element, cells)?;
+            self.repeated_scalar(element, limits, cells)?;
             self.path.pop();
         }
         Ok(())

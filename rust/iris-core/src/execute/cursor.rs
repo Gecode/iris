@@ -35,6 +35,9 @@ pub(super) struct Cursor<'a> {
     /// The logical end: the start of a stop line, or the end of input.
     end: usize,
     line: Line,
+    /// The last token found, which `next_token` finds again without a scan
+    /// while the cursor stays at its start.
+    token: Range<usize>,
     /// Lines starting before this offset are valid UTF-8.
     validated: usize,
     /// The last offset whose line was asked for, from which the next one is
@@ -63,6 +66,7 @@ impl<'a> Cursor<'a> {
                 content_end: 0,
                 next: 0,
             },
+            token: 0..0,
             validated: 0,
             counted: Cell::default(),
             settings,
@@ -87,10 +91,8 @@ impl<'a> Cursor<'a> {
                 .iter()
                 .rposition(|b| *b == b'\n')
                 .map_or(0, |lf| lf + 1);
-            let next = self.bytes[at..]
-                .iter()
-                .position(|b| *b == b'\n')
-                .map_or(self.bytes.len(), |lf| at + lf + 1);
+            let (length, ascii) = first_line(&self.bytes[at..]);
+            let next = at + length;
             let break_start = if next > start && self.bytes[next - 1] == b'\n' {
                 next - 1
             } else {
@@ -105,7 +107,9 @@ impl<'a> Cursor<'a> {
                 break_start
             };
             if start >= self.validated {
-                self.validate(start..break_start)?;
+                if !(ascii && start == at) {
+                    self.validate(start..break_start)?;
+                }
                 self.validated = next.max(start + 1);
             }
             self.line = Line {
@@ -197,19 +201,29 @@ impl<'a> Cursor<'a> {
     }
     /// The end of the scalars at the start of `bytes` that are separators,
     /// or that are not, and their number.
+    #[inline(always)]
     fn run(&self, bytes: Range<usize>, separators: bool) -> (usize, u64) {
         let Range { start: mut at, end } = bytes;
         let mut scalars = 0;
         if self.settings.separators.is_empty() {
-            for byte in &self.bytes[at..end] {
-                if matches!(byte, b' ' | b'\t') != separators {
-                    break;
-                }
+            let bytes = &self.bytes[at..end];
+            let mut seen = 0;
+            let length = bytes
+                .iter()
+                .position(|byte| {
+                    let ended = matches!(byte, b' ' | b'\t') != separators;
+                    seen |= byte;
+                    ended
+                })
+                .unwrap_or(bytes.len());
+            let scalars = if seen.is_ascii() {
+                length
+            } else {
                 // Continuation bytes belong to the scalar before them.
-                scalars += u64::from(byte & 0xC0 != 0x80);
-                at += 1;
-            }
-            return (at, scalars);
+                let continues = |byte: &&u8| **byte & 0xC0 == 0x80;
+                length - bytes[..length].iter().filter(continues).count()
+            };
+            return (at + length, scalars as u64);
         }
         while at < end {
             let len = self.separator(at);
@@ -260,6 +274,9 @@ impl<'a> Cursor<'a> {
     /// outside a bounded line. At the bounded line end or the logical end
     /// return `None`, with the cursor at that end.
     pub fn next_token(&mut self) -> Result<Option<Range<usize>>, Failure> {
+        if self.offset == self.token.start && !self.token.is_empty() {
+            return Ok(Some(self.token.clone()));
+        }
         loop {
             self.settle()?;
             let limit = match self.bound {
@@ -274,6 +291,7 @@ impl<'a> Cursor<'a> {
                 self.work.charge_units(separators + scalars)?;
             }
             if start < end {
+                self.token = start..end;
                 return Ok(Some(start..end));
             }
             if self.bound.is_some() {
@@ -383,6 +401,32 @@ impl<'a> Cursor<'a> {
         }
     }
 }
+/// The length of the first line of `bytes` with its line feed, and whether
+/// the line is ASCII. It looks at eight bytes at a time.
+fn first_line(bytes: &[u8]) -> (usize, bool) {
+    const ONES: u64 = u64::from_ne_bytes([1; 8]);
+    const HIGH: u64 = ONES << 7;
+    let (words, rest) = bytes.as_chunks::<8>();
+    let mut seen = 0;
+    for (at, word) in words.iter().enumerate() {
+        let word = u64::from_le_bytes(*word);
+        let differs = word ^ (ONES * u64::from(b'\n'));
+        // The lowest high bit set is that of the first line feed.
+        let found = differs.wrapping_sub(ONES) & !differs & HIGH;
+        if found != 0 {
+            seen |= word & (found ^ (found - 1));
+            let length = 8 * at + found.trailing_zeros() as usize / 8 + 1;
+            return (length, seen & HIGH == 0);
+        }
+        seen |= word;
+    }
+    let length = rest
+        .iter()
+        .position(|byte| *byte == b'\n')
+        .map_or(rest.len(), |at| at + 1);
+    let ascii = seen & HIGH == 0 && rest[..length].is_ascii();
+    (bytes.len() - rest.len() + length, ascii)
+}
 /// The length of the UTF-8 sequence a valid leading byte starts.
 fn scalar_len(byte: u8) -> usize {
     match byte {
@@ -411,6 +455,43 @@ mod tests {
         for (at, line) in [(5, 3), (0, 1), (7, 4), (2, 2), (2, 2), (1, 1), (6, 4)] {
             assert_eq!(cursor.location(at).line, Some(line), "offset {at}");
         }
+    }
+
+    /// Lines that end anywhere in a word, with and without other bytes.
+    #[test]
+    fn finds_the_first_line_and_whether_it_is_ascii() {
+        for length in 0..20 {
+            for tail in ["", "\n", "\n\n", "\né", "\n123456789\n"] {
+                let line = "x".repeat(length);
+                let found = super::first_line(format!("{line}{tail}").as_bytes());
+                let end = length + usize::from(!tail.is_empty());
+                assert_eq!(found, (end, true), "{length} {tail:?}");
+                for at in 0..length {
+                    let mut bytes = format!("{line}{tail}").into_bytes();
+                    bytes[at] = 0x8a;
+                    assert_eq!(super::first_line(&bytes), (end, false), "{length} {at}");
+                }
+            }
+        }
+    }
+
+    /// A token found before is not scanned again, in a bounded line or not.
+    #[test]
+    fn finds_the_token_at_the_cursor_again() {
+        let settings = Settings::default();
+        let options = ReadOptions::default();
+        let mut cursor = super::Cursor::new(b" 12 3\n4", "input", &settings, &options);
+        assert!(cursor.enter_line().unwrap());
+        for (token, end) in [(1..3, 3), (4..5, 5)] {
+            assert_eq!(cursor.next_token().unwrap(), Some(token.clone()));
+            let used = cursor.work.used();
+            assert_eq!(cursor.next_token().unwrap(), Some(token));
+            assert_eq!(cursor.work.used(), used);
+            cursor.offset = end;
+        }
+        assert_eq!(cursor.leave_line().unwrap(), None);
+        assert_eq!(cursor.next_token().unwrap(), Some(6..7));
+        assert_eq!(cursor.next_token().unwrap(), Some(6..7));
     }
 
     /// A token costs a unit for each scalar and separator, charged at once.

@@ -26,8 +26,24 @@ fn read(source: &str, input: &str) -> (Data, AllocationInfo) {
 fn an_int_holds_its_value_and_a_packed_origin() {
     const COUNT: usize = 1 << 16;
     let input = "7 ".repeat(COUNT);
-    let (_, used) = read(&format!("xs: [{COUNT}] int\n"), &input);
+    let (_, used) = read("xs: [] int\n", &input);
     let most = (16 + 8) * COUNT as u64 + 4096;
+    assert!(used.bytes_max <= most, "{used:?}, at most {most}");
+}
+
+/// A count sets aside the room of its values, of records too, so that no
+/// buffer is copied as it grows.
+#[test]
+fn a_count_sets_aside_room() {
+    const COUNT: usize = 1 << 16;
+    let input = "7 ".repeat(COUNT);
+    let (_, used) = read(&format!("xs: [{COUNT}] int\n"), &input);
+    let most = 16 * COUNT as u64 + 4096;
+    assert!(used.bytes_max <= most, "{used:?}, at most {most}");
+    let records = format!("xs: [{}] {{ a: int, b: int }}\n", COUNT / 2);
+    let (_, used) = read(&records, &input);
+    // A record keeps an origin of its own.
+    let most = 20 * COUNT as u64 + 4096;
     assert!(used.bytes_max <= most, "{used:?}, at most {most}");
 }
 

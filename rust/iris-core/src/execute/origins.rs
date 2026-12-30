@@ -42,6 +42,10 @@ impl Origins {
     pub(super) fn len(&self) -> usize {
         self.packed.len()
     }
+    /// Set aside room for `rows` more origins.
+    pub(super) fn reserve(&mut self, rows: usize) {
+        self.packed.reserve(rows);
+    }
     #[inline]
     pub(super) fn push(&mut self, origin: Origin) {
         let packed = self.pack(origin);

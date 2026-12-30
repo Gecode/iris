@@ -1,9 +1,12 @@
 //! Repetition: evaluated and read counts, open repetition, blank-line
-//! delimiters and sentinels. Elements are appended as they are read; no
-//! count reserves storage.
-use super::{Evaluated, Execution, PathPart, scalar::Scalar};
+//! delimiters and sentinels. Elements are appended as they are read; a count
+//! sets aside no more room than the rest of the input could fill.
+use super::{
+    Evaluated, Execution, PathPart,
+    scalar::{Limits, Scalar},
+};
 use crate::{Failure, record::Column};
-use gecode_iris_sema::prepare::{Constant, Count, Expression, InputStart, Reader, ReaderKind as R};
+use gecode_iris_sema::prepare::{Constant, Count, Expression, InputStart, Reader};
 use gecode_iris_syntax::TextRange;
 
 impl<'a> Execution<'a> {
@@ -19,8 +22,14 @@ impl<'a> Execution<'a> {
             unreachable!("array column")
         };
         let entry = self.cursor.offset;
-        self.elements(count, index, element, child)
-            .map(|()| self.close_repetition(column, child, entry))
+        let scalar = element.base();
+        // An element that names its index can have other bounds each time.
+        let read = if index || !scalar.kind.is_token() {
+            self.elements(count, index, element, child)
+        } else {
+            self.scalar_elements(count, scalar, child)
+        };
+        read.map(|()| self.close_repetition(column, child, entry))
     }
     /// The elements of a repetition, each in its own function, so that only
     /// the form being read sits on the stack while elements nest.
@@ -42,9 +51,65 @@ impl<'a> Execution<'a> {
             Count::UntilBlank { or_eof, keyword } => {
                 self.blank_elements(*or_eof, *keyword, index, element, child)
             }
+            Count::Sentinel { .. } => unreachable!("the elements before a sentinel are scalars"),
+        }
+    }
+    /// The elements of a repetition of the scalar `reader`, whose bounds hold
+    /// for all of them. The first element evaluates them.
+    #[inline(never)]
+    fn scalar_elements(
+        &mut self,
+        count: &'a Count,
+        reader: &'a Reader,
+        column: usize,
+    ) -> Result<(), Failure> {
+        let counted = match count {
+            Count::Evaluated(expression) => self.evaluated_count(expression)?,
+            Count::Read(reader) => self.read_count(reader)?,
+            Count::Open { .. } | Count::UntilBlank { .. } => usize::MAX,
             Count::Sentinel { value, keyword } => {
-                self.sentinel_elements(value, *keyword, element, child)
+                return self.sentinel_elements(value, *keyword, reader, column);
             }
+        };
+        if !matches!(count, Count::Open { .. } | Count::UntilBlank { .. }) {
+            self.set_aside(column, counted);
+        }
+        let mut limits = None;
+        for at in 0..counted {
+            let more = match count {
+                Count::Open { start, .. } => self.has_next(*start)?,
+                Count::UntilBlank { or_eof, keyword } => {
+                    !self.blank_delimiter(*or_eof, *keyword)?
+                }
+                _ => true,
+            };
+            if !more {
+                break;
+            }
+            self.charge()?;
+            self.path.push(PathPart::Index(at));
+            self.repeated_scalar(reader, &mut limits, column)?;
+            self.path.pop();
+        }
+        Ok(())
+    }
+    /// Set aside room for `count` more values in `column`, or for the fields
+    /// of as many records, but only for as many as the rest of the input
+    /// could hold, at two bytes for each value or field. Short arrays grow their
+    /// column as they fill it.
+    fn set_aside(&mut self, column: usize, count: usize) {
+        if count < 64 {
+            return;
+        }
+        let input = self.cursor.bytes.len() - self.cursor.offset;
+        let (fields, values) = match &self.columns[column] {
+            Column::Record { fields, .. } => (fields.clone(), fields.len().max(1)),
+            _ => (Vec::new(), 1),
+        };
+        let rows = count.min(input / (2 * values) + 1);
+        for column in fields.into_iter().chain([column]) {
+            self.columns[column].reserve(rows);
+            self.origins[column].reserve(rows);
         }
     }
     fn evaluated_elements(
@@ -55,6 +120,7 @@ impl<'a> Execution<'a> {
         child: usize,
     ) -> Result<(), Failure> {
         let count = self.evaluated_count(expression)?;
+        self.set_aside(child, count);
         for at in 0..count {
             self.element(at, index, element, child)?;
         }
@@ -77,7 +143,9 @@ impl<'a> Execution<'a> {
         element: &'a Reader,
         child: usize,
     ) -> Result<(), Failure> {
-        for at in 0..self.read_count(reader)? {
+        let count = self.read_count(reader)?;
+        self.set_aside(child, count);
+        for at in 0..count {
             self.element(at, index, element, child)?;
         }
         Ok(())
@@ -121,15 +189,17 @@ impl<'a> Execution<'a> {
         }
         Ok(())
     }
+    /// The elements of `reader` before the sentinel `value`.
     fn sentinel_elements(
         &mut self,
         value: &'a Constant,
         keyword: TextRange,
-        element: &'a Reader,
-        child: usize,
+        reader: &'a Reader,
+        column: usize,
     ) -> Result<(), Failure> {
+        let mut limits = None;
         let mut at = 0;
-        while !self.sentinel(at, value, keyword, element, child)? {
+        while !self.sentinel(at, value, keyword, reader, &mut limits, column)? {
             at += 1;
         }
         Ok(())
@@ -207,7 +277,8 @@ impl<'a> Execution<'a> {
         at: usize,
         sentinel: &Constant,
         keyword: TextRange,
-        element: &'a Reader,
+        reader: &'a Reader,
+        limits: &mut Option<Limits>,
         column: usize,
     ) -> Result<bool, Failure> {
         self.charge()?;
@@ -218,34 +289,36 @@ impl<'a> Execution<'a> {
                 keyword,
             ));
         };
-        let reader = element.base();
         self.path.push(PathPart::Index(at));
-        let limits = self.limits(reader)?;
-        let ended = match (&reader.kind, sentinel) {
-            (R::Int { .. }, Constant::Int(sentinel)) => {
+        let limits = match limits {
+            Some(limits) => limits,
+            None => limits.insert(self.limits(reader)?),
+        };
+        let ended = match (&*limits, sentinel) {
+            (Limits::Int(limits), Constant::Int(sentinel)) => {
                 let value = self.parse_int(reader.span, bytes.clone())?;
                 if value == *sentinel {
                     true
                 } else {
-                    let value = self.check_int(&limits, value, reader.span, bytes.clone())?;
-                    self.store(column, Scalar::Int(value), bytes.clone());
+                    let value = self.check_int(limits, value, reader.span, bytes.clone())?;
+                    self.store_int(column, value, bytes.clone());
                     false
                 }
             }
             // The sentinel is compared before the bounds, which it may lie
             // outside.
-            (R::BigInt { .. }, Constant::BigInt(sentinel)) => {
+            (_, Constant::BigInt(sentinel)) => {
                 let value = self.parse_bigint(reader.span, bytes.clone())?;
                 if value == *sentinel {
                     true
                 } else {
                     let value = Scalar::BigInt(value);
-                    self.check_bounds(&limits, &value, reader.span, bytes.clone())?;
+                    self.check_bounds(limits, &value, reader.span, bytes.clone())?;
                     self.store(column, value, bytes.clone());
                     false
                 }
             }
-            (R::Word, Constant::String(sentinel)) => {
+            (_, Constant::String(sentinel)) => {
                 let text = super::scalar::text(&self.cursor, bytes.clone());
                 if text == *sentinel {
                     true

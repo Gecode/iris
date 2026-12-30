@@ -124,6 +124,29 @@ impl Column {
             }
         }
     }
+    /// Set aside room for `rows` more values of this column, without the
+    /// columns of their elements and fields.
+    pub(crate) fn reserve(&mut self, rows: usize) {
+        match self {
+            Self::Int(v) => v.reserve(rows),
+            Self::BigInt(v) => v.reserve(rows),
+            Self::Float(v) => v.reserve(rows),
+            Self::Bool(v) => v.reserve(rows),
+            Self::String(v) => v.reserve(rows),
+            Self::Record { .. } => {}
+            Self::Variant { tags, rows: at, .. } => {
+                tags.reserve(rows);
+                at.reserve(rows);
+            }
+            Self::Array { offsets, .. } | Self::Optional { offsets, .. } => offsets.reserve(rows),
+            Self::Matrix {
+                shapes, offsets, ..
+            } => {
+                shapes.reserve(rows);
+                offsets.reserve(rows);
+            }
+        }
+    }
     pub(crate) fn len(&self) -> usize {
         match self {
             Self::Int(v) => v.len(),
