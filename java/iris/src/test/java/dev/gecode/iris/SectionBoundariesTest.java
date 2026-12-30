@@ -180,11 +180,23 @@ class SectionBoundariesTest {
   }
 
   @Test
-  void anInlineArmReadsAScalarOrABlock() {
-    var failure =
-        assertThrows(
-            IrisException.class, () -> Spec.parse("sections until eof { a: \"A\" [2] int }\n"));
-    assertEquals(ErrorCode.E_SOURCE_SYNTAX, failure.code());
-    assertEquals(new Span(null, 28, 29, 1, 29), failure.error().specSpan());
+  void anInlineArmReadsWhatALineReads() {
+    Spec spec =
+        Spec.parse(
+            """
+            sections until eof {
+              a: "A" [2] int
+              b: "B" keyed 1..2 of [] int
+              c: "C" int default 7
+            }
+            """);
+    assertTrue(
+        spec.read("A 1 2\nB 2 3 4 5\n")
+            .toJson()
+            .endsWith("\"data\":{\"a\":[1,2],\"b\":[null,[3,4,5]],\"c\":7}}\n"));
+
+    IrisError fallback = error("sections until eof { a: \"A\" [2] int default 7 }\n", "");
+    assertEquals(ErrorCode.E_SOURCE_SYNTAX, fallback.code());
+    assertEquals(new Span(null, 36, 43, 1, 37), fallback.specSpan());
   }
 }

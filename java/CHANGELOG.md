@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Without `after` a section arm, and the payload of a keyed arm, takes any
+  reader that `line` accepts, so `xs: "X" [] int` reads the rest of the label's
+  line. A `line` or a dense `keyed` there is an error, and only a scalar has a
+  `default`.
 - `Data.getInt` in Kotlin takes any `Field<Long>` in place of an
   `IntField<Long>`, so that no extension of the data names the package of the
   spec builder.

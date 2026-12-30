@@ -479,16 +479,12 @@ public final class Parser {
       keys = new Ast.KeyRange(keyed, low, sum());
       expectWord("of");
     }
-    Reader reader;
+    boolean scalar = !atOtherReader();
+    Reader reader = reader();
     Expression fallback = null;
-    if (at(Kind.OPEN_BRACE)) {
-      reader = innerBlock();
-    } else {
-      reader = scalarReader();
-      if (atWord("default")) {
-        advance();
-        fallback = atom();
-      }
+    if (scalar && atWord("default")) {
+      advance();
+      fallback = atom();
     }
     return new Ast.Arm(occurs, modifier, condition, name, labels, false, keys, reader, fallback);
   }
