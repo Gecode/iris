@@ -1,0 +1,6 @@
+# Derivation: The number of places is part of the reader decimal places, so one outside 0 through
+#   18 is found before the types of the branches, which differ, are compared, also when it is
+#   outside the signed 64-bit range. The literal is at [50,70).
+operation = "parse"
+section = "spec/1.0/errors.md#errors-and-stops"
+source = "spec:spec/1.0/errors.md#errors-and-stops"

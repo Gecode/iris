@@ -6,7 +6,7 @@ exercise it. Each section below matches one heading of
 [Values](../spec/1.0/values.md), [Reading](../spec/1.0/reading.md),
 [Operations](../spec/1.0/operations.md), [Data](../spec/1.0/data.md) and
 [Errors](../spec/1.0/errors.md). A row names one rule and some of the cases
-that test it, not every one. It has 286 rule rows in 37 sections.
+that test it, not every one. It has 287 rule rows in 37 sections.
 
 The kind of a case says where it comes from:
 
@@ -79,6 +79,7 @@ keeps its own [coverage map](COVERAGE.md).
 | A nonfinite float result fails | [errors--error-eval-nonfinite](cases/1.0/spec-examples/errors--error-eval-nonfinite), [float-infinity-upper](cases/1.0/carried/pinned/float-infinity-upper) | Example, Carried |
 | `floor`, `ceil` and `round` convert to int and fail outside its range | [cases--positive-round](cases/1.0/spec-examples/cases--positive-round), [cases--round-overflow](cases/1.0/spec-examples/cases--round-overflow) | Example |
 | `decimal places p` reads exact decimal text as an int | [cases--decimal-rounding](cases/1.0/spec-examples/cases--decimal-rounding), [cases--decimal-precision](cases/1.0/spec-examples/cases--decimal-precision), [cases--decimal-overflow](cases/1.0/spec-examples/cases--decimal-overflow) | Example |
+| A number of places outside 0 through 18 is an error of the reader, before the branches of a conditional are compared | [decimal-places-beyond-int](cases/1.0/rules/values/decimal-places-beyond-int) | New |
 | Operands have the same type, with no promotion | [cases--mixed-bigint-add](cases/1.0/spec-examples/cases--mixed-bigint-add), [cases--mixed-bigint-bound](cases/1.0/spec-examples/cases--mixed-bigint-bound), [cases--mixed-range](cases/1.0/spec-examples/cases--mixed-range), [arithmetic-2](cases/1.0/carried/expressions/arithmetic-2) | Example, Carried |
 | A numeric range is a reader; at least one bound, an expression as an endpoint | [ranges-1](cases/1.0/carried/types/ranges-1), [types-9](cases/1.0/carried/types/types-9), [types-8](cases/1.0/carried/types/types-8), [evidence--exercise-rows](cases/1.0/spec-examples/evidence--exercise-rows) | Example, Carried |
 | `subtract k` checks the file value, then subtracts an int with overflow checking | [cases--packed-matrix](cases/1.0/spec-examples/cases--packed-matrix), [cases--sentinel-bounded](cases/1.0/spec-examples/cases--sentinel-bounded), [robustness-4](cases/1.0/carried/types/robustness-4), [types-16](cases/1.0/carried/types/types-16), [subtract-float-amount](cases/1.0/rules/values/subtract-float-amount) | Example, Carried, New |

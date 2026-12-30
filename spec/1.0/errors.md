@@ -27,7 +27,10 @@ use of a named reader can put an error into its definition, for example a
 nested line. That error belongs to the statement with the use, so it comes
 after every error of the statements before that one, although its span is
 earlier. Within a statement a malformed pattern or an unrepresentable number
-comes after another error whose span starts before it. The key path of
+comes after another error whose span starts before it. The number after
+`decimal places` is not such a number: it is part of the reader, so one that is
+not 0 through 18 is found with the reader, however large it is, and before the
+types of the branches of a conditional are compared. The key path of
 `instances` is validated after the body.
 
 ## Structured errors

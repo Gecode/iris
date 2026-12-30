@@ -834,7 +834,7 @@ public final class Parser {
     int start = advance().start();
     expectWord("places");
     Token number = expect(Kind.INT);
-    var places = new Ast.IntLiteral(checkedInt(number, number.start(), false), number.region());
+    var places = new Ast.IntLiteral(places(number), number.region());
     Expression low = null;
     Expression high = null;
     boolean lowExclusive = at(Kind.GREATER);
@@ -855,6 +855,18 @@ public final class Parser {
       high = sum();
     }
     return new Ast.DecimalReader(places, low, lowExclusive, high, highExclusive, from(start));
+  }
+
+  /**
+   * Returns the number of places that a literal gives. One that is not a signed 64-bit integer is
+   * out of range like 19 and stands for the largest, so that preparation reports both alike.
+   */
+  private static long places(Token number) {
+    try {
+      return Long.parseLong(number.value());
+    } catch (NumberFormatException e) {
+      return Long.MAX_VALUE;
+    }
   }
 
   private Reader layouts() {
