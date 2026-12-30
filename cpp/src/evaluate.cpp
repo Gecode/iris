@@ -277,10 +277,19 @@ std::optional<std::int64_t> Executor::plain_integer(const PlanExpr &expr) {
   const PlanExpr &operand = negated ? *expr.left : expr;
   std::int64_t value = operand.value;
   if ((operand.kind == PlanExprKind::Path) && operand.steps.empty()) {
-    const Evaluated &binding = bindings_[frames_[operand.level] + operand.slot];
-    if (binding.absent)
+    const Binding &binding = bindings_[frames_[operand.level] + operand.slot];
+    if (const auto *cell = std::get_if<Cell>(&binding)) {
+      const Column &values = columns_.columns[cell->column];
+      if (columns_.node(cell->column).may_be_absent &&
+          !values.present[cell->row])
+        return std::nullopt;
+      value = values.ints[cell->row];
+    } else if (const auto &found = std::get<Evaluated>(binding);
+               !found.absent) {
+      value = found.integer;
+    } else {
       return std::nullopt;
-    value = binding.integer;
+    }
   } else if (operand.kind != PlanExprKind::Int) {
     return std::nullopt;
   }
@@ -351,6 +360,12 @@ Evaluated Executor::resolve(Cell cell) const {
     value.witness = location_at(cell);
   }
   return value;
+}
+
+Evaluated Executor::bound(const Binding &binding) const {
+  if (const auto *cell = std::get_if<Cell>(&binding))
+    return resolve(*cell);
+  return std::get<Evaluated>(binding);
 }
 
 Evaluated Executor::field(Evaluated value, std::size_t field) const {
@@ -528,7 +543,7 @@ bool Executor::witnesses(const PlanExpr &expr) const {
  */
 
 Evaluated Executor::path(const PlanExpr &expr) {
-  Evaluated value = bindings_[frames_[expr.level] + expr.slot];
+  Evaluated value = bound(bindings_[frames_[expr.level] + expr.slot]);
   for (const PlanPathStep &step : expr.steps) {
     if (!step.subscript) {
       select(value, step);
@@ -761,6 +776,16 @@ Evaluated Executor::aggregated(const PlanExpr &expr, const Evaluated &array,
   case Function::Sum: {
     // Added in order from zero, a float one rounded at each step
     contribute(array);
+    // An overflow fails below, where the elements are added again
+    if (const auto ints = stored_ints(array)) {
+      std::optional<std::int64_t> total = 0;
+      for (auto at = ints->begin(); total && (at != ints->end()); ++at)
+        total = checked_add(*total, *at);
+      if (total) {
+        work_.charge(size);
+        return {.integer = *total};
+      }
+    }
     Evaluated sum = zero(expr.operand);
     for (std::size_t index = 0; index < size; index++) {
       work_.charge();
@@ -790,6 +815,13 @@ Evaluated Executor::extremum(const PlanExpr &expr, const Evaluated &array) {
   const bool least = expr.function == Function::Min;
   std::optional<Evaluated> best;
   const std::size_t size = size_of(array);
+  if (const auto ints = stored_ints(array); ints && !ints->empty()) {
+    work_.charge(size);
+    // Of equal elements, the first is wanted
+    const auto at = least ? std::ranges::min_element(*ints)
+                          : std::ranges::max_element(*ints);
+    return element_of(array, static_cast<std::size_t>(at - ints->begin()));
+  }
   for (std::size_t index = 0; index < size; index++) {
     work_.charge();
     Evaluated element = demand(element_of(array, index), expr.left->range);
@@ -807,6 +839,28 @@ Evaluated Executor::extremum(const PlanExpr &expr, const Evaluated &array) {
   return std::move(*best);
 }
 
+std::optional<std::span<const std::int64_t>>
+Executor::stored_ints(const Evaluated &array) const {
+  if (array.gathered || !array.fields.empty())
+    return std::nullopt;
+  const Cell cell = array.cell();
+  const SchemaNode &node = columns_.node(cell.column);
+  const std::size_t element =
+      (array.element == no_node) ? node.children.front() : array.element;
+  const SchemaNode &held = columns_.node(element);
+  if ((held.kind != Kind::Int) || held.may_be_absent)
+    return std::nullopt;
+  const Column &values = columns_.columns[cell.column];
+  std::size_t first = values.offsets[cell.row];
+  if (node.kind == Kind::Matrix) {
+    if (cell.matrix_row() == nullptr)
+      return std::nullopt;
+    first += *cell.matrix_row() * values.shapes[cell.row].columns;
+  }
+  return std::span<const std::int64_t>(columns_.columns[element].ints)
+      .subspan(first, size_of(array));
+}
+
 /// Return whether the scalars of `array` are distinct, with the first
 /// repeated one as witness when they are not. The elements are demanded in
 /// order, so a repeat before the first absent element decides.
@@ -816,8 +870,23 @@ Evaluated Executor::distinct(const Evaluated &array, Operand operand,
   texts_.clear();
   std::optional<Evaluated> absent;
   const std::size_t size = size_of(array);
+  const std::optional<std::span<const std::int64_t>> ints = stored_ints(array);
+  // Comparing the elements of a short array costs less than sorting them
+  if (ints && (size <= 16)) {
+    work_.charge(size);
+    for (auto at = ints->begin(); at != ints->end(); ++at)
+      if (std::find(ints->begin(), at, *at) != at)
+        return {.truth = false,
+                .witness = location(element_of(
+                    array, static_cast<std::size_t>(at - ints->begin())))};
+    return {.truth = true};
+  }
   for (std::size_t index = 0; index < size; index++) {
     work_.charge();
+    if (ints) {
+      scratch_.emplace_back((*ints)[index], index);
+      continue;
+    }
     Evaluated element = element_of(array, index);
     if (element.absent) {
       absent = std::move(element);
@@ -942,7 +1011,7 @@ bool Executor::decides(const PlanExpr &expr, std::size_t collection,
 }
 
 void Executor::blame(Evaluated &condition, Evaluated &result) const {
-  const Evaluated &element = bindings_.back();
+  const auto &element = std::get<Evaluated>(bindings_.back());
   if (!condition.witness) {
     result.witness = location(element);
     return;

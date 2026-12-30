@@ -13,8 +13,8 @@ namespace iris::detail {
 // Matrices (spec/1.0/reading.md, keyed rows and matrices): the dimensions
 // are evaluated once, in order, then the cells are read row by row within
 // the row boundary, or one triangle of a square matrix in the order of a
-// packed layout. Cells are appended as they are read; no dimension
-// reserves storage.
+// packed layout. Cells are appended as they are read; the dimensions
+// reserve no more storage than the rest of the input could fill.
 
 std::size_t Executor::matrix(const PlanReader &reader) {
   const std::size_t entry = cursor_.offset();
@@ -25,11 +25,15 @@ std::size_t Executor::matrix(const PlanReader &reader) {
   if (!order.full) {
     packed(reader, rows, order);
   } else {
+    const std::size_t most = std::numeric_limits<std::size_t>::max();
+    const bool countable = (columns == 0) || (rows <= most / columns);
+    reserve(reader.element->column, countable ? rows * columns : most);
+    std::optional<Limits> limits;
     for (std::size_t row = 0; row < rows; row++) {
       // Charging each row bounds a matrix of many empty rows
       work_.charge();
       path_.emplace_back(row);
-      matrix_row(reader, columns);
+      matrix_row(reader, columns, limits);
       path_.pop_back();
     }
   }
@@ -51,15 +55,16 @@ std::size_t Executor::dimension(const PlanExpr &expr) {
   return static_cast<std::size_t>(size);
 }
 
-void Executor::matrix_row(const PlanReader &reader, std::size_t columns) {
+void Executor::matrix_row(const PlanReader &reader, std::size_t columns,
+                          std::optional<Limits> &limits) {
   const Bytes keyword = reader.boundary_keyword;
   switch (reader.boundary) {
   case RowBoundary::Free:
-    cells(reader, columns);
+    cells(reader, columns, limits);
     return;
   case RowBoundary::Strict:
     begin_line(keyword);
-    cells(reader, columns);
+    cells(reader, columns, limits);
     end_line(keyword);
     return;
   case RowBoundary::Wrapped:
@@ -68,7 +73,7 @@ void Executor::matrix_row(const PlanReader &reader, std::size_t columns) {
     // Tokens pass blank lines, so a row starts on a fresh nonblank line
     // once the line before it is finished
     finish_line(keyword);
-    cells(reader, columns);
+    cells(reader, columns, limits);
     finish_line(keyword);
     return;
   }
@@ -108,6 +113,7 @@ void Executor::packed(const PlanReader &reader, std::size_t n,
     return order.by_columns ? std::pair{at, outer} : std::pair{outer, at};
   };
   const std::size_t start = columns_.size(cells);
+  std::optional<Limits> limits;
   for (std::size_t outer = 0; outer < n; outer++) {
     work_.charge();
     const auto [first, last] = inner(outer);
@@ -115,7 +121,8 @@ void Executor::packed(const PlanReader &reader, std::size_t n,
       const auto [i, j] = cell(outer, at);
       path_.emplace_back(i);
       path_.emplace_back(j);
-      static_cast<void>(this->reader(*reader.element));
+      work_.charge();
+      static_cast<void>(scalar(*reader.element, limits));
       path_.pop_back();
       path_.pop_back();
     }
@@ -168,10 +175,12 @@ void Executor::packed(const PlanReader &reader, std::size_t n,
     arrange(origins_[cells].packed(), std::uint64_t{0});
 }
 
-void Executor::cells(const PlanReader &reader, std::size_t columns) {
+void Executor::cells(const PlanReader &reader, std::size_t columns,
+                     std::optional<Limits> &limits) {
   for (std::size_t column = 0; column < columns; column++) {
     path_.emplace_back(column);
-    static_cast<void>(this->reader(*reader.element));
+    work_.charge();
+    static_cast<void>(scalar(*reader.element, limits));
     path_.pop_back();
   }
 }

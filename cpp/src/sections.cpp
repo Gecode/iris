@@ -241,7 +241,7 @@ void Executor::read_payload(Reading &reading, std::size_t index) {
 
 void Executor::bind_arm(Reading &reading, std::size_t index, std::size_t row) {
   bindings_[reading.bindings[index]] =
-      resolve({.column = reading.sections.arms[index].column, .row = row});
+      binding({.column = reading.sections.arms[index].column, .row = row});
 }
 
 Error Executor::arm_error(const PlanArm &arm, ErrorCode code,

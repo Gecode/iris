@@ -3,6 +3,9 @@
 #include "text.hpp"
 
 #include <algorithm>
+#include <bit>
+#include <cstdint>
+#include <cstring>
 
 namespace iris::detail {
 
@@ -27,6 +30,50 @@ constexpr std::size_t scalar_size(char c) {
   return 1;
 }
 
+/// Test whether `c` is not a byte of ASCII
+constexpr bool beyond_ascii(char c) {
+  return (static_cast<unsigned char>(c) & 0x80U) != 0;
+}
+
+/// The first line of a text
+struct FirstLine {
+  /// Its length with its line feed
+  std::size_t length;
+  /// Whether it is ASCII
+  bool ascii;
+};
+
+/// Return the first line of `text`, looking at eight bytes at a time
+FirstLine first_line(std::string_view text) {
+  constexpr std::uint64_t ones = 0x0101010101010101;
+  constexpr std::uint64_t high = ones << 7;
+  std::uint64_t seen = 0;
+  std::size_t at = 0;
+  for (; at + sizeof(seen) <= text.size(); at += sizeof(seen)) {
+    std::uint64_t word = 0;
+    std::memcpy(&word, text.data() + at, sizeof(word));
+    if constexpr (std::endian::native == std::endian::big)
+      word = std::byteswap(word);
+    const std::uint64_t differs = word ^ (ones * '\n');
+    // The lowest high bit set is that of the first line feed
+    const std::uint64_t found = (differs - ones) & ~differs & high;
+    if (found != 0) {
+      seen |= word & (found ^ (found - 1));
+      const auto byte = static_cast<std::size_t>(std::countr_zero(found)) / 8;
+      return {.length = at + byte + 1, .ascii = (seen & high) == 0};
+    }
+    seen |= word;
+  }
+  bool ascii = (seen & high) == 0;
+  while (at < text.size()) {
+    const char c = text[at++];
+    ascii = ascii && !beyond_ascii(c);
+    if (c == '\n')
+      break;
+  }
+  return {.length = at, .ascii = ascii};
+}
+
 } // namespace
 
 Cursor::Cursor(const Text &input, const Text &spec,
@@ -45,9 +92,8 @@ const Cursor::Line &Cursor::line_at(std::size_t at) {
   const std::size_t lf = bytes_.rfind('\n', (at == 0) ? 0 : at - 1);
   const std::size_t start =
       ((at == 0) || (lf == std::string_view::npos)) ? 0 : lf + 1;
-  const std::size_t found = bytes_.find('\n', at);
-  const std::size_t next =
-      (found == std::string_view::npos) ? bytes_.size() : found + 1;
+  const FirstLine rest = first_line(bytes_.substr(at));
+  const std::size_t next = at + rest.length;
   const std::size_t break_start =
       ((next > start) && (bytes_[next - 1] == '\n')) ? next - 1 : next;
   const std::size_t content_end =
@@ -57,7 +103,9 @@ const Cursor::Line &Cursor::line_at(std::size_t at) {
           : break_start;
   if (start >= validated_) {
     const std::string_view text = bytes_.substr(start, break_start - start);
-    if (const std::optional<std::size_t> bad = find_invalid_utf8(text)) {
+    const bool ascii = rest.ascii && (start == at);
+    if (const std::optional<std::size_t> bad =
+            ascii ? std::nullopt : find_invalid_utf8(text)) {
       const std::size_t size = decode_character(text.substr(*bad)).size;
       throw make_error(
           ErrorCode::InputUtf8, "invalid UTF-8 in the input",
@@ -73,14 +121,21 @@ const Cursor::Line &Cursor::line_at(std::size_t at) {
 Cursor::Run Cursor::run(Bytes bytes, bool separators) const {
   Run run{.end = bytes.start, .scalars = 0};
   if (settings_.separators.empty()) {
-    for (const char c : bytes_.substr(run.end, bytes.end - run.end)) {
-      if (is_padding(c) != separators)
-        break;
-      // Continuation bytes belong to the scalar before them
-      run.scalars +=
-          ((static_cast<unsigned char>(c) & 0xC0U) != 0x80U) ? 1U : 0U;
-      ++run.end;
+    if (separators) {
+      run.end = skip_padding(bytes.start, bytes.end);
+      run.scalars = run.end - bytes.start;
+      return run;
     }
+    unsigned char seen = 0;
+    while ((run.end < bytes.end) && !is_padding(bytes_[run.end]))
+      seen |= static_cast<unsigned char>(bytes_[run.end++]);
+    run.scalars = run.end - bytes.start;
+    // Continuation bytes belong to the scalar before them
+    if (seen >= 0x80)
+      run.scalars -= static_cast<std::size_t>(std::ranges::count_if(
+          bytes_.substr(bytes.start, run.scalars), [](char c) {
+            return (static_cast<unsigned char>(c) & 0xC0U) == 0x80U;
+          }));
     return run;
   }
   while ((run.end < bytes.end) && ((separator(run.end) > 0) == separators)) {
@@ -133,6 +188,8 @@ void Cursor::settle() {
 }
 
 std::optional<Bytes> Cursor::next_token() {
+  if ((offset_ == token_.start) && (token_.end > token_.start))
+    return token_;
   while (true) {
     settle();
     std::size_t limit = 0;
@@ -147,8 +204,10 @@ std::optional<Bytes> Cursor::next_token() {
     const Run token = run({.start = separators.end, .end = limit}, false);
     work_.charge(separators.scalars + token.scalars);
     offset_ = separators.end;
-    if (token.scalars > 0)
-      return Bytes{.start = offset_, .end = token.end};
+    if (token.scalars > 0) {
+      token_ = {.start = offset_, .end = token.end};
+      return token_;
+    }
     if (bound_)
       return std::nullopt;
     const std::size_t next = line_.next;

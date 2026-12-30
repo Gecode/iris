@@ -251,7 +251,14 @@ void Executor::statement(const PlanStmt &statement) {
   }
 }
 
-void Executor::bind(Cell cell) { bindings_.push_back(resolve(cell)); }
+void Executor::bind(Cell cell) { bindings_.push_back(binding(cell)); }
+
+Binding Executor::binding(Cell cell) const {
+  // A boolean keeps the place that locates it now
+  if (columns_.node(cell.column).kind == Kind::Bool)
+    return resolve(cell);
+  return cell;
+}
 
 void Executor::read(const PlanStmt &statement) {
   if (statement.name.empty()) {
@@ -384,7 +391,7 @@ void Executor::line_statement(const PlanStmt &statement) {
     statements(statement.body);
   else
     pattern(*statement.reader);
-  Seq<Evaluated> exported;
+  Seq<Binding> exported;
   for (const std::size_t slot : statement.exports)
     exported.push_back(bindings_[frames_.back() + slot]);
   pop_frame();
@@ -505,7 +512,7 @@ void Executor::pattern(const PlanReader &reader) {
     const std::size_t row = store(scalar, limits, bytes);
     if (named) {
       path_.pop_back();
-      bindings_.push_back(resolve({.column = scalar.column, .row = row}));
+      bind({.column = scalar.column, .row = row});
     }
   }
   cursor_.consume(cursor_.rest_of_line().end);
@@ -536,8 +543,10 @@ void Executor::end_line(Bytes keyword) {
  * Scalars
  */
 
-std::size_t Executor::scalar(const PlanReader &reader) {
-  const Limits limits = this->limits(reader);
+std::size_t Executor::scalar(const PlanReader &reader,
+                             std::optional<Limits> &limits) {
+  if (!limits)
+    limits = this->limits(reader);
   Bytes bytes;
   std::size_t end = 0;
   switch (reader.scalar) {
@@ -562,7 +571,7 @@ std::size_t Executor::scalar(const PlanReader &reader) {
     end = bytes.end;
     break;
   }
-  const std::size_t row = store(reader, limits, bytes);
+  const std::size_t row = store(reader, *limits, bytes);
   cursor_.consume(end);
   return row;
 }
@@ -607,25 +616,42 @@ std::size_t Executor::chars(const PlanReader &reader) {
 
 Limits Executor::limits(const PlanReader &reader) {
   // The bounds are evaluated from left to right
-  const bool integers = (reader.scalar == ScalarKind::Int) ||
-                        (reader.scalar == ScalarKind::Decimal);
+  Limits limits;
+  if ((reader.scalar == ScalarKind::Int) ||
+      (reader.scalar == ScalarKind::Decimal)) {
+    // An exclusive bound at an end of the range leaves no int
+    bool empty = false;
+    if (reader.lower) {
+      const std::int64_t lower = integer(*reader.lower);
+      empty = reader.lower_exclusive && (lower == limits.greatest);
+      limits.least = lower + ((reader.lower_exclusive && !empty) ? 1 : 0);
+    }
+    if (reader.upper) {
+      const std::int64_t upper = integer(*reader.upper);
+      const bool none = reader.exclusive &&
+                        (upper == std::numeric_limits<std::int64_t>::min());
+      limits.greatest = upper - ((reader.exclusive && !none) ? 1 : 0);
+      empty = empty || none;
+    }
+    if (empty) {
+      limits.least = std::numeric_limits<std::int64_t>::max();
+      limits.greatest = std::numeric_limits<std::int64_t>::min();
+    }
+    if (reader.adjustment)
+      limits.adjustment = integer(*reader.adjustment);
+    return limits;
+  }
   const auto limit = [&](const PlanExpr &bound, bool exclusive) {
-    if (integers)
-      return Limit{.integer = integer(bound), .exclusive = exclusive};
     const Evaluated end = settled(bound);
-    Limit result{
-        .integer = end.integer, .number = end.number, .exclusive = exclusive};
+    Limit result{.number = end.number, .exclusive = exclusive};
     if (reader.scalar == ScalarKind::BigInt)
       result.digits = bigint_of(end);
     return result;
   };
-  Limits limits;
   if (reader.lower)
     limits.lower = limit(*reader.lower, reader.lower_exclusive);
   if (reader.upper)
     limits.upper = limit(*reader.upper, reader.exclusive);
-  if (reader.adjustment)
-    limits.adjustment = integer(*reader.adjustment);
   return limits;
 }
 

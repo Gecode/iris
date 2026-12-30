@@ -1,6 +1,6 @@
 // dzn for read data (spec/1.0/data.md, dzn): a translation planned once
-// from the result schema and validated whole, then rendered through the
-// Value API.
+// from the result schema and validated whole, then rendered from the
+// columns of the result.
 //
 // Each top-level field gets its own assignments. Scalars, records of
 // scalars, simple choices and arrays of those keep their native form, and a
@@ -419,11 +419,6 @@ std::string_view shortest(double value, std::array<char, 40> &text) {
   return {text.data(), at};
 }
 
-/// Return the field at `position` of the record or variant `value`
-Value field_of(const Value &value, std::size_t position) {
-  return Fields(value)[position].value;
-}
-
 /// Thrown at a string that holds NUL, which MiniZinc ends the string at
 struct UnwritableText {};
 
@@ -460,81 +455,99 @@ bool find_nul(const Value &value, Path &path, detail::Work &work) {
   }
 }
 
-/// Writes the planned assignments, charging the remaining work of the read
+/// Writes the planned assignments from the columns of a result, charging
+/// the remaining work of the read
 class Renderer {
 public:
-  Renderer(std::pmr::string &out, detail::Work &work)
-      : out_(out), work_(work) {}
+  Renderer(std::pmr::string &out, const detail::Columns &columns,
+           detail::Work &work)
+      : out_(out), columns_(columns), work_(work) {}
 
-  /// Write `assignments` with the values that their steps reach from `root`
-  void render(const Value &root, const detail::Seq<Assignment> &assignments) {
+  /// Write `assignments` with the values that their steps reach from the
+  /// root record
+  void render(const detail::Seq<Assignment> &assignments) {
     for (const Assignment &assignment : assignments) {
       out_ += assignment.name;
       out_ += " = ";
-      const std::span<const Step> steps(assignment.steps);
+      detail::Selection at = selected(assignment.steps);
       switch (assignment.source) {
       case SourceKind::Value:
-        visit(root, steps,
-              [&](const Value &value) { element(assignment.element, value); });
+        element(assignment.element, at.column, at.first);
         break;
       case SourceKind::Array:
-        visit(root, steps, [&](const Value &array) {
-          list(array.size(),
-               [&](std::size_t i) { element(assignment.element, array[i]); });
-        });
+        at.cross(columns_);
+        elements(assignment.element, at);
         break;
       case SourceKind::Matrix:
-        visit(root, steps, [&](const Value &value) { matrix(value); });
+        matrix(detail::DataAccess::value(&columns_, at.column, at.first));
         break;
-      case SourceKind::Offsets: {
-        std::size_t total = 0;
-        work_.charge();
-        out_ += "[0";
-        visit(root, steps, [&](const Value &array) {
-          work_.charge();
-          total += array.size();
-          out_ += ", ";
-          integer(static_cast<std::int64_t>(total));
-        });
-        out_ += ']';
+      case SourceKind::Offsets:
+        offsets(at);
         break;
-      }
-      case SourceKind::Column: {
-        bool first = true;
-        out_ += '[';
-        visit(root, steps, [&](const Value &value) {
-          if (!first)
-            out_ += ", ";
-          first = false;
-          element(assignment.element, value);
-        });
-        out_ += ']';
+      case SourceKind::Column:
+        elements(assignment.element, at);
         break;
-      }
       }
       out_ += ";\n";
     }
   }
 
 private:
-  /// Give `write` each value that `steps` reach from `value`, in order
-  template <class Write>
-  void visit(const Value &value, std::span<const Step> steps,
-             const Write &write) {
-    if (steps.empty()) {
-      write(value);
+  /// Return the rows that `steps` reach from the root record. The steps pass
+  /// only required values, so the rows are consecutive ones of a column.
+  detail::Selection selected(std::span<const Step> steps) {
+    detail::Selection at{.column = 0, .first = 0, .last = 1};
+    for (const Step &step : steps) {
+      if (step.each) {
+        at.cross(columns_);
+        work_.charge(at.last - at.first);
+      } else {
+        at.field(columns_, step.position);
+      }
+    }
+    return at;
+  }
+
+  /// Write the rows `at` as a list of values that `element` plans
+  void elements(const Element &element, const detail::Selection &at) {
+    const detail::SchemaNode &node = columns_.node(at.column);
+    if ((node.kind == Kind::Int) && !node.may_be_absent) {
+      const std::size_t size = at.last - at.first;
+      work_.charge(size);
+      integers(std::span<const std::int64_t>(columns_.columns[at.column].ints)
+                   .subspan(at.first, size));
       return;
     }
-    const Step &step = steps.front();
-    steps = steps.subspan(1);
-    if (!step.each) {
-      visit(field_of(value, step.position), steps, write);
-      return;
+    list(at.last - at.first, [&](std::size_t i) {
+      this->element(element, at.column, at.first + i);
+    });
+  }
+
+  /// Write `[a, b, ...]` of `values`
+  void integers(std::span<const std::int64_t> values) {
+    out_ += '[';
+    std::array<char, 26> text{',', ' '};
+    // The first integer has no separator before it
+    std::size_t start = 2;
+    for (const std::int64_t value : values) {
+      const auto [end, ec] =
+          std::to_chars(text.data() + 2, text.data() + text.size(), value);
+      out_.append(text.data() + start, end);
+      start = 0;
     }
-    for (const Value element : value) {
-      work_.charge();
-      visit(element, steps, write);
-    }
+    out_ += ']';
+  }
+
+  /// Write the number of elements before each of the arrays `at`, then the
+  /// total
+  void offsets(const detail::Selection &at) {
+    work_.charge(at.last - at.first + 1);
+    const detail::Seq<std::size_t> &offsets =
+        columns_.columns[at.column].offsets;
+    list(at.last - at.first + 1, [&](std::size_t i) {
+      integer(
+          static_cast<std::int64_t>(offsets[at.first + i] - offsets[at.first]));
+    });
   }
 
   /// Write `[a, b, ...]` of `size` items, each by `item`
@@ -597,53 +610,53 @@ private:
     out_ += ')';
   }
 
-  /// Write `value` as `element` plans it
-  void element(const Element &element, const Value &value) {
+  /// Write the value at `row` of `column` as `element` plans it
+  void element(const Element &element, std::size_t column, std::size_t row) {
     switch (element.kind) {
     case ElementKind::Scalar:
-      scalar(value);
+      scalar(column, row);
       return;
     case ElementKind::Record: {
       out_ += '(';
-      const Fields fields(value);
-      for (std::size_t i = 0; i < fields.size(); i++) {
+      const detail::SchemaNode &node = columns_.node(column);
+      for (std::size_t i = 0; i < node.names.size(); i++) {
         if (i > 0)
           out_ += ", ";
-        const FieldValue field = fields[i];
-        out_ += field.name;
+        out_ += node.names[i];
         out_ += ": ";
-        scalar(field.value);
+        scalar(node.children[i], row);
       }
       out_ += ')';
       return;
     }
     case ElementKind::Choice:
-      choice(element, value);
+      choice(element, column, row);
       return;
     }
   }
 
   /// Write a choice's record literal, with `<>` for each field that its
   /// selected arm does not declare
-  void choice(const Element &element, const Value &value) {
+  void choice(const Element &element, std::size_t column, std::size_t row) {
     work_.charge();
-    const std::string_view tag = value.tag();
-    const Schema schema = value.schema();
-    std::size_t arm = 0;
-    while (schema.tag(arm) != tag)
-      arm++;
-    detail::Seq<std::optional<Value>> members(element.names.size());
-    const Fields fields(value);
-    for (std::size_t i = 0; i < fields.size(); i++)
-      members[element.slots[arm][i]] = fields[i].value;
+    const detail::SchemaNode &node = columns_.node(column);
+    const std::size_t arm = columns_.columns[column].tags[row];
+    const std::size_t record = columns_.columns[column].rows[row];
+    const detail::SchemaNode &fields = columns_.node(node.children[arm]);
+    // A schema with a known arm shows that arm alone
+    const detail::Seq<std::size_t> &slots =
+        element.slots[node.known_arm ? 0 : arm];
+    detail::Seq<std::size_t> members(element.names.size(), detail::no_node);
+    for (std::size_t i = 0; i < slots.size(); i++)
+      members[slots[i]] = fields.children[i];
     out_ += "(tag: ";
-    quoted(tag);
+    quoted(node.names[arm]);
     for (std::size_t i = 0; i < element.names.size(); i++) {
       out_ += ", ";
       out_ += element.names[i];
       out_ += ": ";
-      if (const std::optional<Value> &member = members[i]) {
-        scalar(*member);
+      if (members[i] != detail::no_node) {
+        scalar(members[i], record);
       } else {
         work_.charge();
         out_ += "<>";
@@ -652,28 +665,31 @@ private:
     out_ += ')';
   }
 
-  /// Write a scalar, or `<>` for an absent optional scalar
-  void scalar(const Value &value) {
+  /// Write the scalar at `row` of `column`, or `<>` for an absent optional
+  /// scalar
+  void scalar(std::size_t column, std::size_t row) {
     work_.charge();
-    if (!value.present()) {
+    const detail::SchemaNode &node = columns_.node(column);
+    const detail::Column &values = columns_.columns[column];
+    if (node.may_be_absent && !values.present[row]) {
       out_ += "<>";
       return;
     }
-    switch (value.kind()) {
+    switch (node.kind) {
     case Kind::Int:
-      integer(value.integer());
+      integer(values.ints[row]);
       return;
     case Kind::BigInt:
-      quoted(value.bigint());
+      quoted(values.text(row));
       return;
     case Kind::Float:
-      number(value.number());
+      number(values.floats[row]);
       return;
     case Kind::Bool:
-      out_ += value.boolean() ? "true" : "false";
+      out_ += (values.ints[row] != 0) ? "true" : "false";
       return;
     default: {
-      const std::string_view text = value.text();
+      const std::string_view text = values.text(row);
       if (text.contains('\0'))
         throw UnwritableText();
       quoted(text);
@@ -739,6 +755,7 @@ private:
   }
 
   std::pmr::string &out_;
+  const detail::Columns &columns_;
   detail::Work &work_;
 };
 
@@ -753,7 +770,7 @@ std::pmr::string Data::dzn() const {
   detail::Work work = columns.work;
   std::pmr::string out(columns.memory);
   try {
-    Renderer(out, work).render(root(), assignments);
+    Renderer(out, columns, work).render(assignments);
   } catch (const UnwritableText &) {
     // Columns are not in result order, so look for the first string
     Path path;

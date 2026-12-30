@@ -523,6 +523,13 @@
   `std::invalid_argument` for a name that MiniZinc cannot quote (empty, or
   with an apostrophe, line feed, carriage return, or NUL), as the Rust
   renderer does. A read gives only Iris names, so read data is unchanged.
+- Reads take less time. The elements of an array share the bounds that no
+  element can change, evaluated once and charged once. A line is scanned for its
+  end and for ASCII together, and a token that a condition finds is not found
+  again. An array sets aside room for its count, but for no more than the rest
+  of the input could fill.
+- `canonical_json()` and `dzn()` write from the columns of the result, which
+  takes about half and a quarter of the time.
 
 ## 0.1.0 - 2026-11-09
 

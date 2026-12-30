@@ -1,7 +1,7 @@
 // The canonical documents of data, instances, catalogs and errors
 // (spec/1.0/data.md, operation documents; spec/1.0/errors.md, structured
-// errors). Rendering copies the result once and is not metered: it is
-// linear in the result, unlike the dzn translation.
+// errors). Values are written from the columns of their result. Rendering is
+// not metered: it is linear in the result, unlike the dzn translation.
 
 #include <iris/data.hpp>
 #include <iris/error.hpp>
@@ -65,6 +65,13 @@ std::size_t character_length(std::string_view text, std::size_t i) {
   return following + 1;
 }
 
+/// Return whether `c` is a character of ASCII that a JSON string holds as it
+/// is
+constexpr bool is_plain(char c) {
+  const auto byte = static_cast<unsigned char>(c);
+  return (byte >= 0x20) && (byte < 0x80) && (c != '"') && (c != '\\');
+}
+
 /// Append `text` to `out` as a JSON string. Data is UTF-8, but the origins,
 /// messages and paths of an error may not be, so each byte that does not
 /// start a valid UTF-8 character becomes U+FFFD.
@@ -72,6 +79,13 @@ void append_string(std::pmr::string &out, std::string_view text) {
   static constexpr std::string_view hex = "0123456789abcdef";
   out += '"';
   for (std::size_t i = 0; i < text.size();) {
+    // Most text is long runs of ASCII that need no escape
+    const std::size_t start = i;
+    while ((i < text.size()) && is_plain(text[i]))
+      ++i;
+    out += text.substr(start, i - start);
+    if (i == text.size())
+      break;
     const std::size_t length = character_length(text, i);
     if (length == 0) {
       out += "\xef\xbf\xbd";
@@ -273,136 +287,133 @@ void append_payload_schema(std::pmr::string &out, const Schema &schema) {
   }
 }
 
-/// Append the start of the JSON of a matrix of `rows` rows and `columns`
-/// columns to `out`, up to the bracket that opens its rows
-void open_matrix(std::pmr::string &out, std::size_t rows, std::size_t columns) {
-  out += "{\"shape\":[";
-  append_integer(out, rows);
-  out += ',';
-  append_integer(out, columns);
-  out += "],\"rows\":[";
-}
-
-/// Append the JSON of the int or float `matrix`, its shape and rows, to
-/// `out`
-template <class Matrix>
-void append_matrix(std::pmr::string &out, const Matrix &matrix) {
-  open_matrix(out, matrix.rows(), matrix.columns());
-  for (std::size_t i = 0; i < matrix.rows(); ++i) {
-    if (i > 0)
+/// Append `write(i)` for each i from `first` to before `last` to `out`, with
+/// commas in between
+template <class Write>
+void append_list(std::pmr::string &out, std::size_t first, std::size_t last,
+                 Write write) {
+  for (std::size_t i = first; i < last; ++i) {
+    if (i > first)
       out += ',';
-    out += '[';
-    bool first = true;
-    for (const auto cell : matrix[i]) {
-      if (!first)
-        out += ',';
-      first = false;
-      if constexpr (std::floating_point<decltype(cell)>)
-        append_float(out, cell);
-      else
-        append_integer(out, cell);
-    }
-    out += ']';
-  }
-  out += "]}";
-}
-
-/// Append the JSON of the bigint `matrix`, its shape and rows of strings,
-/// to `out`
-void append_matrix(std::pmr::string &out, const BigIntMatrix &matrix) {
-  open_matrix(out, matrix.rows(), matrix.columns());
-  for (std::size_t i = 0; i < matrix.rows(); ++i) {
-    if (i > 0)
-      out += ',';
-    out += '[';
-    for (std::size_t j = 0; j < matrix.columns(); ++j) {
-      if (j > 0)
-        out += ',';
-      append_string(out, matrix.cell(i, j));
-    }
-    out += ']';
-  }
-  out += "]}";
-}
-
-void append_value(std::pmr::string &out, const Value &value);
-
-/// Append the fields of the record `record` that are present to `out`,
-/// each after a comma unless `first`
-void append_fields(std::pmr::string &out, const Value &record, bool first) {
-  for (const FieldValue field : record.fields()) {
-    // An absent field is left out
-    if (!field.value.present())
-      continue;
-    if (!first)
-      out += ',';
-    first = false;
-    append_string(out, field.name);
-    out += ':';
-    append_value(out, field.value);
+    write(i);
   }
 }
 
-/// Append the canonical JSON of `value` to `out`: `null` when it is absent
-void append_value(std::pmr::string &out, const Value &value) {
-  if (!value.present()) {
-    out += "null";
-    return;
-  }
-  switch (value.kind()) {
-  case Kind::Int:
-    append_integer(out, value.integer());
-    return;
-  case Kind::Float:
-    append_float(out, value.number());
-    return;
-  case Kind::String:
-    append_string(out, value.text());
-    return;
-  case Kind::BigInt:
-    // A string, which keeps every digit
-    append_string(out, value.bigint());
-    return;
-  case Kind::Bool:
-    out += value.boolean() ? "true" : "false";
-    return;
-  case Kind::Variant:
-    // An object with the tag first, then the fields of its arm
-    out += "{\"$tag\":";
-    append_string(out, value.tag());
-    append_fields(out, value.arm(), false);
-    out += '}';
-    return;
-  case Kind::Array: {
-    out += '[';
-    bool first = true;
-    for (const Value element : value) {
-      if (!first)
-        out += ',';
-      first = false;
-      append_value(out, element);
+/// Writes the canonical JSON of the values of one result from its columns
+class ValueWriter {
+public:
+  ValueWriter(std::pmr::string &out, const detail::Columns &columns)
+      : out_(out), columns_(columns) {}
+
+  /// Append the value at `row` of `column`: `null` when it is absent
+  void value(std::size_t column, std::size_t row) {
+    if (absent(column, row)) {
+      out_ += "null";
+      return;
     }
-    out += ']';
-    return;
-  }
-  case Kind::Matrix:
-    switch (value.schema().element().kind()) {
+    const detail::SchemaNode &node = columns_.node(column);
+    const detail::Column &values = columns_.columns[column];
+    switch (node.kind) {
+    case Kind::Int:
+      append_integer(out_, values.ints[row]);
+      return;
     case Kind::Float:
-      append_matrix(out, value.float_matrix());
+      append_float(out_, values.floats[row]);
       return;
+    case Kind::String:
     case Kind::BigInt:
-      append_matrix(out, value.bigint_matrix());
+      // A bigint is a string too, which keeps every digit
+      append_string(out_, values.text(row));
       return;
-    default:
-      append_matrix(out, value.int_matrix());
+    case Kind::Bool:
+      out_ += (values.ints[row] != 0) ? "true" : "false";
+      return;
+    case Kind::Variant: {
+      // An object with the tag first, then the fields of its arm
+      const std::size_t arm = values.tags[row];
+      out_ += "{\"$tag\":";
+      append_string(out_, node.names[arm]);
+      fields(node.children[arm], values.rows[row], false);
+      out_ += '}';
       return;
     }
-  case Kind::Record:
-    out += '{';
-    append_fields(out, value, true);
-    out += '}';
-    return;
+    case Kind::Array:
+      out_ += '[';
+      elements(node.children.front(), values.offsets[row],
+               values.offsets[row + 1]);
+      out_ += ']';
+      return;
+    case Kind::Matrix:
+      matrix(node.children.front(), values.shapes[row], values.offsets[row]);
+      return;
+    case Kind::Record:
+      out_ += '{';
+      fields(column, row, true);
+      out_ += '}';
+      return;
+    }
   }
+
+private:
+  /// Return whether the value at `row` of `column` is absent
+  [[nodiscard]] bool absent(std::size_t column, std::size_t row) const {
+    return columns_.node(column).may_be_absent &&
+           !columns_.columns[column].present[row];
+  }
+
+  /// Append the present fields of the record at `row` of `column`, each after
+  /// a comma unless `first`
+  void fields(std::size_t column, std::size_t row, bool first) {
+    const detail::SchemaNode &node = columns_.node(column);
+    for (std::size_t i = 0; i < node.names.size(); ++i) {
+      if (absent(node.children[i], row))
+        continue;
+      if (!first)
+        out_ += ',';
+      first = false;
+      append_string(out_, node.names[i]);
+      out_ += ':';
+      value(node.children[i], row);
+    }
+  }
+
+  /// Append the values of `column` from row `first` to before `last`, with
+  /// commas in between
+  void elements(std::size_t column, std::size_t first, std::size_t last) {
+    const detail::SchemaNode &node = columns_.node(column);
+    if ((node.kind == Kind::Int) && !node.may_be_absent) {
+      const detail::Seq<std::int64_t> &ints = columns_.columns[column].ints;
+      append_list(out_, first, last,
+                  [&](std::size_t i) { append_integer(out_, ints[i]); });
+    } else {
+      append_list(out_, first, last, [&](std::size_t i) { value(column, i); });
+    }
+  }
+
+  /// Append the matrix of `shape` whose cells are the values of `column` from
+  /// row `start`
+  void matrix(std::size_t column, detail::Shape shape, std::size_t start) {
+    out_ += "{\"shape\":[";
+    append_integer(out_, shape.rows);
+    out_ += ',';
+    append_integer(out_, shape.columns);
+    out_ += "],\"rows\":[";
+    append_list(out_, 0, shape.rows, [&](std::size_t i) {
+      const std::size_t first = start + (i * shape.columns);
+      out_ += '[';
+      elements(column, first, first + shape.columns);
+      out_ += ']';
+    });
+    out_ += "]}";
+  }
+
+  std::pmr::string &out_;
+  const detail::Columns &columns_;
+};
+
+/// Append the canonical JSON of the root record of `columns` to `out`
+void append_data(std::pmr::string &out, const detail::Columns &columns) {
+  ValueWriter(out, columns).value(0, 0);
 }
 
 /// Append the JSON of the instance key `key` to `out`
@@ -427,7 +438,7 @@ std::pmr::string Data::canonical_json() const {
   out += ",\"schema\":";
   append_schema(out, schema());
   out += ",\"data\":";
-  append_value(out, root());
+  append_data(out, impl_->columns);
   out += '}';
   return out;
 }
@@ -445,7 +456,7 @@ std::pmr::string Instances::canonical_json() const {
     if (!first)
       out += ',';
     first = false;
-    append_value(out, record.root());
+    append_data(out, *detail::DataAccess::columns(record.root()));
   }
   out += "]}";
   return out;

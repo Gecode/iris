@@ -299,7 +299,8 @@ void charges_scalars() {
   }
 }
 
-/// Bounds that a reader evaluates directly are charged and fail as others
+/// Bounds that a reader evaluates directly are charged and fail as others,
+/// once for all elements of an array
 void charges_plain_bounds() {
   constexpr std::uint64_t count = 100;
   const std::string input = "9\n" + repeat(count, "-5 ", "");
@@ -310,10 +311,9 @@ void charges_plain_bounds() {
         input);
   };
   const std::uint64_t unbounded = work("int");
-  check(work("-m..m") == unbounded + (3 * count), "the work of plain bounds");
-  check(work("-9..9") == unbounded + (2 * count), "the work of literal bounds");
-  check(work("-m..m + 0") == unbounded + (5 * count),
-        "the work of a computed bound");
+  check(work("-m..m") == unbounded + 3, "the work of plain bounds");
+  check(work("-9..9") == unbounded + 2, "the work of literal bounds");
+  check(work("-m..m + 0") == unbounded + 5, "the work of a computed bound");
   const auto overflow = iris::Spec::parse("m: int\nx: -m..\n", "bounds.iris")
                             .try_read_text("-9223372036854775808\n0\n");
   check(!overflow && (overflow.error().code() == iris::ErrorCode::EvalOverflow),

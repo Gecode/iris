@@ -124,6 +124,9 @@ private:
   /// The end of the bounded line, if reading is bounded to one
   std::optional<std::size_t> bound_;
   Line line_;
+  /// The last token found, which next_token finds again without a scan
+  /// while the cursor stays at its start
+  Bytes token_{};
   /// The offset up to which lines have been checked for UTF-8
   std::size_t validated_ = 0;
 };

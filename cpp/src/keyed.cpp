@@ -63,7 +63,7 @@ std::size_t Executor::keyed_rows(const PlanReader &reader) {
 
 std::size_t Executor::key_slot(const PlanReader &reader, std::size_t count,
                                const SlotRows &rows) {
-  const Evaluated key = bindings_.back();
+  const Evaluated key = bound(bindings_.back());
   const Bytes token = origins_[key.cell().column][key.cell().row].bytes;
   // The key minus the base, which wraps to no slot below the base
   const std::uint64_t offset = static_cast<std::uint64_t>(key.integer) -

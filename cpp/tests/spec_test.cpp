@@ -2002,6 +2002,85 @@ void loads_and_reads_files() {
   std::filesystem::remove_all(directory);
 }
 
+/// The JSON of what `source` reads from `input`, or the code and place of its
+/// error
+std::string outcome(const std::string &source, const std::string &input) {
+  const auto data = iris::Spec::parse(source, "spec.iris").try_read_text(input);
+  if (data)
+    return std::string(data->canonical_json());
+  const std::optional<iris::Span> &at = data.error().input_span();
+  return std::string(iris::code_name(data.error().code())) + " " +
+         (at ? std::to_string(at->start) + ".." + std::to_string(at->end)
+             : "nowhere");
+}
+
+/// The aggregates of stored ints agree with those of the same ints gathered
+/// from their arrays, on values and on where failures are
+void aggregates_stored_ints() {
+  std::string many;
+  for (int i = 0; i < 20; i++)
+    many += std::to_string(i) + " ";
+  const std::string max = "9223372036854775807";
+  for (const std::string &input :
+       {std::string("4 1 3 -2"), std::string("7"), std::string(),
+        std::string("5 6 5 6"), std::string("1 1"), max + " 1 -1",
+        max + " -1 1", many + "20", many + "3"})
+    for (const std::string_view statement :
+         {"r = sum(", "r = min(", "r = max(", "check distinct("}) {
+      const auto result = [&](std::string_view array) {
+        return outcome(
+            "xss: [1] line [] int\n" + std::string(statement) +
+                std::string(array) + ")" +
+                (statement.starts_with("check") ? " \"again\"\n" : "\n"),
+            input);
+      };
+      check(result("xss[0]") == result("flatten(xss)"),
+            std::string(statement) + ": " + input);
+    }
+  check(outcome("m: matrix[2, 3] int\nr = sum(m[1])\n", "1 2 3 4 5 6")
+            .contains("\"r\":15"),
+        "the sum of a row");
+  check(outcome("m: matrix[2, 3] int\ncheck distinct(m[1]) \"again\"\n",
+                "1 1 3 4 5 4") == "E-CHECK-FAILED 10..11",
+        "the repeated cell of a row");
+}
+
+/// Bounds at the ends of the range, and those that name an index
+void reads_within_bounds() {
+  const std::string least = "-9223372036854775808";
+  const std::string greatest = "9223372036854775807";
+  const auto fails = [](const std::string &source, const std::string &input) {
+    return outcome(source, input).starts_with("E-INPUT-BOUNDS");
+  };
+  check(fails("n: int\nx: 0..<n\n", least + " 0"), "nothing below the least");
+  check(fails("n: int\nx: 0..<n\n", "0 0"), "an empty range");
+  check(!fails("n: int\nx: int\ny: ..<n\n", greatest + " 0 1"),
+        "below the greatest");
+  check(fails("n: int\ny: ..<n\n", greatest + " " + greatest),
+        "the greatest itself");
+  check(!fails("xs: [3 as i] 0..i\n", "0 1 2"), "bounds that name the index");
+  check(fails("xs: [3 as i] 0..i\n", "0 2 2"), "an index that bounds");
+  check(fails("n: int\nxs: [] 0..n\n", "3 1 2 3 4"), "a later element");
+}
+
+/// What a condition finds is the token that the next reader takes, whatever
+/// the bytes of the line
+void reads_the_token_that_ended_a_list() {
+  check(outcome("xs: [until 0] int\ny: word\n", "1 2 0 åä€\n")
+            .contains("\"y\":\"åä€\""),
+        "after a sentinel");
+  check(outcome("ls: [until blank] line { a: int, r: rest }\nx: int\n",
+                "1 en rätt lång rad\n2 a longer line of ASCII\n\n7\n")
+            .contains("\"x\":7"),
+        "after a blank line");
+  check(outcome("xs: [] word\n", "abcdefg \xff\n")
+            .starts_with("E-INPUT-UTF8 8..9"),
+        "invalid UTF-8 after ASCII");
+  check(outcome("xs: [] word\n", "abcdefghijklmnop\nabcdefg\n\xff")
+            .starts_with("E-INPUT-UTF8 25..26"),
+        "invalid UTF-8 on a later line");
+}
+
 } // namespace
 
 int main() {
@@ -2060,6 +2139,9 @@ int main() {
     finds_labels_among_many();
     stops_deep_nesting();
     loads_and_reads_files();
+    aggregates_stored_ints();
+    reads_within_bounds();
+    reads_the_token_that_ended_a_list();
   } catch (const std::exception &error) {
     std::cerr << "unexpected exception: " << error.what() << '\n';
     return EXIT_FAILURE;

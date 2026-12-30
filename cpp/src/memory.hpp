@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <concepts>
@@ -123,6 +124,14 @@ private:
 
 /// Growable array
 template <class T> using Seq = std::vector<T, Allocator<T>>;
+
+/// Make room for `count` more elements in `elements`. Unlike a call of
+/// reserve for each of many short runs, this keeps the growth geometric.
+template <class T> void reserve_more(Seq<T> &elements, std::size_t count) {
+  const std::size_t needed = elements.size() + count;
+  if (needed > elements.capacity())
+    elements.reserve(std::max(needed, 2 * elements.capacity()));
+}
 
 /// Ordered map, which finds a key in logarithmic time for any keys that a
 /// reader spec chooses

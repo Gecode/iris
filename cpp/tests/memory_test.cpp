@@ -724,8 +724,7 @@ name = label
   check(memory.outstanding() == 0, "all memory of dzn returned");
 }
 
-/// dzn is written from the columns: its text is shorter than the column of
-/// values, and nothing else grows with the data
+/// dzn is written from the columns: nothing but its text grows with the data
 void writes_dzn_from_columns() {
   std::string input;
   for (std::size_t i = 0; i < 20000; i++)
@@ -738,7 +737,8 @@ void writes_dzn_from_columns() {
   const std::size_t largest = memory.largest();
   const std::pmr::string dzn = data.dzn();
   check(dzn.contains("rows_x = [5, 5, "), "the column of a record");
-  check(memory.largest() == largest, "no list of the values of a column");
+  check(memory.largest() <= std::max(largest, dzn.capacity() + 1),
+        "no list of the values of a column");
 }
 
 } // namespace

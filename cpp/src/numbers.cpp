@@ -66,6 +66,17 @@ std::optional<std::int64_t> parse_int(std::string_view t) {
   if (!digits || digits->empty())
     return std::nullopt;
   std::int64_t v = 0;
+  // Eighteen digits cannot overflow
+  const bool negative = digits->front() == '-';
+  if (const std::string_view plain = digits->substr(negative ? 1 : 0);
+      !plain.empty() && (plain.size() <= 18)) {
+    for (const char c : plain) {
+      if (!is_digit(c))
+        return std::nullopt;
+      v = (10 * v) + (c - '0');
+    }
+    return negative ? -v : v;
+  }
   const auto [end, ec] =
       std::from_chars(digits->data(), digits->data() + digits->size(), v);
   if ((ec != std::errc()) || (end != digits->data() + digits->size()))

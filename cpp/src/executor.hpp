@@ -17,9 +17,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <utility>
 #include <variant>
@@ -78,6 +80,10 @@ struct Evaluated {
   }
 };
 
+/// A binding in scope: the place of a stored value, which a use resolves, or
+/// a value that is not stored or that a condition locates
+using Binding = std::variant<Cell, Evaluated>;
+
 /// How a copy keeps the inputs of the values it copies
 enum class CopyMode {
   Alias, ///< A computed field: each value keeps the path and input of the
@@ -114,10 +120,9 @@ struct RecordStart {
   }
 };
 
-/// One evaluated end of a numeric range: an int, the canonical text of a
-/// bigint for a bigint reader, or a float for a float reader
+/// One evaluated end of a numeric range: the canonical text of a bigint for
+/// a bigint reader, or a float for a float reader
 struct Limit {
-  std::int64_t integer = 0;
   double number = 0.0;
   String digits{};
   bool exclusive = false;
@@ -126,16 +131,18 @@ struct Limit {
 /// The evaluated bounds and adjustment of a numeric reader. The bounds of
 /// a decimal bound its scaled int.
 struct Limits {
+  /// The least and the greatest int that an int or decimal reader accepts,
+  /// of which the least is the greater one when it accepts none
+  std::int64_t least = std::numeric_limits<std::int64_t>::min();
+  std::int64_t greatest = std::numeric_limits<std::int64_t>::max();
+  /// The bounds of a bigint or float reader
   std::optional<Limit> lower{};
   std::optional<Limit> upper{};
   std::optional<std::int64_t> adjustment{};
 
   /// Return whether the bounds admit `value`
   [[nodiscard]] bool admits(std::int64_t value) const {
-    return (!lower || (lower->exclusive ? (value > lower->integer)
-                                        : (value >= lower->integer))) &&
-           (!upper || (upper->exclusive ? (value < upper->integer)
-                                        : (value <= upper->integer)));
+    return (least <= value) && (value <= greatest);
   }
   [[nodiscard]] bool admits(double value) const {
     return (!lower || (lower->exclusive ? (value > lower->number)
@@ -152,15 +159,15 @@ struct Limits {
  * The execution of a plan on one input (spec/1.0/reading.md)
  *
  * Readers write their values to the columns of their schema nodes as they
- * read them; no count reserves storage. Each scope level of the plan has a
- * frame of bindings while it is read: a block, the index of an element, a
- * pattern, the inside of a line statement and the binder of a quantifier.
- * A reader spec with instances reads its prefix once and then the body of
- * `instances` for each instance, which the next one clears after the sink
- * has taken it. Statements, repetition, matrices, keyed rows and conditionals,
- * choices, sections, copies and expressions are in execute.cpp, repeat.cpp,
- * matrix.cpp, keyed.cpp, choice.cpp, sections.cpp, copy.cpp and
- * evaluate.cpp.
+ * read them; a count reserves no more storage than the rest of the input
+ * could fill. Each scope level of the plan has a frame of bindings while it is
+ * read: a block, the index of an element, a pattern, the inside of a line
+ * statement and the binder of a quantifier. A reader spec with instances reads
+ * its prefix once and then the body of `instances` for each instance, which the
+ * next one clears after the sink has taken it. Statements, repetition,
+ * matrices, keyed rows and conditionals, choices, sections, copies and
+ * expressions are in execute.cpp, repeat.cpp, matrix.cpp, keyed.cpp,
+ * choice.cpp, sections.cpp, copy.cpp and evaluate.cpp.
  */
 class Executor {
 public:
@@ -218,6 +225,8 @@ private:
   void statement(const PlanStmt &statement);
   /// Bind the value at `cell` in the innermost frame
   void bind(Cell cell);
+  /// Return the binding of the value at `cell`
+  [[nodiscard]] Binding binding(Cell cell) const;
   void read(const PlanStmt &statement);
   void compute(const PlanStmt &statement);
   void let(const PlanStmt &statement);
@@ -258,7 +267,14 @@ private:
    * Scalars (execute.cpp)
    */
 
-  std::size_t scalar(const PlanReader &reader);
+  std::size_t scalar(const PlanReader &reader) {
+    std::optional<Limits> limits;
+    return scalar(reader, limits);
+  }
+  /// Read the scalar `reader` within `limits`, which the first of several
+  /// reads evaluates for all of them, when nothing that its bounds name
+  /// changes in between
+  std::size_t scalar(const PlanReader &reader, std::optional<Limits> &limits);
   /// Read the rest of the bounded line as an array of its Unicode scalar
   /// values and return its row
   std::size_t chars(const PlanReader &reader);
@@ -307,10 +323,18 @@ private:
    */
 
   std::size_t repeat(const PlanReader &reader);
+  /// Reserve room for `count` more values of the column `column`, or for the
+  /// fields of as many records, but only for as many as the rest of the
+  /// input could hold, at two bytes for each value or field. Short arrays
+  /// grow their column as they fill it.
+  void reserve(std::size_t column, std::size_t count);
   /// Bind the index `at` of an element in a frame of its own
   void bind_index(std::size_t at);
-  /// Read element `at` of the repetition `reader`
-  void element(const PlanReader &reader, std::size_t at);
+  /// Read element `at` of the repetition `reader`. The first scalar element
+  /// evaluates the `limits` of all of them, unless the index of an element
+  /// can change them.
+  void element(const PlanReader &reader, std::size_t at,
+               std::optional<Limits> &limits);
   /// Read the count of a repetition with the integer reader `reader`
   std::size_t read_count(const PlanReader &reader);
   /// Return whether another element or instance follows, which starts
@@ -322,7 +346,8 @@ private:
   bool blank_delimiter(const PlanReader &reader);
   /// Read element `at` of a sentinel list, or consume its sentinel and
   /// return true
-  bool sentinel(const PlanReader &reader, std::size_t at);
+  bool sentinel(const PlanReader &reader, std::size_t at,
+                std::optional<Limits> &limits);
 
   /*
    * Matrices (matrix.cpp)
@@ -334,9 +359,12 @@ private:
   std::size_t dimension(const PlanExpr &expr);
   /// Read one row of `columns` cells within the row boundary of the matrix
   /// `reader`
-  void matrix_row(const PlanReader &reader, std::size_t columns);
-  /// Read `columns` cells with the cell reader of the matrix `reader`
-  void cells(const PlanReader &reader, std::size_t columns);
+  void matrix_row(const PlanReader &reader, std::size_t columns,
+                  std::optional<Limits> &limits);
+  /// Read `columns` cells with the cell reader of the matrix `reader`, whose
+  /// first cell evaluates the `limits` of all of them
+  void cells(const PlanReader &reader, std::size_t columns,
+             std::optional<Limits> &limits);
   /// Return the cell order that the layout of the matrix `reader` names
   /// for `rows` by `columns` cells
   CellOrder cell_order(const PlanReader &reader, std::size_t rows,
@@ -521,6 +549,8 @@ private:
   [[nodiscard]] std::string_view text_of(const Evaluated &value) const;
   /// Return the value at `cell`: absent, or present
   [[nodiscard]] Evaluated resolve(Cell cell) const;
+  /// Return the value of `binding`
+  [[nodiscard]] Evaluated bound(const Binding &binding) const;
   /// Return field `field` of a record value, of each element of an array
   /// or of an absent value
   [[nodiscard]] Evaluated field(Evaluated value, std::size_t field) const;
@@ -597,6 +627,10 @@ private:
   /// since `mark` after those it has, and forget every subscript since
   /// `mark`
   void subscripted(Evaluated &value, std::size_t mark);
+  /// Return the ints of the stored `array` when a column holds them side by
+  /// side and all are present
+  [[nodiscard]] std::optional<std::span<const std::int64_t>>
+  stored_ints(const Evaluated &array) const;
   Evaluated distinct(const Evaluated &array, Operand operand, Bytes range);
   Evaluated flatten(const PlanExpr &expr);
   /// Return the present elements of `array`, whose elements are optional
@@ -659,7 +693,7 @@ private:
   /// The origin of each value of a kept column
   Seq<Origins> origins_;
   /// The values of the bindings in scope, and where each frame starts
-  Seq<Evaluated> bindings_;
+  Seq<Binding> bindings_;
   Seq<std::size_t> frames_;
   /// The scope levels of the quantifiers being evaluated, innermost last
   Seq<std::size_t> binders_;

@@ -83,6 +83,9 @@ public:
     }
   }
 
+  /// Make room for `rows` more origins
+  void reserve(std::size_t rows) { reserve_more(packed_, rows); }
+
   void push_back(const Origin &origin) { packed_.push_back(pack(origin)); }
 
   /// Replace the origin of the value at `row`

@@ -23,6 +23,32 @@ Columns::Columns(std::shared_ptr<const SchemaTable> table)
       columns[i].offsets.push_back(0);
 }
 
+void Columns::reserve(std::size_t column, std::size_t rows) {
+  Column &values = columns[column];
+  const SchemaNode &node = this->node(column);
+  switch (node.kind) {
+  case Kind::Int:
+  case Kind::Bool:
+    reserve_more(values.ints, rows);
+    break;
+  case Kind::Float:
+    reserve_more(values.floats, rows);
+    break;
+  case Kind::Array:
+  case Kind::Matrix:
+  case Kind::String:
+  case Kind::BigInt:
+    reserve_more(values.offsets, rows);
+    break;
+  case Kind::Variant:
+    reserve_more(values.tags, rows);
+    reserve_more(values.rows, rows);
+    break;
+  case Kind::Record:
+    break;
+  }
+}
+
 void Columns::clear(std::size_t column) {
   Column &values = columns[column];
   values.ints.clear();
