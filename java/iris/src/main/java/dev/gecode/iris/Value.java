@@ -474,6 +474,15 @@ public sealed interface Value
       return start() + index;
     }
 
+    /** Returns element {@code index}, which must be of {@code kind}, described as {@code what}. */
+    private <V extends Value> V element(Class<V> kind, int index, String what) {
+      Value value = get(index);
+      if (kind.isInstance(value)) {
+        return kind.cast(value);
+      }
+      throw mismatch(value, "[" + index + "]", what);
+    }
+
     /**
      * Returns element {@code index}.
      *
@@ -505,7 +514,7 @@ public sealed interface Value
      * @throws IllegalStateException if the elements are not ints, or one is absent
      */
     public long getLong(int index) {
-      return asInt(get(index), "[" + index + "]").value();
+      return element(IntValue.class, index, "an int").value();
     }
 
     /**
@@ -533,7 +542,7 @@ public sealed interface Value
      * @throws IllegalStateException if the elements are not bigints, or one is absent
      */
     public BigInteger getBigInteger(int index) {
-      return asBigInt(get(index), "[" + index + "]").value();
+      return element(BigIntValue.class, index, "a bigint").value();
     }
 
     /**
@@ -545,7 +554,7 @@ public sealed interface Value
      * @throws IllegalStateException if the elements are not floats, or one is absent
      */
     public double getDouble(int index) {
-      return asFloat(get(index), "[" + index + "]").value();
+      return element(FloatValue.class, index, "a float").value();
     }
 
     /**
@@ -557,7 +566,7 @@ public sealed interface Value
      * @throws IllegalStateException if the elements are not bools, or one is absent
      */
     public boolean getBoolean(int index) {
-      return asBool(get(index), "[" + index + "]").value();
+      return element(BoolValue.class, index, "a bool").value();
     }
 
     /**
@@ -569,7 +578,7 @@ public sealed interface Value
      * @throws IllegalStateException if the elements are not strings, or one is absent
      */
     public String getString(int index) {
-      return asString(get(index), "[" + index + "]").value();
+      return element(StringValue.class, index, "a string").value();
     }
 
     /**
@@ -581,7 +590,7 @@ public sealed interface Value
      * @throws IllegalStateException if the elements are not records, or one is absent
      */
     public RecordValue getRecord(int index) {
-      return asRecord(get(index), "[" + index + "]");
+      return element(RecordValue.class, index, "a record");
     }
 
     /**
@@ -593,7 +602,7 @@ public sealed interface Value
      * @throws IllegalStateException if the elements are not variants, or one is absent
      */
     public VariantValue getVariant(int index) {
-      return asVariant(get(index), "[" + index + "]");
+      return element(VariantValue.class, index, "a variant");
     }
 
     /**
@@ -605,7 +614,7 @@ public sealed interface Value
      * @throws IllegalStateException if the elements are not arrays, or one is absent
      */
     public ArrayValue getArray(int index) {
-      return asArray(get(index), "[" + index + "]");
+      return element(ArrayValue.class, index, "an array");
     }
 
     /**
@@ -617,7 +626,7 @@ public sealed interface Value
      * @throws IllegalStateException if the elements are not matrices, or one is absent
      */
     public MatrixValue getMatrix(int index) {
-      return asMatrix(get(index), "[" + index + "]");
+      return element(MatrixValue.class, index, "a matrix");
     }
 
     /**
