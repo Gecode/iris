@@ -16,30 +16,38 @@ import dev.gecode.iris.build.TrackCaller
 import dev.gecode.iris.build.ValueKind
 
 /**
+ * What stands between the label of an arm and its block: a [ReaderOpening], or [keyed] over a
+ * range. The block has the statements of [S].
+ *
+ * @see SectionsScope.arm
+ */
+@TrackCaller
+public sealed class ArmOpening<S : Scope> {
+    internal abstract fun payload(body: S.() -> Unit): Payload<ValueKind.Record>
+}
+
+/**
  * The part of a reader before its block, as [array], [line], [choice] and [keyed] make it. The
  * block has the statements of [S].
  *
  * @see StatementScope.read
  */
 @TrackCaller
-public sealed class ReaderOpening<S : Scope> {
+public sealed class ReaderOpening<S : Scope> : ArmOpening<S>() {
     internal abstract fun reader(body: S.() -> Unit): Reader<ValueKind.Record>
+
+    override fun payload(body: S.() -> Unit): Payload<ValueKind.Record> = reader(body)
+}
+
+private class KeyedOpening(val keys: IntRange) : ArmOpening<StatementScope>() {
+    override fun payload(body: StatementScope.() -> Unit): Payload<ValueKind.Record> =
+        Iris.keyed(keys, statements(body))
 }
 
 private class Closed<S : Scope>(val make: (S.() -> Unit) -> Reader<ValueKind.Record>) :
     ReaderOpening<S>() {
     override fun reader(body: S.() -> Unit): Reader<ValueKind.Record> = make(body)
 }
-
-/**
- * What stands between the label of an arm and its block, as [keyed] over a range makes it. The
- * block has the statements of [S].
- *
- * @see SectionsScope.arm
- */
-@TrackCaller
-public class ArmOpening<S : Scope>
-internal constructor(internal val payload: (S.() -> Unit) -> Payload<ValueKind.Record>)
 
 /**
  * Arrays and lines before a block, from the outside in: `array(n).line()` is `[n] line { ... }`,
@@ -209,6 +217,4 @@ public fun keyed(count: Long, by: IntField<*>, from: Long): ReaderOpening<Statem
     outermost.keyed(count, by, from)
 
 /** The payload of an arm whose sections each carry a key: `"LABEL" keyed 1..n of { ... }`. */
-public fun keyed(keys: IntRange): ArmOpening<StatementScope> = ArmOpening {
-    Iris.keyed(keys, statements(it))
-}
+public fun keyed(keys: IntRange): ArmOpening<StatementScope> = KeyedOpening(keys)

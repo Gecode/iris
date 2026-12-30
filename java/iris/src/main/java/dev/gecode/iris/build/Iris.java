@@ -1870,7 +1870,7 @@ public final class Iris {
         block.text(marker);
         block.expression(defaulted.value, level, site);
       }
-      case Payload.Keyed<?>(IntRange keys, Payload<?> element) -> {
+      case Payload.Keyed<?>(IntRange keys, KeyedPayload<?> element) -> {
         block.text("keyed ");
         keys.body.write(block, place, site);
         block.text(" of ");
@@ -1924,9 +1924,9 @@ public final class Iris {
    *
    * @param <K> the kind of value it reads
    * @param keys the numbers, with both bounds
-   * @param payload reads what follows the number
+   * @param payload reads what follows the number on the line of the label
    */
-  public static <K extends ValueKind> Payload<K> keyed(IntRange keys, ScalarPayload<K> payload) {
+  public static <K extends ValueKind> Payload<K> keyed(IntRange keys, KeyedPayload<K> payload) {
     return new Payload.Keyed<>(keys, payload);
   }
 

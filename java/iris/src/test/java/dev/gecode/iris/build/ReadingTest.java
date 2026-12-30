@@ -369,6 +369,27 @@ class ReadingTest {
    * The text that the next test builds. The builder of each language has the test, with the same
    * text.
    */
+  @Test
+  void armsThatReadTheRestOfTheLabelLineGiveTheirHandles() {
+    var size = int1("size");
+    var w = int2("boxes.w");
+    var slot = optionalString2("slot");
+    Runnable arms =
+        () -> {
+          arm(size, "SIZE", array(2, intType()));
+          arm(record2("boxes"), "BOX", many(), openArray(() -> read(w, intType())));
+          discardArm("SKIP", array(2, intType()));
+          arm(slot, "SLOT", keyed(range(1, 2), array(2, word())));
+        };
+    Data data =
+        spec(() -> sections(untilEof(), arms))
+            .read("SIZE 3 4\nBOX 1 2\nBOX\nSKIP 1 2\nSLOT 2 a b\n");
+    assertArrayEquals(new long[] {3, 4}, data.get(size));
+    assertArrayEquals(new long[] {1, 2}, data.get(w).getFirst());
+    assertArrayEquals(new long[] {}, data.get(w).getLast());
+    assertEquals(Arrays.asList(null, List.of("a", "b")), data.get(slot));
+  }
+
   private static final String SECTION_PRESENCE =
       """
       rows: [3] choice {

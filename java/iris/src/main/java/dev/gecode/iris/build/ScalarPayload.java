@@ -5,5 +5,5 @@ package dev.gecode.iris.build;
  *
  * @param <K> the kind of value it reads
  */
-public sealed interface ScalarPayload<K extends ValueKind> extends Payload<K>
+public sealed interface ScalarPayload<K extends ValueKind> extends KeyedPayload<K>
     permits Scalar, Defaulted {}

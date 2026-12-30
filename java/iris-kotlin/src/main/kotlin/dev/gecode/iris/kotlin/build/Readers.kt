@@ -22,6 +22,7 @@ import dev.gecode.iris.build.IntOperand
 import dev.gecode.iris.build.IntRange
 import dev.gecode.iris.build.IntScalar
 import dev.gecode.iris.build.Iris
+import dev.gecode.iris.build.KeyedPayload
 import dev.gecode.iris.build.Labels
 import dev.gecode.iris.build.Layout
 import dev.gecode.iris.build.MatrixReader
@@ -31,7 +32,6 @@ import dev.gecode.iris.build.Pattern
 import dev.gecode.iris.build.Payload
 import dev.gecode.iris.build.Reader
 import dev.gecode.iris.build.Scalar
-import dev.gecode.iris.build.ScalarPayload
 import dev.gecode.iris.build.TrackCaller
 import dev.gecode.iris.build.Until
 import dev.gecode.iris.build.ValueKind
@@ -479,7 +479,7 @@ public fun many(): Occurs = Iris.many()
 public fun requiredWhen(condition: BoolOperand): Occurs = Iris.requiredWhen(condition)
 
 /** The payload of sections that each carry a key: `"LABEL" keyed 1..n of reader`. */
-public fun <K : ValueKind> keyed(keys: IntRange, payload: ScalarPayload<K>): Payload<K> =
+public fun <K : ValueKind> keyed(keys: IntRange, payload: KeyedPayload<K>): Payload<K> =
     Iris.keyed(keys, payload)
 
 /** The payload of sections that each carry a key and a record. */

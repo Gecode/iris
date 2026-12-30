@@ -12,7 +12,7 @@ import dev.gecode.iris.build.Block.Place;
  *
  * @param <K> the kind of value it reads, at any depth
  */
-public sealed class Reader<K extends ValueKind> implements Payload<K>
+public sealed class Reader<K extends ValueKind> implements KeyedPayload<K>
     permits Scalar, Chars, MatrixReader {
   /** Writes a reader into {@code block}; the fields of the blocks in it belong to {@code place}. */
   interface Body {

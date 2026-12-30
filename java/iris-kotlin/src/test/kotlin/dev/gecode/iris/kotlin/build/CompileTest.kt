@@ -165,15 +165,6 @@ class CompileTest {
         assertStatementFails("read(variantField(\"v\"), choice()) { check(n == n) }", message)
     }
 
-    /** `label: after [n] line { ... }`: the language wants `after` before an opening. */
-    @Test
-    fun anArmTakesAnOpeningOnlyAfterAfter() {
-        assertStatementFails(
-            "sections(untilEof()) { arm(record1(\"r\"), \"R\", array(2).line()) {} }",
-            "none of the following candidates is applicable",
-        )
-    }
-
     /** `label: after "R" int default 1`: a reader without a default follows `after`. */
     @Test
     fun anArmTakesOnlyAReaderAfterAfter() {

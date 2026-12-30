@@ -427,6 +427,57 @@ class PrintingTest {
         });
   }
 
+  /** Without {@code after} an arm takes every reader for the rest of the label's line. */
+  @Test
+  void armsThatReadTheRestOfTheLabelLine() {
+    prints(
+        """
+        type Pair = [2] int
+        sections until eof {
+          size: "SIZE" [2] int
+          many boxes: "BOX" [] {
+            w: int
+          }
+          optional move: "MOVE" choice {
+            "go" => go {}
+          }
+          grid: "GRID" matrix[1, 2] int
+          title: "TITLE" raw
+          slot: "SLOT" keyed 1..2 of Pair
+          row: "ROW" keyed 1..2 of [2] int
+          _: "SKIP" [2] int
+          _: "OLD" keyed 1..2 of [2] int
+          _: "OLDER" keyed 1..2 of int default 0
+        }
+        """,
+        () -> {
+          Reader<ValueKind.Int> pair = defineType("Pair", array(2, intType()));
+          Reader<ValueKind.Int> two = array(2, intType());
+          Runnable arms =
+              () -> {
+                arm(int1("size"), "SIZE", two);
+                arm(
+                    record2("boxes"),
+                    "BOX",
+                    many(),
+                    openArray(() -> read(int2("boxes.w"), intType())));
+                arm(
+                    optional(variantField("move")),
+                    "MOVE",
+                    optional(),
+                    choice(() -> when("go", "go", () -> {})));
+                arm(intMatrixField("grid"), "GRID", matrix(1, 2, intType()));
+                arm(stringField("title"), "TITLE", raw());
+                arm(optionalInt2("slot"), "SLOT", keyed(range(1, 2), pair));
+                arm(optionalInt2("row"), "ROW", keyed(range(1, 2), two));
+                discardArm("SKIP", two);
+                discardArm("OLD", keyed(range(1, 2), two));
+                discardArm("OLDER", keyed(range(1, 2), intType().withDefault(0)));
+              };
+          sections(untilEof(), arms);
+        });
+  }
+
   /** A statement, an arm, a line and an array take the body of a record without {@code block}. */
   @Test
   void aBodyStandsForTheReaderOfARecord() {

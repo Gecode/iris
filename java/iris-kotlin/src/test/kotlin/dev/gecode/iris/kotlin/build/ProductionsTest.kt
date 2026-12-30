@@ -522,6 +522,58 @@ class ProductionsTest {
         }
     }
 
+    /** Without `after` an arm takes every opening for the rest of the label's line. */
+    @Test
+    fun armsThatReadTheRestOfTheLabelLine() {
+        prints(
+            """
+            sections until eof {
+              size: "SIZE" [2] int
+              many boxes: "BOX" [] {
+                w: int
+              }
+              move: "MOVE" | "GO" choice {
+                "go" => go {}
+              }
+              rows: "ROWS" [2 as i] {
+                x: 0..i
+              }
+              more: "MORE" | "ALSO" [2 as j] {
+                y: 0..j
+              }
+              slot: "SLOT" keyed 1..2 of [2] int
+              _: "SKIP" [2] {}
+              _: "OLD" [2 as k] {
+                _: 0..k
+              }
+              _: "OLDER" | "OLDEST" [2 as l] {
+                _: 0..l
+              }
+            }
+            """
+        ) {
+            sections(untilEof()) {
+                arm(int1("size"), "SIZE", array(2, int()))
+                arm(record2("boxes"), "BOX", openArray(), many()) { read(int2("boxes.w"), int()) }
+                arm(variantField("move"), labels("MOVE", "GO"), choice()) {
+                    whenToken("go", "go") {}
+                }
+                arm(record1("rows"), "ROWS", arrayIndexed(2, "i")) { i ->
+                    read(int1("rows.x"), 0..i)
+                }
+                arm(record1("more"), labels("MORE", "ALSO"), arrayIndexed(2, "j")) { j ->
+                    read(int1("more.y"), 0..j)
+                }
+                arm(optionalInt2("slot"), "SLOT", keyed(range(1, 2), array(2, int())))
+                discardArm("SKIP", array(2)) {}
+                discardArm("OLD", arrayIndexed(2, "k")) { k -> discard(0..k) }
+                discardArm(labels("OLDER", "OLDEST"), arrayIndexed(2, "l")) { l ->
+                    discard(0..l)
+                }
+            }
+        }
+    }
+
     @Test
     fun discardedArms() {
         prints(

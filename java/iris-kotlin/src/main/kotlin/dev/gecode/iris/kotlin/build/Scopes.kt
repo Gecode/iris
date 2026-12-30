@@ -398,6 +398,30 @@ public class SectionsScope internal constructor() : Scope() {
         arm(field, labels, opening.payload(body), occurs)
     }
 
+    /**
+     * Reads the records on the line of a label with their index: `field: "LABEL" [n as i] { ... }`.
+     */
+    public fun arm(
+        field: Entry<in ValueKind.Record, *, *>,
+        label: String,
+        opening: IndexedElements,
+        occurs: Occurs? = null,
+        body: StatementScope.(IntExpr) -> Unit,
+    ) {
+        arm(field, Iris.labels(label), opening.reader(body), occurs)
+    }
+
+    /** Reads the records on the line of one of [labels] with their index. */
+    public fun arm(
+        field: Entry<in ValueKind.Record, *, *>,
+        labels: Labels,
+        opening: IndexedElements,
+        occurs: Occurs? = null,
+        body: StatementScope.(IntExpr) -> Unit,
+    ) {
+        arm(field, labels, opening.reader(body), occurs)
+    }
+
     /** Reads the lines after a label into a field: `field: after "LABEL" reader`. */
     public fun <K : ValueKind> arm(
         field: Entry<K, *, *>,
@@ -495,6 +519,26 @@ public class SectionsScope internal constructor() : Scope() {
         body: S.() -> Unit,
     ) {
         discardArm(labels, opening.payload(body), occurs)
+    }
+
+    /** Reads the records on the line of a label with their index and does not keep them. */
+    public fun discardArm(
+        label: String,
+        opening: IndexedElements,
+        occurs: Occurs? = null,
+        body: StatementScope.(IntExpr) -> Unit,
+    ) {
+        discardArm(Iris.labels(label), opening.reader(body), occurs)
+    }
+
+    /** Reads the records on the line of one of [labels] with their index and does not keep them. */
+    public fun discardArm(
+        labels: Labels,
+        opening: IndexedElements,
+        occurs: Occurs? = null,
+        body: StatementScope.(IntExpr) -> Unit,
+    ) {
+        discardArm(labels, opening.reader(body), occurs)
     }
 
     /** Reads the lines after a label and does not keep them: `_: after "LABEL" reader`. */

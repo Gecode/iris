@@ -53,6 +53,10 @@
 - `after` marks the label of an arm, as in the text of the reader spec:
   `arm(rows, after("rows"), array(height, line(intType())))`. It used to wrap the
   reader. A default or `keyed` over a range after such a label does not compile.
+- Without `after` an arm of the Java and Kotlin builders takes every reader for
+  the rest of the label's line, and so does `keyed` over a range, whose
+  payload has the new type `KeyedPayload`. An arm of the Kotlin builder takes
+  the openings that `read` takes: `arm(boxes, "BOX", openArray()) { ... }`.
 - Kotlin's own `check(condition)` and `check(condition) { message }` do not
   compile inside a block of the Kotlin builder. They used to compare handles
   while the reader spec was built and to add nothing to it.

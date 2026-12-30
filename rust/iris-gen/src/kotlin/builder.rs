@@ -236,7 +236,7 @@ impl Writer {
         }
         arguments.extend(labels.into_iter().map(Argument::from));
         let occurs = arm.occurs.map(|occurs| Argument::from(self.node(occurs)));
-        let (opening, index, body) = match split_payload(arm.payload, arm.after) {
+        let (opening, index, body) = match split_payload(arm.payload) {
             Ok(payload) => payload,
             Err(payload) => {
                 arguments.push(self.node(payload).into());
@@ -678,31 +678,21 @@ enum PayloadOpening {
     Reader(Vec<(&'static str, Vec<tree::Node>)>),
 }
 
-/// `payload` without its block, if it has one that an arm can take, and the
-/// index that the block takes. Only an arm whose label is `after` takes arrays
-/// and lines around it.
+/// `payload` without its block, if it has one that an opening can hold, and
+/// the index that the block takes.
 fn split_payload(
     payload: tree::Node,
-    after: bool,
 ) -> Result<(PayloadOpening, Option<String>, Body), tree::Node> {
-    if after {
-        return split_block(payload)
-            .map(|split| (PayloadOpening::Reader(split.calls), split.index, split.body));
-    }
-    let tree::Node::Call(name, mut arguments) = payload else {
-        return Err(payload);
-    };
-    match (name, arguments.pop()) {
-        ("block", Some(tree::Node::Body(body))) => {
-            Ok((PayloadOpening::Reader(Vec::new()), None, body))
+    // `keyed` over a range has two operands, and rows by their number four.
+    match payload {
+        tree::Node::Call("keyed", arguments) if arguments.len() == 2 => {
+            match <[tree::Node; 2]>::try_from(arguments) {
+                Ok([keys, tree::Node::Body(body)]) => Ok((PayloadOpening::Keyed(keys), None, body)),
+                Ok(arguments) => Err(tree::Node::Call("keyed", arguments.into())),
+                Err(_) => unreachable!("two arguments"),
+            }
         }
-        ("keyed", Some(tree::Node::Body(body))) => {
-            let keys = arguments.pop().expect("the range of the keys");
-            Ok((PayloadOpening::Keyed(keys), None, body))
-        }
-        (_, last) => {
-            arguments.extend(last);
-            Err(tree::Node::Call(name, arguments))
-        }
+        payload => split_block(payload)
+            .map(|split| (PayloadOpening::Reader(split.calls), split.index, split.body)),
     }
 }
