@@ -1023,15 +1023,17 @@ with the view's handles as constants, a `specBuilder()` that returns the
 #### Friction in the format builders
 
 The thirteen hand-written builders in
-[`java/iris-examples`](../java/iris-examples/src/main/java/examples) showed
-these rough edges, and the trial of task v1-005 the last one. No proposal
-decides the builder's stability.
+[`java/iris-examples`](../java/iris-examples/src/main/java/examples) and the
+trial of task v1-005 showed rough edges, and each now has an answer in the API.
+`under("nodes")` gives the factories of handles below a path. `after("LABEL")`
+marks the label of an arm, where it stood around the reader. A line, an array, a
+statement and an arm take the body of a record without `block`. Error Prone
+reports a reader or an expression that nothing uses, through
+`@CheckReturnValue` on the package. A method of the importing class still hides
+the imported methods of its name; the Javadoc of `Iris` says so and names the
+way out, `Iris.decimal(1)`, since the statements need the static import.
 
-| Friction | Proposal |
-|---|---|
-| **`import static Iris.*`.** A method of the class hides every imported method of its name: a private `decimal(Data, IntField<Long>)` in `BuildBinpack` made `decimal(1)` a type error that names the private method. | Say so in the Javadoc of `Iris`, with the qualified call `Iris.decimal(1)` as the way out. The statements need the import, so there is no better default. |
-
-Five more were settled in task v1-005. A null handle, as a static field gives
+A null handle, as a static field gives
 that is declared below the spec, throws a `NullPointerException` that says to
 declare handles above it; a lazy constant removes the cause later.
 `Spec.source()` returns the text of a built or parsed spec. `RecordReader.read`

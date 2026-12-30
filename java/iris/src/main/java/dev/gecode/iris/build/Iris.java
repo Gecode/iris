@@ -57,6 +57,10 @@ import org.jspecify.annotations.Nullable;
  * <p>After {@code Data data = JOB_SHOP.read(input)}, {@code data.get(MACHINE)} gives the machines.
  * The same handles work with the data of every reader spec that gives their fields these types.
  *
+ * <p>A method of the importing class hides every imported method of its name, whatever its
+ * parameters: beside a method {@code decimal(Data, IntField<Long>)} of the class, {@code
+ * decimal(1)} is an error. Call {@code Iris.decimal(1)} there, or rename the method.
+ *
  * <p>A statement that cannot stand where it is, or that names something out of reach, throws a
  * {@link BuildException} at once. The language checks the rest when the reader spec is built. Every
  * error names the line of the statement in the program, also an error of a read.
