@@ -822,7 +822,9 @@ void Executor::note_read(std::size_t start) {
   RecordStart &record = records_.back();
   record.first_token = start;
   for (const Cell cell : record.computed)
-    origins_[cell.column][cell.row].bytes = {.start = start, .end = start};
+    origins_[cell.column].set(
+        cell.row,
+        {.kind = OriginKind::Start, .bytes = {.start = start, .end = start}});
   record.computed.clear();
 }
 

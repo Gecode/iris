@@ -508,7 +508,7 @@ std::optional<Cell> Executor::location_at(Cell cell) const {
   }
   if (!plan_.kept[cell.column] || (cell.row >= origins_[cell.column].size()))
     return cell;
-  const Origin &origin = origins_[cell.column][cell.row];
+  const Origin origin = origins_[cell.column][cell.row];
   switch (origin.kind) {
   case OriginKind::Value:
     return origin.cell;
@@ -1079,7 +1079,7 @@ Witness Executor::witness_of(Cell cell) const {
   if (cell.missing() != nullptr)
     return witness;
   while (plan_.kept[cell.column] && (cell.row < origins_[cell.column].size())) {
-    const Origin &origin = origins_[cell.column][cell.row];
+    const Origin origin = origins_[cell.column][cell.row];
     if (origin.kind == OriginKind::Value) {
       cell = origin.cell;
       continue;

@@ -165,7 +165,7 @@ void Executor::packed(const PlanReader &reader, std::size_t n,
     arrange(values.ints, std::int64_t{0});
   }
   if (plan_.kept[cells])
-    arrange(origins_[cells], Origin{});
+    arrange(origins_[cells].packed(), std::uint64_t{0});
 }
 
 void Executor::cells(const PlanReader &reader, std::size_t columns) {

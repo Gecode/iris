@@ -59,7 +59,7 @@ void Executor::placeholder(std::size_t column) {
   if (node.may_be_absent)
     values.present.push_back(false);
   if (plan_.kept[column])
-    origins_[column].emplace_back();
+    origins_[column].push_back({});
 }
 
 void Executor::copy(const Evaluated &value, std::size_t column, CopyMode mode,
@@ -217,7 +217,7 @@ Origin Executor::copied(std::optional<Cell> location, std::size_t column,
                          .bytes = {.start = *at, .end = *at}}
                 : Origin{};
     }
-    const Origin &origin = origins_[location->column][location->row];
+    const Origin origin = origins_[location->column][location->row];
     if (origin.kind == OriginKind::Value)
       return copied(origin.cell, column, mode);
     return origin;
@@ -254,7 +254,7 @@ std::optional<std::size_t> Executor::start(Cell cell) const {
   }
   if (!plan_.kept[cell.column] || (cell.row >= origins_[cell.column].size()))
     return std::nullopt;
-  const Origin &origin = origins_[cell.column][cell.row];
+  const Origin origin = origins_[cell.column][cell.row];
   switch (origin.kind) {
   case OriginKind::Token:
   case OriginKind::Start:

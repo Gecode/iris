@@ -426,6 +426,17 @@ void keeps_nothing_of_bounds() {
         "the count of a nested repetition");
 }
 
+/// The input of a value that a check reads takes no more memory than an int
+void packs_origins() {
+  std::string input;
+  for (std::size_t i = 0; i < 20000; i++)
+    input += "5 ";
+  const std::size_t plain = read_peak("xs: [20000] int\n", input);
+  const std::size_t checked =
+      read_peak("xs: [20000] int\ncheck sum(xs) > 0 \"empty\"\n", input);
+  check(checked < (2 * plain) + 4096, "the origins of a checked array");
+}
+
 /// The instances of a file of named lines of values
 constexpr std::string_view named_spec = R"(instances key name {
   line "{name:word}"
@@ -867,6 +878,7 @@ int main() {
     run("reads_wcnf_with_resource", reads_wcnf_with_resource);
     run("allocates_no_declared_count", allocates_no_declared_count);
     run("keeps_nothing_of_bounds", keeps_nothing_of_bounds);
+    run("packs_origins", packs_origins);
     run("accesses_without_allocating", accesses_without_allocating);
     run("accesses_handles_without_allocating",
         accesses_handles_without_allocating);

@@ -6,6 +6,7 @@
 #include "diagnostics.hpp"
 #include "execute.hpp"
 #include "memory.hpp"
+#include "origins.hpp"
 #include "plan.hpp"
 
 #include <iris/instances.hpp>
@@ -24,43 +25,6 @@
 #include <variant>
 
 namespace iris::detail {
-
-/// A value in a column, or a part of it that no column holds on its own: a
-/// row of the matrix at `row` of a matrix column, or the member that the
-/// selected arm of the variant at `row` of a variant column lacks
-struct Cell {
-  std::size_t column{};
-  std::size_t row{};
-  std::variant<std::monostate, std::size_t, const PlanPathStep *> part{};
-
-  /// Return the index of the row of a matrix, or a null pointer
-  [[nodiscard]] const std::size_t *matrix_row() const {
-    return std::get_if<std::size_t>(&part);
-  }
-  /// Return the step that selects the missing member, or a null pointer
-  [[nodiscard]] const PlanPathStep *missing() const {
-    const auto *step = std::get_if<const PlanPathStep *>(&part);
-    return (step == nullptr) ? nullptr : *step;
-  }
-
-  friend bool operator==(const Cell &, const Cell &) = default;
-};
-
-/// Where in the input a value of a kept column comes from
-enum class OriginKind {
-  None,  ///< Nowhere, such as an absent value or a settled default
-  Token, ///< The input `bytes` that a reader read
-  Start, ///< A record, array or matrix that starts at `bytes.start`, or a
-         ///< computed value of the record that starts there
-  Value, ///< A copy of the value at `cell`, whose path and input it keeps
-};
-
-/// The origin of a value of a kept column
-struct Origin {
-  OriginKind kind = OriginKind::None;
-  Bytes bytes{};
-  Cell cell{};
-};
 
 /// A field of a record, or a member of a variant when `member` is set,
 /// that each element of a projection selects
@@ -677,7 +641,7 @@ private:
   Cursor cursor_;
   Columns columns_;
   /// The origin of each value of a kept column
-  Seq<Seq<Origin>> origins_;
+  Seq<Origins> origins_;
   /// The values of the bindings in scope, and where each frame starts
   Seq<Evaluated> bindings_;
   Seq<std::size_t> frames_;

@@ -947,6 +947,23 @@ void evaluates_check_locations_on_failure() {
         "a location names a value");
 }
 
+/// The origin of a long token, whose length does not pack with its start, is
+/// kept whole, and so is that of a copy
+void locates_long_tokens() {
+  constexpr std::size_t length = 100000;
+  const std::string input = "1 " + std::string(length, 'a') + "\n";
+  for (const std::string_view source :
+       {"n: int\nw: word\ncheck w == \"b\" \"other\"\n",
+        "n: int\nw: word\nv = w\ncheck v == \"b\" \"other\"\n"}) {
+    const auto read = iris::Spec::parse(source).try_read_text(input);
+    check(!read && read.error().code() == iris::ErrorCode::CheckFailed &&
+              read.error().input_span() &&
+              (read.error().input_span()->start == 2) &&
+              (read.error().input_span()->end == 2 + length),
+          "the span of a long token");
+  }
+}
+
 void locates_witnesses() {
   // The size of a string selects the string
   const auto size = iris::Spec::parse("s: word\ncheck size(s) > 1 \"short\"\n")
@@ -1760,6 +1777,7 @@ int main() {
     reads_library_constants();
     keeps_earlier_results();
     locates_read_errors();
+    locates_long_tokens();
     rejects_parameters();
     stops_at_the_work_limit();
     stops_at_the_callers_limit();
