@@ -778,7 +778,9 @@ an arm outside `sections` does not compile, where Java throws. A labelled
 receiver, `this@irisSpec.read(...)`, passes the compiler and fails as a
 `BuildException` of kind `SCOPE` at its own line. A helper is an extension of
 `StatementScope`. `path(name)` puts a name below the open record, so that a
-helper reads the same fields in different records.
+helper reads the same fields in different records. A helper that takes a reader
+of one value names its type `IntReader`, `BigIntReader`, `FloatReader` or
+`StringReader`, aliases of the Java builder's `Scalar`.
 
 **Expressions.** `+ - * / %`, with a number on either side, prefix `-` and `!`
 are operators, `lo..hi` and `lo..<hi` are ranges of ints, bigints and floats,
@@ -811,7 +813,6 @@ purpose. No proposal decides the builder's stability.
 |---|---|
 | **Numbers alone make Kotlin's ranges.** `2..jobs` is an Iris range, but `1..36` is a `kotlin.ranges.IntRange` and no reader. `BuildSudoku` writes `range(1, 36)`, and `BuildTsplib` `floatRange(-1e9, 1e9)`. | Keep `range`, and name it in the KDoc of `rangeTo`. Overloads that take Kotlin's ranges would double the readers. |
 | **The star import.** ktfmt removes an explicit import of `rangeUntil` as unused, so a file that uses `..<` imports `dev.gecode.iris.kotlin.build.*`, which detekt's default rules report. Every builder here does, under an exception in the module's `detekt.yml`. | Nothing in the API: the defect is ktfmt's. The [README](../java/iris-kotlin/README.md) names both ways out. |
-| **Types from the Java package.** The argument of a helper is `count: Scalar<ValueKind.Int>` in `BuildTaillard`, which imports `Scalar` and `ValueKind` from `dev.gecode.iris.build`, beside the builder's star import. | Type aliases in `dev.gecode.iris.kotlin.build` for the types that helpers name, such as `typealias IntScalar = Scalar<ValueKind.Int>`. |
 | **Imports of operators.** Taking a `CatalogEntry` apart imports `component1`, `component2` and `component3`, and a property `by data` imports `getValue`. Nothing at the use names them. | Show the imports in the KDoc of each, as the examples do. |
 | **No records.** `BuildTsplib` and `BuildCvrplib` read into records in Java. In Kotlin, `spec.reader` takes a `@JvmRecord data class` only while every field is present and has the component's name: `@FieldPath` has the target `RECORD_COMPONENT`, which Kotlin rejects, and `val name: String?` leaves no annotation that `RecordReader` sees, so creating the reader fails. Both programs join the columns by hand, with a nullable step for each optional section. | Read data classes through their primary constructor, with Kotlin's own nullability, as the planned kotlinx.serialization route would. |
 | **Readers that no statement uses.** `atLeast(3)` on a line of its own compiles and adds nothing, as in Java. | Mark the readers and expressions with `@MustUseReturnValues` once Kotlin's check of unused return values is stable. |

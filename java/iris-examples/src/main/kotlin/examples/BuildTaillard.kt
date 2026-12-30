@@ -3,8 +3,6 @@ package examples
 import dev.gecode.iris.Selector
 import dev.gecode.iris.Spec
 import dev.gecode.iris.Value.MatrixValue
-import dev.gecode.iris.build.Scalar
-import dev.gecode.iris.build.ValueKind
 import dev.gecode.iris.kotlin.build.*
 import dev.gecode.iris.kotlin.component1
 import dev.gecode.iris.kotlin.component2
@@ -47,7 +45,7 @@ val taillard: Spec = irisSpec {
     }
 }
 
-private fun StatementScope.flowShop(count: Scalar<ValueKind.Int>) {
+private fun StatementScope.flowShop(count: IntReader) {
     readLine(
         "{} {} {} {} {}",
         capture(jobs, count),
@@ -60,7 +58,7 @@ private fun StatementScope.flowShop(count: Scalar<ValueKind.Int>) {
     read(durationByMachine, matrix(machines, jobs, atLeast(0)).strict())
 }
 
-private fun StatementScope.jobShop(count: Scalar<ValueKind.Int>) {
+private fun StatementScope.jobShop(count: IntReader) {
     readLine(
         "{} {} {} {} {} {}",
         capture(jobs, count),

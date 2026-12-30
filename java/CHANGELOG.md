@@ -38,6 +38,9 @@
 - Operators and comparisons of the Kotlin builder take an `Int` variable on
   either side of an operator and on the right of a comparison, and so does
   `lit`.
+- `IntReader`, `BigIntReader`, `FloatReader` and `StringReader` in
+  `dev.gecode.iris.kotlin.build` are aliases for the readers of one value that a
+  helper takes, such as `Scalar<ValueKind.Int>`.
 - The package of the Java builder has `@CheckReturnValue`, so Error Prone
   reports a reader, an expression or a handle that nothing uses, such as
   `array(3, intType());` without `read` around it.

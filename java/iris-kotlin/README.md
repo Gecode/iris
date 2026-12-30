@@ -249,7 +249,9 @@ declarations.
   `BuildException` at its own line.
 - **A helper is an extension** of `StatementScope`. `path(name)` puts a name
   below the open record, so that a helper reads the same fields in different
-  records.
+  records. `IntReader`, `BigIntReader`, `FloatReader` and `StringReader` are the
+  types of readers of one value, `count: IntReader` in place of the Java
+  builder's `Scalar<ValueKind.Int>`.
 - **Operators** are Kotlin's where Kotlin lets them build an expression:
   `+ - * / %`, prefix `-` and `!`, and `..` and `..<` for ranges of ints, bigints
   and floats. `lt le gt ge eq ne and or isTag` are infix functions. All of them

@@ -4,8 +4,6 @@ import dev.gecode.iris.IrisException
 import dev.gecode.iris.PathElement
 import dev.gecode.iris.Spec
 import dev.gecode.iris.build.Layout.Packing
-import dev.gecode.iris.build.Scalar
-import dev.gecode.iris.build.ValueKind
 import dev.gecode.iris.kotlin.build.*
 import kotlin.io.path.Path
 
@@ -88,7 +86,7 @@ val tsplib: Spec = irisSpec {
 }
 
 /** The line of a node: its number and its coordinates. */
-private fun StatementScope.point(points: Points, coordinate: Scalar<ValueKind.Float>) {
+private fun StatementScope.point(points: Points, coordinate: FloatReader) {
     read(points.id, int())
     read(points.x, coordinate)
     read(points.y, coordinate)

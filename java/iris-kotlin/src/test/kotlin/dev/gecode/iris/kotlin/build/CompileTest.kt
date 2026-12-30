@@ -55,6 +55,11 @@ class CompileTest {
         return Compilation(exitCode, messages.toString())
     }
 
+    private fun assertCompiles(body: String) {
+        val compilation = compile(body)
+        assertEquals(ExitCode.OK, compilation.exitCode, compilation.messages)
+    }
+
     private fun assertFails(body: String, message: String) {
         val compilation = compile(body)
         assertEquals(ExitCode.COMPILATION_ERROR, compilation.exitCode, compilation.messages)
@@ -100,6 +105,33 @@ class CompileTest {
         assertStatementFails("read(n, float())", "argument type mismatch")
         assertStatementFails("read(n, array(2)) {}", "argument type mismatch")
         assertStatementFails("compute(n, lit(1.5))", "FloatExpr")
+    }
+
+    @Test
+    fun helpersNameTheReadersThatTheyTake() {
+        val helper =
+            """
+            private fun StatementScope.values(
+                a: IntReader, b: BigIntReader, c: FloatReader, d: StringReader,
+            ) {
+                read(n, a)
+                read(bigintField("b"), b)
+                read(floatField("c"), c)
+                read(stringField("d"), d)
+            }
+
+            """
+                .trimIndent()
+        assertCompiles(
+            helper +
+                "private val s = irisSpec { values(0..n, bigint(), atLeastHalf(), oneOf(\"a\")) }\n" +
+                "private fun atLeastHalf(): FloatReader = floatAtLeast(0.5)"
+        )
+        assertFails(
+            helper +
+                "private val s = irisSpec { values(array(2, int()), bigint(), float(), word()) }",
+            "argument type mismatch",
+        )
     }
 
     @Test

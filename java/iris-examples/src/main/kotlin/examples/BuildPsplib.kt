@@ -6,8 +6,6 @@ import dev.gecode.iris.Spec
 import dev.gecode.iris.build.IntExpr
 import dev.gecode.iris.build.IntField
 import dev.gecode.iris.build.IntOperand
-import dev.gecode.iris.build.Scalar
-import dev.gecode.iris.build.ValueKind
 import dev.gecode.iris.kotlin.build.*
 import kotlin.io.path.Path
 
@@ -80,7 +78,7 @@ val psplib: Spec = irisSpec {
     lineOf("*")
 }
 
-private fun StatementScope.header(count: Scalar<ValueKind.Int>) {
+private fun StatementScope.header(count: IntReader) {
     lineOf("*")
     readLine("file with basedata : {}", capture(basedata, word()))
     readLine("initial value random generator : {}", capture(seed, int()))
@@ -95,7 +93,7 @@ private fun StatementScope.header(count: Scalar<ValueKind.Int>) {
     readLine("- doubly constrained : {} D", capture(doubly, count))
 }
 
-private fun StatementScope.project(count: Scalar<ValueKind.Int>) {
+private fun StatementScope.project(count: IntReader) {
     readLine("PROJECT INFORMATION:")
     readLine("pronr. #jobs rel.date duedate tardcost MPM-Time")
     readLine(

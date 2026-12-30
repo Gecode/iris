@@ -3,8 +3,6 @@ package examples
 import dev.gecode.iris.Data
 import dev.gecode.iris.Spec
 import dev.gecode.iris.Value.RecordValue
-import dev.gecode.iris.build.Scalar
-import dev.gecode.iris.build.ValueKind
 import dev.gecode.iris.kotlin.asBigInteger
 import dev.gecode.iris.kotlin.asBoolean
 import dev.gecode.iris.kotlin.asVariant
@@ -51,7 +49,7 @@ val wcnf: Spec = irisSpec {
     }
 }
 
-private fun StatementScope.legacy(weights: Scalar<ValueKind.BigInt>) {
+private fun StatementScope.legacy(weights: BigIntReader) {
     expect("wcnf")
     read(vars, atLeast(0))
     read(n, atLeast(0))
@@ -67,7 +65,7 @@ private fun StatementScope.legacy(weights: Scalar<ValueKind.BigInt>) {
     check(sum(weight) lt TOTAL_BOUND, "total weight too large")
 }
 
-private fun StatementScope.current(weights: Scalar<ValueKind.BigInt>) {
+private fun StatementScope.current(weights: BigIntReader) {
     read(clauses, openArray()) {
         read(cost, choice()) {
             whenToken("h", "hard") {}
