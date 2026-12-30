@@ -7,9 +7,8 @@ the 1.0 suite through preparation, reading, borrowed record access and Rust
 view generation. The `iris` command checks, reads, lists, formats and
 generates from 1.0 reader specs, with instance selection, read-all,
 libraries, parameters and finite limits; the
-[gecode-iris-cli README](iris-cli/README.md#reading-input) describes them.
-The live `iris list` has no `--dzn`, since Iris 1.0 gives catalog data no dzn
-form. The Rust spec builder, `iris gen builder --lang rust`,
+[gecode-iris-cli README](iris-cli/README.md) documents every command, option
+and exit status. The Rust spec builder, `iris gen builder --lang rust`,
 `iris gen --lang rust` and `iris!` build and generate Iris 1.0; their checks
 are in the [gecode-iris-build](iris-build/README.md),
 [gecode-iris-gen](iris-gen/README.md) and
@@ -26,10 +25,7 @@ validity, resolution, and conservative value facts;
 [gecode-iris-core](iris-core/README.md) reads scalar and array input, executes
 repeats, index statements, line operations and sections, evaluates expressions,
 and owns column data, canonical JSON, and dzn output;
-[gecode-iris-cli](iris-cli/README.md) provides `iris check SPEC`, `iris read SPEC
-FILE... [--summary|--json|--dzn] [--param NAME=VALUE]`, `iris list SPEC FILE...`,
-`iris fmt PATH...`, `iris conformance DRIVER [ROOTS...]`, `iris --version`, and
-the `iris-driver parse|read|catalog|dzn` conformance commands.
+[gecode-iris-cli](iris-cli/README.md) provides the `iris` command.
 The runner uses the [conformance protocol](../conformance/README.md) and has no
 dependency on implementation crates.
 
@@ -230,48 +226,27 @@ cargo run --locked -p gecode-iris-cli -- check path/to/spec.iris
 cargo test --locked -p iris-driver --test parse_conformance -- --nocapture
 ```
 
-The parse integration test loads the whole version tree and selects parse
-cases. The `read_conformance` test requires every discovered case in
-`conformance/cases/0.1` and `formats` to pass through `iris-driver`, with no
-exemptions. It prints counts by operation and area; new cases run automatically.
-Read and catalog enforce the idle and expression budgets in
-[Specification §10](../spec/0.1/10-work-budgets.md), with limits 2^20 and 2^20
-+ 16*N for the full original input byte length N. Equality succeeds; an excess
-charge immediately reports `E-BUDGET`. The allowances span every traversed
-instance, including deferred rejections, and restart for each operation.
-Rendering dzn consumes no language work budget.
+`parse_conformance` runs every parse case of `conformance/cases/1.0`.
+`read_conformance` requires the 272 cases of the steps in
+[docs/1.0-reader-cases.md](../docs/1.0-reader-cases.md) to pass without
+exemptions, and prints counts by operation and area.
 
-Read input and run the full conformance test:
+Read input, compare `iris` with the driver on every case, and run the
+conformance test:
 
 ```sh
 cargo run --locked -p gecode-iris-cli -- read path/to/spec.iris path/to/input.txt
-cargo run --locked -p gecode-iris-cli -- read path/to/spec.iris path/to/input.txt --summary
 cargo run --locked -p gecode-iris-cli -- read path/to/spec.iris path/to/input.txt --json
 cargo run --locked -p gecode-iris-cli -- read path/to/spec.iris path/to/input.txt --dzn
-cargo run --locked -p gecode-iris-cli -- list path/to/spec.iris path/to/input.txt --dzn
+cargo run --locked -p gecode-iris-cli -- list path/to/spec.iris path/to/input.txt --json
+cargo test --locked -p iris-driver --test cli -- --nocapture
 cargo test --locked -p iris-driver --test read_conformance -- --nocapture
 ```
 
-The read command defaults to `--summary`: each file has a header with its path
-and optional format name, followed by entry names, value types, scalar values,
-and array shapes. Shapes report the outer size, the second-level row-length
-range, and `x ...` for each deeper dimension, as Gecode does. Summary rendering
-is iterative and linear in stored data and output size. Choose `--json` for
-canonical JSON or `--dzn` for MiniZinc data; output options are mutually
-exclusive. Multiple files concatenate their output, buffered until every file
-has been read successfully. Repeated `--param NAME=VALUE` options preserve exact
-strings and let later values replace earlier values for the same key.
-`iris list SPEC FILE...` lists counts, usable names, and first rejection summaries in Gecode's
-`-list` format. Parameters retain exact strings; defaults execute even when
-overridden. `iris list --dzn` renders catalog data instead of the listing.
-Driver `dzn` reads and renders one input; `catalog --format dzn` catalogs and
-renders it. Both use the public `Data::write_dzn` API; `to_dzn` returns a
-buffered byte vector like `to_json`.
-
-`iris --version` prints the package version and supported language versions.
-`read`, `list`, and `check` exit 0 on success, 1 for language, file, or resource
-errors, and 2 for usage errors. `iris lsp` starts the stdio language server;
-transport failures exit 1 and invalid arguments exit 2.
+The [CLI README](iris-cli/README.md) documents every command, option, output
+and exit status, and the
+[driver protocol](../conformance/README.md#driver-protocol) the requests that
+`iris-driver` answers.
 
 Format reader specs in place, preview changes, or format standard input:
 
@@ -317,8 +292,7 @@ passes, and 2 for configuration, case-loading, or zero-selection errors.
 Run the full Rust driver suite with the standalone runner after the workspace build:
 
 ```sh
-cargo run --locked -p gecode-iris-conformance -- run --driver "\"$PWD/target/debug/iris-driver\"" ../conformance/cases/0.1
-cargo run --locked -p gecode-iris-conformance -- run --version 1.0 --driver "\"$PWD/target/debug/iris-driver\"" ../formats
+cargo run --locked -p gecode-iris-conformance -- run --version 1.0 --driver "\"$PWD/target/debug/iris-driver\"" ../conformance/cases/1.0 ../formats
 ```
 
 The format library reads Iris 1.0. The
@@ -326,8 +300,8 @@ The format library reads Iris 1.0. The
 Rust on every push and pull request, and its historical job runs the 0.1
 suite with the saved revision's formats against the saved Rust driver and
 the pinned Gecode adapter, on Ubuntu and macOS, and against Rust alone on
-Windows, where it also runs the workspace tests. The workspace build supplies both the runner and `iris-driver`;
-Rust uses no driver ID or exemptions.
+Windows, where it also runs the workspace tests. The workspace build supplies
+both the runner and `iris-driver`; Rust uses no driver ID or exemptions.
 
 Driver IDs select precise known-failure annotations and are independent of the
 executable's name. Omit the ID to apply no exemptions. See

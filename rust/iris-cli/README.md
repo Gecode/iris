@@ -1,176 +1,20 @@
 # gecode-iris-cli
 
-The live CLI reads Iris 1.0. `iris --version` prints `iris VERSION
-(languages: 1.0)`. `iris check`, `read`, `list`, `fmt` and `gen` work on 1.0
-reader specs through one preparation path, with libraries, parameters,
-instance selection, read-all and finite limits; [Error output](#error-output),
-[Standard input](#standard-input) and [Reading input](#reading-input) describe
-them. `iris gen builder --lang LANG SPEC` prints a builder program of a 1.0
-spec and `iris gen --lang LANG SPEC` its views and handles, named by result
-path, for `rust`, `python`, `typescript`, `cpp`, `java` and `kotlin`.
-`tests/fixtures/jobshop-builder.rs`, `.py`, `.ts`, `.cpp`, `.java` and `.kt` and the matching
-`jobshop-view` files, `.hpp` for C++, record the output for the opening job
-shop. There is no migration command.
+The `iris` command reads inputs through Iris 1.0 reader specs, and checks,
+formats and generates code from the specs. This README documents every
+command, option and exit status. They are a contract once published
+([ADR 0025](../../docs/adr/0025-public-contracts.md)), and so are the JSON and
+dzn that the commands print. The wording of messages, summaries, listings and
+help is for people and may change in any release.
 
-See [development checks](../../conformance/gaps/README.md) for active checks,
-unfinished cases and the saved 0.1 test run. The [archived 0.1
-API](#archived-01-api) and the [conformance driver](#conformance-driver)
-sections describe revision `e32d9f308c9593116505843ef1f3cb432250cd56`.
+There is no migration command from Iris 0.1. The 0.1 command, its driver and
+their tests are described in this file at the saved revision
+`e32d9f308c9593116505843ef1f3cb432250cd56`; see
+[development checks](../../conformance/gaps/README.md).
 
-## Archived 0.1 API
+## Commands
 
-The `iris` command, part of milestone M3 in
-[PLAN.md §8.1](../../PLAN.md#81-rust-rust) and the [§4.2
-layers](../../PLAN.md#42-the-rust-reference-implementation-is-layered). The
-user command checks and formats reader specs, reads inputs through
-[gecode-iris-core](../iris-core/README.md), and starts the language server. The
-[conformance driver](../iris-driver/README.md), a separate crate, implements
-parse-and-resolve, reading, catalog, and dzn output. Parse-only requests never
-execute expressions or parameter defaults.
-
-From `rust/`:
-
-```sh
-cargo run --locked -p gecode-iris-cli -- --version
-cargo run --locked -p gecode-iris-cli -- lsp
-cargo run --locked -p gecode-iris-cli -- check path/to/spec.iris
-cargo run --locked -p gecode-iris-cli -- check - < path/to/spec.iris
-cargo run --locked -p gecode-iris-cli -- read path/to/spec.iris path/to/input.txt
-cargo run --locked -p gecode-iris-cli -- read path/to/spec.iris path/to/input.txt --summary
-cargo run --locked -p gecode-iris-cli -- read path/to/spec.iris path/to/input.txt --json --param instance=2
-cargo run --locked -p gecode-iris-cli -- read path/to/spec.iris path/to/input.txt --dzn
-cargo run --locked -p gecode-iris-cli -- read path/to/spec.iris path/to/input.txt --error-format json
-cargo run --locked -p gecode-iris-cli -- read path/to/spec.iris - < path/to/input.txt
-cargo run --locked -p gecode-iris-cli -- list path/to/spec.iris path/to/input.txt
-cargo run --locked -p gecode-iris-cli -- fmt path/to/spec.iris
-cargo run --locked -p gecode-iris-cli -- fmt --check --diff path/to/directory
-cargo run --locked -p gecode-iris-cli -- gen builder --lang rust path/to/spec.iris
-cargo run --locked -p gecode-iris-cli -- gen --lang rust path/to/spec.iris
-cargo run --locked -p iris-driver -- parse path/to/spec.iris --version 1.0
-cargo run --locked -p gecode-iris-cli -- conformance --version 1.0 target/debug/iris-driver ../formats
-cargo run --locked -p gecode-iris-cli -- completions bash
-cargo run --locked -p gecode-iris-cli -- man-pages path/to/man1
-cargo test --locked -p gecode-iris-cli
-cargo test --locked -p gecode-iris-cli --test stdin
-cargo test --locked -p gecode-iris-cli --test share
-cargo test --locked -p gecode-iris-cli --test complete
-cargo test --locked -p gecode-iris-cli --test gen
-cargo test --locked -p gecode-iris-cli --test diagnostics
-cargo test --locked -p iris-driver --test parse_conformance -- --nocapture
-```
-
-`iris check SPEC` prints `SPEC: ok`, optionally with the format name, and exits
-0. A language error exits 1 and prints a Gecode-compatible location/message
-header, with the error code in brackets at its end, followed by a source
-excerpt and caret. The added excerpt is a CLI
-presentation choice: Gecode's parse diagnostics have only the header. Reported
-virtual capture lines remain in the header; the excerpt uses the raw source.
-The renderer escapes control characters in diagnostic text and excerpts.
-Usage errors exit 2; file acquisition and resource failures exit 1.
-`iris --version` reports the Cargo package version and supported language versions
-(`iris 0.1.0 (languages: 0.1)` at that revision; the live CLI lists 1.0).
-
-## Error output
-
-`iris check`, `read`, `list` and `gen` print diagnostics on standard error, so
-standard output carries only results. `--error-format human`, the default,
-prints a location and message whose first line ends with the error code, such
-as `[E-INPUT-MISSING]`, followed by excerpts of the input and of the reader
-spec or library the error names. An error that names no file, such as a
-selection that matches no instance, is prefixed with the input's name:
-`keys.txt: 2 instances have the key "A"; select one by index
-[E-CALL-SELECTION]`. `--error-format json` prints the canonical error document
-that the conformance driver writes, on one line, matching
-[error.schema.json](../../spec/schema/1.0/error.schema.json); the commands
-stop at the first error, so there is at most one. `iris gen` has no
-`--error-format` and prints the text. The option is not called `--json`
-because `read --json` and `list --json` already select the data output, and
-the two combine: `read --json --error-format json` prints a data document on
-success and an error document on failure. Clap's help and usage errors are
-text.
-
-A failure outside the language has no code and prints as one line of text in
-both formats, naming the file: a file that cannot be read, a file longer than
-`--max-file-bytes`, an operation stopped at `--max-work`, a reader spec nested
-deeper than the 256 levels that this implementation follows, and a failed
-write.
-A stop at a limit names the option that raises it, as in `in.txt: stopped at
-the work limit of 10000000 units (raise it with --max-work)`, and never prints
-an error document.
-
-| Status | Meaning |
-|---|---|
-| 0 | Success, or help and version output. |
-| 1 | An Iris error, such as a source, library, caller, input, check or export error, or a failure outside the language. |
-| 2 | A usage error. Nothing is read and nothing goes to standard output. |
-
-These are usage errors, each found before any file is read:
-
-- an unknown option, a missing operand or an option value that does not
-  parse: `--index` that is not an integer from 0 to 2^63 - 1, `--max-work` or
-  `--max-file-bytes` that is not an integer from 1 to 2^64 - 1, and `--param`
-  without `=` or with an empty name;
-- options that exclude each other: `--index`, `--key` and `--all`; two of
-  `--summary`, `--json` and `--dzn`; `--all` with `--dzn`;
-- `iris list --dzn`, which does not exist, since the Specification gives
-  catalog data no dzn form;
-- `-` given more than once among the reader spec, the libraries and the
-  inputs, and `--stdin-filepath` without a `-`;
-- the same `--param` name given twice. The Specification rejects duplicate
-  arguments, so a later value no longer replaces an earlier one.
-
-`tests/diagnostics.rs` checks the codes in the text and validates the JSON
-documents, and `tests/operations.rs` checks every usage error and limit.
-
-## Standard input
-
-`iris check`, `read`, `list`, `gen` and `gen builder` read standard input for
-the operand `-`, in place of a file, as `iris fmt -` does. It may stand for
-the reader spec, for a library of `--library` or for one input: `iris read -
-input.txt < spec.iris`, `iris read spec.iris a.txt - < b.txt` and `iris read
-spec.iris input.txt --library - < limits.iris` all work. Standard input can be
-read only once, so a second `-`, as in `iris read - -` or `iris read - input.txt
---library -`, is a usage error that exits 2 with the message `iris read:
-standard input can be read only once, so at most one operand may be -`, before
-anything is read. To name a file called `-`, write a path such as `./-`.
-
-Diagnostics and output name standard input `<stdin>`, the name `iris fmt`
-uses: in the location of an error and in its excerpt header, in the line of
-`iris check`, and in the file headers of a summary and a listing.
-`--stdin-filepath PATH` gives standard input that name instead, so a buffer
-piped from an editor is reported under its own path. The path is only a name:
-it need not exist, and it is never read. The Rust, Python and TypeScript
-output of `iris gen` does not depend on it, nor does any builder program of
-`iris gen builder`. A C++ header of `iris gen --lang cpp` names its namespace
-after the file name of the spec, so `iris gen --lang cpp - --stdin-filepath
-src/job-shop.iris` declares its handles in `namespace job_shop`, and without
-the option, as for `<stdin>`, in `namespace spec`. The option requires the
-operand `-`; without one it is a usage error that exits 2. A failure to read standard input exits 1 and names it like
-a file, and so does standard input longer than `--max-file-bytes`. The spans
-of a `--error-format json` document locate the error by line, column and
-byte; their `origin` is that name.
-
-`iris lsp` speaks LSP on standard input, so it takes no file. `iris
-conformance` takes a driver command and directories of cases, which standard
-input cannot stand for. `iris completions` and `iris man-pages` read nothing.
-
-`tests/stdin.rs` checks the commands and the usage errors, and
-`tests/diagnostics.rs` validates errors from standard input.
-
-The command runs in the library: `gecode_iris_cli::run(args)` takes the process
-arguments, program name first, and returns the exit status as a `u8`. It
-writes to the process's standard output and error, flushes standard output
-before it returns, and never exits the process. The command runs on a thread
-of its own with a stack of 8 MiB, so that the deepest reader specs fit
-whatever the caller's stack: the main thread has 1 MiB on Windows. Help and usage messages name
-the program from the first argument, as clap does. The `iris` binary only
-passes `std::env::args_os()` to it, and the Python package's `iris` console
-script calls it through the extension module (see the [Python
-README](../../python/README.md#the-iris-command)).
-
-## Reading input
-
-```sh
+```text
 iris read SPEC INPUT... [--summary | --json | --dzn] [--index N | --key K | --all]
     [--param NAME=VALUE]... [--library FILE]... [--max-work UNITS]
     [--max-file-bytes BYTES] [--stdin-filepath PATH] [--error-format human|json]
@@ -179,18 +23,101 @@ iris list SPEC INPUT... [--json] [--param NAME=VALUE]... [--library FILE]...
     [--error-format human|json]
 iris check SPEC [--library FILE]... [--max-file-bytes BYTES] [--stdin-filepath PATH]
     [--error-format human|json]
+iris fmt PATH... [--check] [--diff] [--stdin-filepath PATH]
+iris gen --lang LANGUAGE SPEC [--library FILE]... [--max-file-bytes BYTES]
+    [--stdin-filepath PATH]
+iris gen builder --lang LANGUAGE SPEC [--library FILE]... [--max-file-bytes BYTES]
+    [--stdin-filepath PATH]
+iris lsp
+iris conformance DRIVER [ROOT]... [--version VERSION] [--filter TEXT]
+    [--skip TEXT]... [--driver-id ID] [--timeout SECONDS] [--counts-json PATH]
+iris completions SHELL
+iris man-pages DIRECTORY
 ```
+
+| Command | What it does |
+|---|---|
+| [`read`](#reading-input) | Prints one instance, or every instance, of each input as a summary, JSON or dzn. |
+| [`list`](#listing-instances) | Prints the instances of each input with their keys and rejections. |
+| [`check`](#checking-a-reader-spec) | Checks a reader spec without an input. |
+| [`fmt`](#formatting) | Formats reader specs in place, or shows what would change. |
+| [`gen`](#generating-views) | Prints the typed views and handles of a reader spec. |
+| [`gen builder`](#generating-builders) | Prints a program that builds the reader spec. |
+| [`lsp`](#language-server) | Serves the language server on standard input and output. |
+| [`conformance`](#conformance) | Runs conformance cases against a driver. |
+| [`completions`, `man-pages`](#shell-completions-and-man-pages) | Print a completion script and write the man pages. |
+
+Options may stand before, between or after the operands. `iris help COMMAND`
+and `--help` with any command print its help, and `iris --version` prints
+`iris VERSION (languages: 1.0)`: the package version and the language versions
+that the command reads.
+
+From a checkout, run it in `rust/` as `cargo run --locked -p gecode-iris-cli --
+COMMAND`.
+
+## Exit statuses
+
+| Status | Meaning |
+|---|---|
+| 0 | Success, or help and version output. |
+| 1 | An Iris error, such as a source, library, call, input, check or export error, or a failure outside the language: a file that cannot be read, a stop at a limit, or output that cannot be written. |
+| 2 | A usage error. Nothing is read and nothing goes to standard output. |
+
+Two commands give 1 a meaning of their own. `iris fmt --check` exits 1 when a
+file would change, and `iris conformance` when a case fails. `iris conformance`
+uses 2 for every run without a result: a driver string or case that it cannot
+load, a selection without cases, and a report or `--counts-json` file that it
+cannot write.
+
+A result goes to standard output only, and diagnostics to standard error only.
+`read`, `list`, `check` and `gen` print their result once it is complete, so a
+failure leaves standard output empty, also when an earlier input of several was
+fine. When standard output is closed or full the command exits 1, and when
+standard error is, the diagnostic is lost and the status stays the same.
+
+These are usage errors, each found before any file is read:
+
+- an unknown command or option, a missing operand or an option value that does
+  not parse: `--index` that is not an integer from 0 to 2^63 - 1, `--max-work`
+  or `--max-file-bytes` that is not an integer from 1 to 2^64 - 1, `--timeout`
+  that is not a positive number, and `--param` without `=` or with an empty
+  name;
+- options that exclude each other: `--index`, `--key` and `--all`; two of
+  `--summary`, `--json` and `--dzn`; `--all` with `--dzn`;
+- `--dzn`, `--index`, `--key` or `--all` with `iris list`, which has none of
+  them;
+- `-` given more than once among the reader spec, the libraries and the
+  inputs, and `--stdin-filepath` without a `-`;
+- the same `--param` name given twice.
+
+`tests/operations.rs`, `tests/complete.rs` and `tests/exit_status.rs` check the
+statuses, and `tests/share.rs` that the synopsis above has exactly the
+options that `--help` lists for each command.
+
+## Checking a reader spec
+
+`iris check SPEC` prepares the reader spec, with the libraries of `--library`,
+and prints `SPEC: ok`, followed by ` (format NAME)` when the spec names its
+format. It reads no input, so it does not run parameter defaults, and
+`--max-work` does not apply. The first error of the spec or a library is
+reported as [Error output](#error-output) describes.
+
+## Reading input
 
 `iris read` reads each input through the reader spec and prints, after every
 input has been read, one result per input:
 
 - `--summary`, the default: a header with the input's name and the spec's
   format name, then each top-level field in definition order with its type
-  and its value: `int 3`, a quoted string with its control characters
+  and its value: `int 3`, `bool true`, `float 0.5`, `decimal 1.25`,
+  `bigint 99999999999999999999`, `string "hi"` with control characters
   escaped, `array N` with the length, `matrix RxC`, `record`, `variant TAG`
   for a choice, or `absent`;
-- `--json`: the plain record JSON, one document per line, in which a matrix
-  is its rows and an absent value has no member;
+- `--json`: the plain record JSON, one document per line. It is the `data` of
+  the [canonical document](../../spec/1.0/data.md) without the schema: a bigint
+  is a string, a decimal is the int of its stored units, a choice has the
+  member `$tag`, an absent field has no member and an absent array element is
+  `null`. A matrix is the array of its rows, without its shape;
 - `--dzn`: MiniZinc data, the translation of the [Specification's dzn
   section](../../spec/1.0/data.md#dzn), or an `E-EXPORT-*` error when the
   result has no dzn form.
@@ -208,7 +135,9 @@ selector fail with `E-CALL-SELECTION`. `--all` reads every instance: `--json`
 prints an array of plain records on one line per input, `[]` for none, and the
 summary prints `INPUT: N instances` and then each instance's summary under
 the header `INPUT instance I`. A rejected instance fails `--all` with the
-first rejection. The selector applies to every input.
+first rejection, while `--index` and `--key` still read the others. An error
+that is no rejection, such as a truncated file, fails every operation on the
+file, whichever instance is selected. The selector applies to every input.
 
 `--param NAME=VALUE` gives the parameter NAME the exact text after the first
 `=`, which may be empty or contain `=`. The arguments apply to every input
@@ -232,81 +161,91 @@ standard input. Either stop exits 1 with text that names the file and the
 option to raise. Both values are at least 1, and neither has an unlimited
 setting.
 
+`tests/operations.rs` checks selection, duplicate keys, read-all, every kind of
+value, parameters, libraries, limits, overflow and truncated input. The `cli`
+test of [iris-driver](../iris-driver/README.md) compares `check`, `read` and
+`list` with the driver on every case of `conformance/cases/1.0` and `formats`.
+
+## Listing instances
+
 `iris list` prints each input's instance count, then a line for each
 instance with a key or a rejection: its index, its key and `(rejected:
 MESSAGE)` for its first failed check. A string key is quoted and escaped as
 `read --summary` shows strings, so `"7"` differs from the int key `7`, and
-control characters in a key or message never reach the terminal. `--json` prints the canonical catalog
-document `{"iris":"1.0","catalog":[...]}` of each input, one per line, as
-`iris-driver catalog` does. The Specification gives catalog data no dzn form,
-so `list` has no `--dzn`.
+control characters in a key or message never reach the terminal. A rejected
+instance does not fail the command. `--json` prints the canonical catalog
+document `{"iris":"1.0","catalog":[...]}` of each input, one per line, which
+matches [data.schema.json](../../spec/schema/1.0/data.schema.json); a rejection
+there is the error document of its first failed check. The Specification gives
+catalog data no dzn form, so `list` has no `--dzn`. `--param`, `--library` and the limits are those of
+[`iris read`](#reading-input).
 
-`tests/operations.rs` checks selection, duplicate keys, read-all, catalogs,
-parameters, libraries, limits, overflow and truncated input, and iris-driver's
-`cli` test compares `check`, `read` and `list` with the driver on every case
-of `conformance/cases/1.0` and `formats`.
+## Standard input
 
-## Conformance
+`iris check`, `read`, `list`, `gen` and `gen builder` read standard input for
+the operand `-`, in place of a file, as `iris fmt -` does. It may stand for
+the reader spec, for a library of `--library` or for one input: `iris read -
+input.txt < spec.iris`, `iris read spec.iris a.txt - < b.txt` and `iris read
+spec.iris input.txt --library - < limits.iris` all work. Standard input can be
+read only once, so a second `-`, as in `iris read - -` or `iris read - input.txt
+--library -`, is a usage error. To name a file called `-`, write a path such
+as `./-`.
 
-`iris conformance DRIVER [ROOTS...] [--driver-id ID] [--filter TEXT]
-[--version 1.0] [--timeout SECONDS]` reuses the `gecode-iris-conformance` library.
-It prints the same case lines and final report as `iris-conformance run`.
-The driver is a command string split using shell quoting, with no shell
-execution or expansion; quote paths with spaces inside the string. Roots are
-relative to the invocation directory. With none, the default is
-`conformance/cases/1.0`, intended for invocation from the repository root;
-from `rust/` or an installed binary, supply explicit roots.
+Diagnostics and output name standard input `<stdin>`, the name `iris fmt`
+uses: in the location of an error and in its excerpt header, in the line of
+`iris check`, and in the file headers of a summary and a listing.
+`--stdin-filepath PATH` gives standard input that name instead, so a buffer
+piped from an editor is reported under its own path. The path is only a name:
+it need not exist, and it is never read. It also names the C++ namespace and
+the Java or Kotlin class of a view, as the spec's file name does: with
+`--stdin-filepath src/job-shop.iris`, `iris gen --lang cpp -` declares
+`namespace job_shop` and `--lang java` the class `JobShop`, and without the
+option `namespace spec` and the class `Spec`. No other generated code depends
+on it. The option requires the operand `-`. A failure to read standard input
+exits 1 and names it like a file, and so does standard input longer than
+`--max-file-bytes`. The spans of a `--error-format json` document locate the error by line, column and
+byte; their `origin` is that name.
 
-The language version defaults to `1.0`, the only version the driver reads,
-and the positive timeout defaults to 30 seconds per case. `--filter` selects
-a path substring. `--driver-id` selects that driver's precise known-failure annotations;
-without it, no exemptions apply. Exemptions cannot hide arbitrary differences;
-stale annotations produce XPASS and fail the run. These options mirror
-`iris-conformance run`, with its `--driver` supplied positionally.
-Exit 0 means no FAIL or XPASS, exit 1 means at least one, and exit 2 means a
-usage, configuration, loading, or zero-selection error. See the
-[runner contract](../../conformance/README.md#running-cases) for exemptions and
-driver protocol details.
+`iris lsp` speaks LSP on standard input, so it takes no file. `iris
+conformance` takes a driver command and directories of cases, which standard
+input cannot stand for. `iris completions` and `iris man-pages` read nothing.
 
-## Shell completions and man pages
+`tests/stdin.rs` checks the commands and the usage errors, and
+`tests/diagnostics.rs` validates errors from standard input.
 
-`iris completions SHELL` prints a completion script for `bash`, `zsh`,
-`fish`, `powershell` or `elvish`, generated from the command line by
-`clap_complete`. `iris man-pages DIR` writes a man page for `iris` and one for
-each command, such as `iris-read.1` and `iris-gen-builder.1`, generated by
-`clap_mangen`; it creates `DIR` if needed and replaces pages of the same names.
-A page names no version, so the pages stay the same from one release to the
-next; `iris --version` names it. To install them from an installed `iris`:
+## Error output
 
-```sh
-iris completions bash > ~/.local/share/bash-completion/completions/iris
-iris completions zsh > ~/.zfunc/_iris        # a directory on fpath
-iris completions fish > ~/.config/fish/completions/iris.fish
-iris man-pages ~/.local/share/man/man1
-```
+`iris check`, `read`, `list` and `gen` print diagnostics on standard error, so
+standard output carries only results. `--error-format human`, the default,
+prints a location and message whose first line ends with the error code, such
+as `[E-INPUT-MISSING]`, followed by excerpts of the input and of the reader
+spec or library the error names. An error that names no file, such as a
+selection that matches no instance, is prefixed with the input's name:
+`keys.txt: 2 instances have the key "A"; select one by index
+[E-CALL-SELECTION]`. Control characters are escaped in the text and its
+excerpts. `--error-format json` prints the canonical error document
+that the conformance driver writes, on one line, matching
+[error.schema.json](../../spec/schema/1.0/error.schema.json); the commands
+stop at the first error, so there is at most one. `iris gen` has no
+`--error-format` and prints the text. The option is not called `--json`
+because `read --json` and `list --json` already select the data output, and
+the two combine: `read --json --error-format json` prints a data document on
+success and an error document on failure. Clap's help and usage errors are
+text.
 
-The release archives carry the same files in `share/`:
-`share/completions/iris.bash`, `share/completions/_iris` for zsh and
-`share/completions/iris.fish`, and `share/man/man1/*.1`. Copy them to the
-places above, or under an installation prefix such as `/usr/local/share`.
-The files are checked in at [share/](share/), because cargo-dist's `include`
-in [dist-workspace.toml](../../dist-workspace.toml) copies files that exist
-before the build and runs no command of ours. A generator in a build script or
-a release step would have to build and run `iris` for each target; checked-in
-files keep the release build unchanged. `tests/share.rs` fails when they differ
-from what the two commands print. After a change to the command line, write
-them from `rust/`:
+A failure outside the language has no code and prints as one line of text in
+both formats, naming the file: a file that cannot be read, a file longer than
+`--max-file-bytes`, an operation stopped at `--max-work`, a reader spec nested
+deeper than the 256 levels that this implementation follows, and a failed
+write. A stop at a limit names the option that raises it, as in `in.txt: stopped at
+the work limit of 10000000 units (raise it with --max-work)`, and never prints
+an error document.
 
-```sh
-IRIS_BLESS=1 cargo test --locked -p gecode-iris-cli --test share
-```
+Scripts should use the exit status and the `code`, `class`, `path` and spans of
+the JSON document, never the text of a message.
 
-## Language server
-
-`iris lsp` serves framed LSP over stdin/stdout through
-[gecode-iris-lsp](../iris-lsp/README.md), with parse and resolution diagnostics.
-See that crate's README for editor startup, synchronization, and encodings.
-Errors go to stderr; the server exits 0 after shutdown/exit, or 1 on failure.
+`tests/diagnostics.rs` and `tests/operations.rs` check the codes in the text
+and validate the JSON documents against the schema.
 
 ## Formatting
 
@@ -343,8 +282,8 @@ stderr and exit 1, since the replacement would bypass its permissions.
 For files and named standard input, only `max_line_length` from `.editorconfig`
 affects formatting. Lookup uses `ec4rs`, including ancestor configurations,
 globs, overrides and `root = true`; unlike `ec4rs` alone, an `.editorconfig`
-that exists but cannot be opened is an error rather than skipped. An absent or `unset` property, or `off`,
-means width 100. Other values must be positive integers; invalid widths and
+that exists but cannot be opened is an error rather than skipped. An absent or
+`unset` property, or `off`, means width 100. Other values must be positive integers; invalid widths and
 configuration read failures are reported with exit status 1. No other property
 controls formatting: indentation is always two spaces, for example.
 
@@ -355,7 +294,7 @@ valid syntax, without requiring successful semantic analysis.
 Processing continues after per-file failures, so successful files are still
 formatted. Any source, configuration, or I/O failure makes the overall exit
 status 1, regardless of other successes. Otherwise it exits 0, except when
-`--check` finds changes. Usage errors exit 2.
+`--check` finds changes.
 
 The two formatter dependencies are `ec4rs` 1.2 for the required EditorConfig
 lookup and `similar` 2.7 for unified diffs, including context and missing-final-
@@ -364,54 +303,6 @@ dependencies. This avoids maintaining a configuration parser or diff algorithm.
 CLI tests use temporary directories with a `root = true` boundary that
 supplies no properties unless a test sets them; configuration above the
 temporary directory cannot affect results.
-
-## Generating builders
-
-`iris gen builder --lang LANGUAGE SPEC` prints a program that builds the reader
-spec with the spec builder of that language, through
-[gecode-iris-gen](../iris-gen/README.md). The languages are `rust`, `python`,
-`cpp`, `java`, `kotlin` and `typescript`. The program is a complete file: its
-`builder` function returns the `SpecBuilder`, and for Rust, Python, TypeScript
-and C++ its handles too, and running it prints the spec's source.
-
-A spec that `iris check` rejects exits 1 with the same message on standard error
-and nothing on standard output. A file that cannot be read also exits 1, and an
-unknown language or a missing `--lang` is a usage error with exit 2.
-`tests/fixtures/jobshop-builder.rs`, `jobshop-builder.py`,
-`jobshop-builder.cpp`, `jobshop-builder.java`, `jobshop-builder.kt` and
-`jobshop-builder.ts` record the output for the jobshop format; after an
-intended change to the generated code, write the new output there.
-
-The round trip checks what the programs do, from `rust/`:
-
-```sh
-cargo test --locked -p gecode-iris --test builder_round_trip -- --nocapture
-```
-
-It generates a builder for every `.iris` file under the roots that
-`gecode-iris/tests/round_trip/mod.rs` lists, `conformance/cases/1.0` for now,
-then formats, lints, compiles and runs them, and compares each printed spec with
-its original as a syntax tree; the printed spec must also read every case as the
-case expects. The same program compiles each spec's view and its `iris!`
-expansions, from the file and inline, checks that their handles have the
-builder's types and paths, reads each case through both expansions and
-`Spec::parse`, which must agree, and compares every successful read through the
-record views, the view handles and the builder's handles with untyped access.
-A second binary brings a view into a crate in each of the three ways below, with
-warnings as errors.
-
-Its first line gives the counts. `compared` is the files that `iris check`
-accepts and `skipped` is the files that it rejects, so the two add up to the
-whole corpus; nothing else is skipped. `extra` is the specs beyond the corpus,
-which go through the same steps: the layout forms at several widths, the
-operands of `clippy::eq_op`, names that a program uses itself, and the limit
-specs at the nesting maximum, which only build and print. Its
-second line counts the `iris!` outcomes, record views and handle entries
-compared.
-
-The ignored `builder_round_trip_typescript` test does the same for TypeScript
-programs with oxfmt, oxlint and tsc, and runs them in Node; see
-[gecode-iris-gen](../iris-gen/README.md#typescript-views) for its command.
 
 ## Generating views
 
@@ -473,8 +364,7 @@ keeps for its own members: rename one of the fields. Each handle holds its path
 as the field names. A field that may be absent gets `Maybe`, and one without one
 value type or depth through its variant arms gets `Dyn` or `DynDepth`. Exit
 statuses are those of `iris gen builder`. `tests/fixtures/jobshop-view.rs`
-records the output for the jobshop format; after an intended change to the
-generated code, write the new output there. `gecode-iris`'s `build_jobshop` test
+records the output for the opening job shop, and `gecode-iris`'s `build_jobshop` test
 includes that file and checks that its handles have the builder's types.
 
 From `rust/`, this checks what each handle promises, without compiling:
@@ -484,8 +374,9 @@ cargo test --locked -p gecode-iris --test view_soundness -- --nocapture
 ```
 
 `view_soundness` checks that every handle reads every successful conformance
-case, and that a wrong handle is found. The round trip above compiles the views
-and compares them with untyped access.
+case, and that a wrong handle is found. The round trip under [Generating
+builders](#generating-builders) compiles the views and compares them with untyped
+access.
 
 `iris gen --lang python SPEC` prints a module of handles declared with
 `gecode_iris.declared`, one per field of a result, named as the Rust
@@ -673,114 +564,153 @@ records the output above, and `gecode-iris`'s ignored `typescript_views` test
 type-checks views of every 1.0 spec and reads each case through them; see
 [gecode-iris-gen](../iris-gen/README.md#typescript-views) for its command.
 
-## Conformance driver
+## Generating builders
 
-`iris-driver parse SPEC [--params JSON] [--version 0.1]` implements the
-[driver protocol](../../conformance/README.md#four-driver-commands). It emits
-only the parse-success document (exit 0) or a canonical error (exit 1).
-Misuse exits 2 and host failures exit 3, with empty stdout. Parse parameters
-must be an empty JSON object; duplicate members, non-string values, malformed
-Unicode, extra documents, unknown/repeated options, and unsupported versions
-are rejected.
+`iris gen builder --lang LANGUAGE SPEC` prints a program that builds the reader
+spec with the spec builder of that language, through
+[gecode-iris-gen](../iris-gen/README.md). The languages are `rust`, `python`,
+`cpp`, `java`, `kotlin` and `typescript`. The program is a complete file: its
+`builder` function returns the `SpecBuilder`, and for Rust, Python, TypeScript
+and C++ its handles too, and running it prints the spec's source.
 
-`iris-driver read SPEC INPUT [--params JSON] [--version 0.1]` returns canonical
-data (exit 0) or a canonical language error (exit 1). It buffers output before
-writing stdout. Host failures exit 3; unsupported reached features and misuse
-exit 2, both with empty stdout. Parameters are decoded as ordered string pairs,
-with exact values and duplicate rejection. Unknown names fail before input
-UTF-8 validation. Parameter defaults execute even when overridden.
+A spec that `iris check` rejects exits 1 with the same message on standard error
+and nothing on standard output. A file that cannot be read also exits 1, and an
+unknown language or a missing `--lang` is a usage error with exit 2. `gen` has
+no `--error-format`; run `iris check` for the error document.
 
-`iris-driver dzn SPEC INPUT [--params JSON] [--version 0.1]` performs the same
-read and emits dzn on success. `iris-driver catalog SPEC INPUT [--params JSON]
-[--version 0.1] [--format json|dzn]` renders catalog data, defaulting to JSON.
-Both read and catalog defer eligible instance rejections while keeping hard
-errors immediate. Language failures remain canonical error JSON (exit 1) for
-both output formats. All driver documents are buffered before stdout; writer
-and stdout I/O failures use the existing host-failure status 3.
-
-The integration test discovers and loads the entire `conformance/cases/0.1`
-tree through the runner library, selects exactly `Operation::Parse`, and gives
-those case directories to the existing runner. Non-parse cases are excluded
-before invocation, never silently passed or exempted. Counts follow the current
-tree, including generated Specification examples and pinned supplements.
-
-Messages match the pinned reference for ASCII failures. A valid non-ASCII
-character rejected by the lexer is rendered as its Unicode scalar; Gecode's
-single-byte message can be invalid Unicode and cannot always be reproduced
-byte for byte in canonical JSON. Codes and locations follow the Specification.
-
-The `read_conformance` test requires every discovered case in
-`conformance/cases/0.1` and `formats` to pass through `iris-driver`. It prints
-counts by operation and area; new cases run automatically. The current total
-is 971 cases (158 parse, 764 read, 30 catalog, 19 dzn). No driver ID is needed:
-Rust must match the primary expectations without exemptions. The
-[conformance workflow](../../.github/workflows/conformance.yml) also runs both
-roots through `iris-conformance run` against the built driver on every push
-and pull request, on Ubuntu and macOS alongside the Gecode adapter runs, and
-on Windows.
-
-```sh
-cargo test --locked -p iris-driver --test read_conformance -- --nocapture
-```
-
-Read and catalog enforce [Specification §10's work budgets](../../spec/0.1/10-work-budgets.md):
-2^20 idle units and 2^20 + 16*N expression units for the entire original input's
-byte length N. Both allowances span all traversed instances and deferred
-rejections. Equality is accepted; an excess charge immediately returns
-`E-BUDGET`, including in skipped instances and catalog. Parse performs no
-budgeted execution.
-
-The ignored differential test runs 256 bounded scalar probes with fixed seed
-73003, 384 array/read probes with seed 73004, 384 repeat probes with seed
-73005, 384 line/sections probes with seed 73006, and 512 checks probes with
-seed 73007, plus 512 params/instances/catalog probes with seed 73008 and 640
-dzn probes with seed 73010 (3,072 total). JSON results use the independent
-canonical validator; dzn bytes compare exactly. Scalar probes cover input
-spellings, arithmetic boundaries, frozen types, settings, control flow,
-functions, comparisons, and error order. Array/read probes cover ranks 1–4,
-zeros, subtree copies, offsets and promotion, all nine layouts, byte alphabets,
-sentinel/eol lists, aggregates, indexing, and comprehensions. Per-family counts
-are printed. Repeat probes cover count admission and fresh frames, termination
-and scanning, stores and aliases, ragged lists, missing rows and type/depth
-consistency, nested columns, index statements, and progress diagnostics.
-Line/sections probes cover capture boundaries and references, selected
-commitment and ranges, line search, skips and token expectations, arm order,
-termination and stores, and nested execution. CLI diagnostics also check
-capture spans, repeated-arm precedence, missing-arm locations and interleaved
-section and repeat contexts. Both CLI entry points exercise sections at the
-nesting maximum and serialize deeply dimensional arrays in arm
-bodies. Every generated reader spec is validated before either driver runs. The
-test preserves a temporary reproducer and prints commands on the first
-mismatch. Build the pinned adapter from the repository root, then run from
+`tests/fixtures` records the builder program and the view of three reader specs
+in every language: `jobshop`, the opening job shop; `wcnf`, with nested choices,
+bigints and computed fields; and `limit`, with a library and a parameter.
+`tests/gen.rs` compares them and generates from every format in `formats/` in
+every language. After an intended change to the generated code, write them from
 `rust/`:
 
 ```sh
-adapter=$(../conformance/adapters/gecode/build.sh)
-GECODE_ADAPTER="$adapter" cargo test --locked -p iris-driver --test scalar_differential -- --ignored --nocapture
+IRIS_BLESS=1 cargo test --locked -p gecode-iris-cli --test gen
 ```
 
-Checks execute immediately outside instances. False checks report a saved
-record start when a record witness exists, the current input cursor otherwise,
-and a path of lifted indices followed by retained `all` indices. Hard errors
-inside checks retain a null path. The CLI location table asserts all 33 pinned
-probes beyond conformance's primary comparison, including source lines, raw
-spans, contexts, empty bodies, Unicode byte positions, and explicit selections.
-Deep checks exercise both user and driver routes at parser admission limits
-and on 16,384-dimensional values without recursive JSON decoding.
+The round trip checks what the programs do, from `rust/`:
 
-The seed-73008 group has eight families of 64 probes: parameter conversions and
-reexecution, ordinal/name selection, deferred checks, catalog checks, catalog
-sections, local frames and records, and usable names. Bounds are 1–8 instances,
-1–4 array leaves, sampled payloads -3–5, and 1–8 parameters. Another 34 pinned
-location probes assert code, input coordinates, reader-spec line, context, and
-record path for parameters, selection, skipped bodies, and deferred rejections.
+```sh
+cargo test --locked -p gecode-iris --test builder_round_trip -- --nocapture
+```
 
-The seed-73010 group covers finite binary64 bit patterns and spelling
-boundaries, including signed zero, extremes and subnormals; all ASCII string
-bytes and multibyte UTF-8; the frozen name quoting set; empty, rectangular,
-ragged and cross-parent shapes at depths 1–10; records; catalog summaries; and
-read failures. A separate differential test checks all 50 signed values in
-appendix C.4: Iris emits their exact fixed spelling, and the pinned reference
-omits leaf text. The CLI test compares all 21 dzn cases against the driver,
-including catalog, parameters, repeated input files, empty documents, and error
-output boundaries.
+It generates a builder for every `.iris` file under the roots that
+`gecode-iris/tests/round_trip/mod.rs` lists, `conformance/cases/1.0` for now,
+then formats, lints, compiles and runs them, and compares each printed spec with
+its original as a syntax tree; the printed spec must also read every case as the
+case expects. The same program compiles each spec's view and its `iris!`
+expansions, from the file and inline, checks that their handles have the
+builder's types and paths, reads each case through both expansions and
+`Spec::parse`, which must agree, and compares every successful read through the
+record views, the view handles and the builder's handles with untyped access.
+A second binary brings a view into a crate in each of the three ways that
+[Generating views](#generating-views) lists, with warnings as errors.
+
+Its first line gives the counts. `compared` is the files that `iris check`
+accepts and `skipped` is the files that it rejects, so the two add up to the
+whole corpus; nothing else is skipped. `extra` is the specs beyond the corpus,
+which go through the same steps: the layout forms at several widths, the
+operands of `clippy::eq_op`, names that a program uses itself, and the limit
+specs at the nesting maximum, which only build and print. Its
+second line counts the `iris!` outcomes, record views and handle entries
+compared.
+
+The ignored `builder_round_trip_typescript` test does the same for TypeScript
+programs with oxfmt, oxlint and tsc, and runs them in Node; see
+[gecode-iris-gen](../iris-gen/README.md#typescript-views) for its command.
+
+## Language server
+
+`iris lsp` serves framed LSP over stdin/stdout through
+[gecode-iris-lsp](../iris-lsp/README.md), with parse and resolution diagnostics.
+See that crate's README for editor startup, synchronization, and encodings.
+Errors go to stderr; the server exits 0 after shutdown/exit, or 1 on failure.
+
+## Conformance
+
+`iris conformance DRIVER [ROOT]...` runs the cases of a conformance suite
+against a driver and prints the case lines and the final report of
+`iris-conformance run`. The driver is a command string split using shell
+quoting, with no shell execution or expansion; quote paths with spaces inside
+the string. Roots are relative to the invocation directory. With none, the
+default is `conformance/cases/1.0`, for a run from the repository root.
+
+- `--version VERSION` is the language version of the cases and the driver,
+  `1.0` by default.
+- `--filter TEXT` selects the cases whose paths contain TEXT, and `--skip TEXT`,
+  repeatable, reports the selected cases whose paths contain TEXT as skipped.
+  A `--skip` that matches no selected case is an error, exit 2.
+- `--driver-id ID` applies the known failures that the cases record for that
+  driver. Without it there are no exemptions. An exemption covers one exact
+  outcome, and one that no longer occurs is reported as XPASS and fails the run.
+- `--timeout SECONDS` bounds each case, 30 seconds by default.
+- `--counts-json PATH` writes the counts by operation and area to PATH, in the
+  document that [conformance/results](../../conformance/results/README.md)
+  describes.
+
+It exits 0 when no case fails, 1 when at least one is FAIL or XPASS, and 2 when
+there is no result. See the [runner
+contract](../../conformance/README.md#running-cases) and the [driver
+protocol](../../conformance/README.md#driver-protocol).
+
+## Shell completions and man pages
+
+`iris completions SHELL` prints a completion script for `bash`, `zsh`,
+`fish`, `powershell` or `elvish`, generated from the command line by
+`clap_complete`. `iris man-pages DIR` writes a man page for `iris` and one for
+each command, such as `iris-read.1` and `iris-gen-builder.1`, generated by
+`clap_mangen`; it creates `DIR` if needed and replaces pages of the same names.
+A directory or page that cannot be written exits 1. A page names no version, so
+the pages stay the same from one release to the next; `iris --version` names it.
+To install them from an installed `iris`:
+
+```sh
+iris completions bash > ~/.local/share/bash-completion/completions/iris
+iris completions zsh > ~/.zfunc/_iris        # a directory on fpath
+iris completions fish > ~/.config/fish/completions/iris.fish
+iris man-pages ~/.local/share/man/man1
+```
+
+The release archives carry the same files in `share/`:
+`share/completions/iris.bash`, `share/completions/_iris` for zsh and
+`share/completions/iris.fish`, and `share/man/man1/*.1`. Copy them to the
+places above, or under an installation prefix such as `/usr/local/share`.
+The files are checked in at [share/](share/), because cargo-dist's `include`
+in [dist-workspace.toml](../../dist-workspace.toml) copies files that exist
+before the build and runs no command of ours. A generator in a build script or
+a release step would have to build and run `iris` for each target; checked-in
+files keep the release build unchanged. `tests/share.rs` fails when they differ
+from what the two commands print. After a change to the command line, write
+them from `rust/`:
+
+```sh
+IRIS_BLESS=1 cargo test --locked -p gecode-iris-cli --test share
+```
+
+## The command as a library
+
+The command runs in the library: `gecode_iris_cli::run(args)` takes the process
+arguments, program name first, and returns the exit status as a `u8`. It
+writes to the process's standard output and error, flushes standard output
+before it returns, and never exits the process. The command runs on a thread
+of its own with a stack of 8 MiB, so that the deepest reader specs fit
+whatever the caller's stack: the main thread has 1 MiB on Windows. Help and
+usage messages name the program from the first argument, as clap does. The
+`iris` binary only passes `std::env::args_os()` to it, and the Python package's
+`iris` console script calls it through the extension module (see the [Python
+README](../../python/README.md#the-iris-command)).
+
+## Tests
+
+From `rust/`:
+
+```sh
+cargo test --locked -p gecode-iris-cli
+cargo test --locked -p iris-driver --test cli -- --nocapture
+```
+
+The second compares the command with the [conformance
+driver](../iris-driver/README.md), which answers the requests of the
+[driver protocol](../../conformance/README.md#driver-protocol) one at a time,
+and prints the counts.

@@ -280,8 +280,8 @@ preservation. The CLI's ignored `scalar_differential` test compares 256 scalar
 and 384 array/read probes, plus 384 repeat probes at seed 73005 and 384
 line/sections probes at seed 73006 and 512 checks probes at seed 73007 and 512
 params/instances/catalog probes at seed 73008 plus 640 dzn probes at seed 73010
-(3,072 total), with the pinned Gecode adapter; see the [CLI
-README](../iris-cli/README.md#conformance-driver).
+(3,072 total), with the pinned Gecode adapter; see the CLI README of the saved
+revision that [the development checks](../../conformance/gaps/README.md) name.
 
 The full conformance test runs all 971 cases (158 parse, 764 read, 30 catalog,
 19 dzn) without exemptions. Budget tests cover exact limits, atomic charges,

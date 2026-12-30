@@ -610,6 +610,12 @@
 
 ### CLI
 
+- A result that cannot be written, as when standard output is closed or full,
+  exits 1, and 2 for `iris conformance`, whose status 1 means a failed case.
+  `iris check` and `iris conformance` used to panic with status 101. A
+  diagnostic that cannot be written no longer changes the status. iris-driver
+  refuses `catalog --format dzn` with status 2 before it reads a file.
+
 - `iris conformance` runs as many cases at once as the machine has processors,
   each in a driver process of its own. The report keeps its order. A driver or
   wrapper that writes to a fixed file must stop doing so.

@@ -61,7 +61,6 @@ NUMBER_WORDS = [
 class Case:
     path: Path
     operation: str
-    output: str
     known_failures: int
     error: bool
 
@@ -107,7 +106,6 @@ def read_case(directory: Path) -> Case:
     return Case(
         directory,
         operation,
-        metadata.get("output", "dzn" if operation == "dzn" else "json"),
         len(metadata.get("known_failure", [])),
         (directory / "error.json").exists(),
     )
@@ -264,9 +262,8 @@ def claims() -> list[Claim]:
     by_area = Counter(
         case.path.relative_to(CONFORMANCE).parts[0] for case in conformance
     )
-    # The archived format cases have no known-failure annotations or dzn output.
+    # The archived format cases have no known-failure annotations.
     annotations = sum(case.known_failures for case in conformance)
-    dzn_output = sum(case.output == "dzn" for case in conformance)
     batches = ported_batches()
     sizes = tuple(len(batch) for batch in batches)
     kinds, linked = coverage_rows()
@@ -334,7 +331,6 @@ def claims() -> list[Claim]:
     ]
     return [
         Claim("rust/README.md", full_count, totals),
-        Claim("rust/iris-cli/README.md", full_count, totals),
         Claim("rust/iris-core/README.md", full_count, totals),
         Claim(
             "docs/1.0-critique.md",
@@ -361,11 +357,6 @@ def claims() -> list[Claim]:
             "formats/README.md",
             rf"{word} formats with {number} conformance cases",
             (formats, len(live_formats)),
-        ),
-        Claim(
-            "rust/iris-cli/README.md",
-            rf"compares all {number} dzn cases",
-            (dzn_output,),
         ),
         *(
             Claim(
