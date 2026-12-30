@@ -174,15 +174,15 @@ impl Parser<'_> {
         } else {
             let target = self.raw_position();
             self.read_type().and_then(|_| {
-                if self.eof() {
+                // A line break would start a statement, which has no place here.
+                if self.eof() && !self.at_break() {
                     self.checkpoint(Check::CaptureForm, target);
                     Ok(())
                 } else {
                     self.fail(
                         C::Pattern,
                         format!(
-                            "unexpected {} in the capture type '{}'",
-                            self.found(),
+                            "expected the end of the capture type '{}'",
                             shown_text(text)
                         ),
                     )

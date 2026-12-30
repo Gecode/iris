@@ -1,0 +1,5 @@
+# Derivation: The escape stands for a line break after a complete reader. It would end the
+#   statement, so the capture holds more than one reader and the whole pattern is malformed.
+operation = "parse"
+section = "spec/1.0/reading.md#patterns"
+source = "spec:spec/1.0/reading.md#patterns"

@@ -6,7 +6,7 @@ exercise it. Each section below matches one heading of
 [Values](../spec/1.0/values.md), [Reading](../spec/1.0/reading.md),
 [Operations](../spec/1.0/operations.md), [Data](../spec/1.0/data.md) and
 [Errors](../spec/1.0/errors.md). A row names one rule and some of the cases
-that test it, not every one. It has 290 rule rows in 37 sections.
+that test it, not every one. It has 291 rule rows in 37 sections.
 
 The kind of a case says where it comes from:
 
@@ -214,6 +214,7 @@ keeps its own [coverage map](COVERAGE.md).
 | A capture takes a token reader, range, `rest` or a named scalar reader | [cases--choice-is-not-capture](cases/1.0/spec-examples/cases--choice-is-not-capture), [alphabets-10](cases/1.0/carried/structure/alphabets-10), [errors-6](cases/1.0/carried/types/errors-6) | Example, Carried |
 | Malformed capture syntax selects the whole quoted string | [checks-3](cases/1.0/carried/structure/checks-3), [types-19](cases/1.0/carried/structure/types-19), [types-20](cases/1.0/carried/structure/types-20), [types-18](cases/1.0/carried/types/types-18) | Carried |
 | Capture syntax is read from the decoded pattern; other errors keep their code | [capture-vocabulary](cases/1.0/rules/reading/capture-vocabulary), [capture-vocabulary-duplicate](cases/1.0/rules/reading/capture-vocabulary-duplicate), [capture-number](cases/1.0/rules/reading/capture-number) | New |
+| A line break written as an escape may follow a binary operator in a capture, but not its reader | [capture-break-operator](cases/1.0/rules/reading/capture-break-operator), [capture-break-end](cases/1.0/rules/reading/capture-break-end) | New |
 | The first closing brace ends a capture, even inside a string of its reader | [capture-vocabulary-brace](cases/1.0/rules/reading/capture-vocabulary-brace) | New |
 | `{{` and `}}` are literal braces | [literal-braces](cases/1.0/rules/reading/literal-braces) | New |
 | Pattern blanks match runs of blanks, or none beside a colon | [patterns-1](cases/1.0/carried/structure/patterns-1), [pattern-blank-tab](cases/1.0/carried/pinned/pattern-blank-tab), [patterns-2](cases/1.0/carried/structure/patterns-2) | Carried |

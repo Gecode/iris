@@ -58,7 +58,8 @@ Iris 1.0 specs compare with `--version 1.0`, which parses both sides with the
 Lark grammar of `spec/1.0` through uv and pinned Lark 1.3.1, as
 `check-grammar` does; `--spec-dir DIR` reads the grammar from another
 Specification directory. It ignores the same differences, with comprehension
-variables and `as` indices renamed consistently:
+variables and `as` indices renamed consistently, and takes a line break written
+as an escape in a capture as a blank:
 
 ```sh
 cargo run --locked -p gecode-iris-conformance -- compare --version 1.0 left.iris right.iris

@@ -1,0 +1,4 @@
+# Derivation: The escape stands for a line break after the binary operator of the bound, where
+#   Source allows one, so the capture is a range up to 3.
+section = "spec/1.0/reading.md#patterns"
+source = "spec:spec/1.0/reading.md#patterns"

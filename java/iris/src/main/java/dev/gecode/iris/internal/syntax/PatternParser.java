@@ -2,7 +2,6 @@ package dev.gecode.iris.internal.syntax;
 
 import dev.gecode.iris.ErrorCode;
 import dev.gecode.iris.IrisException;
-import dev.gecode.iris.internal.syntax.Token.Kind;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -166,9 +165,6 @@ final class PatternParser {
     }
     List<Token> tokens = new ArrayList<>(lexed.size());
     for (Token token : lexed) {
-      if (token.kind() == Kind.NEWLINE) {
-        throw malformed("a capture's reader is not one scalar reader");
-      }
       tokens.add(
           new Token(
               token.kind(),

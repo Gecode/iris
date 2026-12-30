@@ -398,6 +398,12 @@ fn version_1_0_ignores_what_cannot_change_meaning() {
             "n: int\nxs: [n as i] { v: 0..i }",
             "n: int\nxs: [n as j] { v: 0..j }",
         ),
+        ("line \"{n:0..1 +\\n 2}\"", "line \"{n:0..1 + 2}\""),
+        ("line of \"{n:0..1 +\\r\\n2}\"", "line of \"{n:0..1 + 2}\""),
+        (
+            "c: choice { line \"{n:0..1 +\\n 2}\" => a {} }",
+            "c: choice { line \"{n:0..1 + 2}\" => a {} }",
+        ),
     ];
     for (pair, found) in same.iter().zip(differences_1_0(&same)) {
         assert_eq!(found, (None, None), "{pair:?}");
@@ -419,6 +425,12 @@ fn version_1_0_reports_what_can() {
             "xs: [2] [2] int\ncheck all(x in xs: all(y in x: x[0] > 0)) \"m\"",
         ),
         ("n: int\nline \"{n:int}\"", "n: int\nline \"{n: int}\""),
+        // Outside a capture of a pattern a line break is text.
+        ("line \"{{n:1 +\\n 2\"", "line \"{{n:1 + 2\""),
+        (
+            "n: int\ncheck n > 1 \"{n:1 +\\n 2}\"",
+            "n: int\ncheck n > 1 \"{n:1 + 2}\"",
+        ),
     ];
     for (pair, (left, right)) in different.iter().zip(differences_1_0(&different)) {
         assert!(left.is_some() && right.is_some(), "{pair:?}");

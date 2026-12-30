@@ -3,10 +3,12 @@
 Reads a JSON list of paths on stdin and writes, for each, either
 {"items": [[line, item], ...]} or {"failure": message}. The streams ignore
 layout, comments, separators, redundant parentheses, how numbers and strings
-are spelled, and the names of comprehension variables and `as` indices.
+are spelled, line breaks written as escapes in the captures of a pattern, and
+the names of comprehension variables and `as` indices.
 """
 
 import json
+import re
 import sys
 import threading
 from collections.abc import Iterator
@@ -144,6 +146,16 @@ def decoded(literal: str) -> str:
     return "".join(out)
 
 
+def unbroken(pattern: str) -> str:
+    """The pattern with each line break in a capture, where one can only stand
+    between two tokens, as a blank. Doubled braces are literal text."""
+
+    def blank(part: re.Match[str]) -> str:
+        return re.sub(r"[ \t]*[\r\n][ \t\r\n]*", " ", part[0])
+
+    return re.sub(r"\{\{|\{[^{}]*\}", blank, pattern)
+
+
 class Lowering:
     def __init__(self, items: list[list[object]]) -> None:
         self.items = items
@@ -192,8 +204,17 @@ class Lowering:
         elif node.data == "reader" and self.indexed(children):
             self.indexed_reader(children, scope)
         else:
+            before: list[str] = []
             for child in children:
-                self.node(child, scope)
+                if (
+                    isinstance(child, Token)
+                    and child.type == "STRING"
+                    and before in (["line"], ["line", "of"])
+                ):
+                    self.emit(child.line or 0, f"string {unbroken(decoded(child))!r}")
+                else:
+                    self.node(child, scope)
+                before.append(str(child) if isinstance(child, Token) else "")
         self.emit(line, "close")
 
     def path(self, children: list[Tree | Token], scope: list[str]) -> None:

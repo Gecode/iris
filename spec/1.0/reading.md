@@ -201,7 +201,9 @@ The word of another built-in reader, as in `{x:raw}`, makes the pattern
 invalid. Any other word is the name of a reader, so a reserved word such as
 that of `{x:check}` is a name error at the word.
 The first closing brace also ends the capture, even inside a string of its
-reader. A named reader holds a vocabulary with a brace.
+reader. A named reader holds a vocabulary with a brace. An escape such as `\n`
+in the reader of a capture stands for its character, so a line break may follow
+a binary operator there but not the reader.
 Use `{{` and `}}` for literal braces. Check and bind captures from left
 to right. A final `rest` may be empty. Disallow adjacent captures.
 
