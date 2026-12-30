@@ -649,6 +649,13 @@
   where it used to overflow its stack once the indentation left no room for
   a call.
 
+- Reads, catalogs and exports take less time. The elements of an array share
+  the bounds that no element can change, evaluated once and charged once; a line
+  is scanned once for its end and for ASCII; and a token that a condition finds is
+  not found again. An array sets aside room for its count, but for no more than
+  the rest of the input could fill. JSON and dzn write arrays of ints from their
+  column, and a catalog its rejections, without a list or a tree in between.
+
 ### CLI
 
 - With `--error-format json`, `iris check`, `read` and `list` print a stop at a

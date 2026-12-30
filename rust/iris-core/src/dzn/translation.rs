@@ -13,11 +13,11 @@
 //! Rendering charges one unit of the operation's work for every value it
 //! reaches and every value it writes, so a budget or a cancellation stops
 //! it promptly.
-use super::{KEYWORDS, float, push, push_quoted};
+use super::{KEYWORDS, float, push, push_int, push_quoted};
 use crate::{
     Error, Failure, PathElement,
     cancellation::Work,
-    record::{Field, RecordData, RecordRef, Schema, VariantArm},
+    record::{Field, RecordData, RecordRef, Rows, Schema, VariantArm},
 };
 use std::collections::{HashMap, HashSet};
 
@@ -104,40 +104,26 @@ fn write_document(
     for assignment in &plan.assignments {
         out.push_str(&assignment.name);
         out.push_str(" = ");
-        let steps = &assignment.steps;
+        let reached = reached(root, &assignment.steps, work)?;
         match &assignment.source {
-            Source::Value(element) => visit(root, steps, work, &mut |value, work| {
-                write_element(&mut out, element, value, work)
-            })?,
-            Source::Array(element) => visit(root, steps, work, &mut |array, work| {
-                let items = array.iter().expect("a planned array");
-                write_list(&mut out, items, |out, item| {
-                    write_element(out, element, item, work)
-                })
-            })?,
-            Source::Matrix => visit(root, steps, work, &mut |matrix, work| {
-                write_matrix(&mut out, matrix, work)
-            })?,
+            Source::Value(element) => write_element(&mut out, element, reached.first(), work)?,
+            Source::Array(element) => {
+                let elements = reached.elements().expect("a planned array");
+                write_elements(&mut out, element, elements, work)?;
+            }
+            Source::Matrix => write_matrix(&mut out, reached.first(), work)?,
             Source::Offsets => {
                 let mut total = 0;
                 work.charge()?;
                 out.push_str("[0");
-                visit(root, steps, work, &mut |array, work| {
+                for array in reached.iter() {
                     work.charge()?;
                     total += array.len().expect("a planned array");
                     push(&mut out, format_args!(", {total}"));
-                    Ok(())
-                })?;
+                }
                 out.push(']');
             }
-            Source::Column(element) => {
-                let mut separator = "[";
-                visit(root, steps, work, &mut |value, work| {
-                    out.push_str(std::mem::replace(&mut separator, ", "));
-                    write_element(&mut out, element, value, work)
-                })?;
-                out.push_str(if separator == "[" { "[]" } else { "]" });
-            }
+            Source::Column(element) => write_elements(&mut out, element, reached, work)?,
         }
         out.push_str(";\n");
     }
@@ -401,28 +387,26 @@ fn export_error(code: &'static str, message: &str, steps: &[Step<'_>]) -> Error 
     error
 }
 
-/// Give `write` each value that `steps` reach from `value`, in order.
-fn visit<'a>(
-    mut value: RecordRef<'a>,
+/// The values that `steps` reach from `value`, in order. The steps pass only
+/// required values, so they are consecutive ones of a column.
+fn reached<'a>(
+    value: RecordRef<'a>,
     steps: &[Step<'_>],
     work: &mut Work,
-    write: &mut dyn FnMut(RecordRef<'a>, &mut Work) -> Result<(), Failure>,
-) -> Result<(), Failure> {
-    for (at, step) in steps.iter().enumerate() {
+) -> Result<Rows<'a>, Failure> {
+    let mut rows = Rows::one(value);
+    for step in steps {
         match step {
             Step::Field(_, position) => {
-                value = value.field_at(*position).expect("a planned field");
+                rows = rows.field_at(*position).expect("a planned field");
             }
             Step::Each => {
-                for element in value.iter().expect("a planned array") {
-                    work.charge()?;
-                    visit(element, &steps[at + 1..], work, write)?;
-                }
-                return Ok(());
+                rows = rows.elements().expect("a planned array");
+                work.charge_units(rows.len() as u64)?;
             }
         }
     }
-    write(value, work)
+    Ok(rows)
 }
 
 /// Whether `value` holds a string with NUL, extending `path` to the first
@@ -476,11 +460,30 @@ fn write_list<T>(
     Ok(())
 }
 
+/// `[a, b, ...]` of `values` as `element` plans them.
+fn write_elements(
+    out: &mut String,
+    element: &Element<'_>,
+    values: Rows<'_>,
+    work: &mut Work,
+) -> Result<(), Failure> {
+    match values.ints() {
+        Some(ints) => write_list(out, ints, |out, &int| {
+            work.charge()?;
+            push_int(out, int);
+            Ok(())
+        }),
+        None => write_list(out, values.iter(), |out, value| {
+            write_element(out, element, value, work)
+        }),
+    }
+}
+
 /// `array2d(1..r, 1..c, [...])` with the cells in row order.
 fn write_matrix(out: &mut String, value: RecordRef<'_>, work: &mut Work) -> Result<(), Failure> {
     if let Ok(matrix) = value.as_int_matrix() {
         write_array2d(out, matrix.shape(), matrix.cells(), work, |out, cell| {
-            push(out, cell);
+            push_int(out, *cell);
         })
     } else if let Ok(matrix) = value.as_float_matrix() {
         write_array2d(out, matrix.shape(), matrix.cells(), work, |out, cell| {
@@ -586,7 +589,7 @@ fn write_scalar(
             None => out.push_str("<>"),
         },
         Schema::Int | Schema::Decimal { .. } => {
-            push(out, value.as_int().expect("an int"));
+            push_int(out, value.as_int().expect("an int"));
         }
         Schema::BigInt => push_quoted(out, value.as_bigint().expect("a bigint").as_str()),
         Schema::Float => float::push(out, value.as_float().expect("a float")),

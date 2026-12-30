@@ -553,6 +553,62 @@ impl<'a> RecordRef<'a> {
         serde_json::to_value(rendered).expect("JSON of read data")
     }
 }
+/// Consecutive values of one column: a value, or all the elements of
+/// consecutive arrays.
+#[derive(Clone, Copy)]
+pub(crate) struct Rows<'a> {
+    /// The first value, whose row is past the column when there is none.
+    first: RecordRef<'a>,
+    len: usize,
+}
+impl<'a> Rows<'a> {
+    /// `value` alone.
+    pub(crate) fn one(value: RecordRef<'a>) -> Self {
+        Self {
+            first: value,
+            len: 1,
+        }
+    }
+    pub(crate) fn len(self) -> usize {
+        self.len
+    }
+    /// The first value, of at least one.
+    pub(crate) fn first(self) -> RecordRef<'a> {
+        self.first
+    }
+    /// The field at `position` of each of these records.
+    pub(crate) fn field_at(self, position: usize) -> Option<Self> {
+        Some(Self {
+            first: self.first.field_at(position)?,
+            len: self.len,
+        })
+    }
+    /// The elements of all these arrays.
+    pub(crate) fn elements(self) -> Option<Self> {
+        let Schema::Array(schema) = self.first.schema else {
+            return None;
+        };
+        let Column::Array { offsets, element } = self.first.column() else {
+            return None;
+        };
+        let start = offsets[self.first.row];
+        Some(Self {
+            first: self.first.at(schema, *element, start),
+            len: offsets[self.first.row + self.len] - start,
+        })
+    }
+    pub(crate) fn iter(self) -> impl ExactSizeIterator<Item = RecordRef<'a>> {
+        let Self { first, len } = self;
+        (0..len).map(move |i| first.at(first.schema, first.column, first.row + i))
+    }
+    /// These values when they are ints or decimals that are never absent.
+    pub(crate) fn ints(self) -> Option<&'a [i64]> {
+        match self.first.column() {
+            Column::Int(values) => Some(&values[self.first.row..][..self.len]),
+            _ => None,
+        }
+    }
+}
 /// A borrowed matrix: its shape and its cells in row order.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Matrix<'a, T> {

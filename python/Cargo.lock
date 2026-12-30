@@ -248,6 +248,7 @@ version = "0.1.0"
 dependencies = [
  "gecode-iris-sema",
  "gecode-iris-syntax",
+ "itoa",
  "ryu",
  "serde",
  "serde_json",

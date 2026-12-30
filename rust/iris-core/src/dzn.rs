@@ -47,6 +47,11 @@ impl Data {
 /// control escapes.
 fn push_quoted(out: &mut String, text: &str) {
     out.push('"');
+    if !text.contains(|symbol: char| symbol < ' ' || symbol == '"' || symbol == '\\') {
+        out.push_str(text);
+        out.push('"');
+        return;
+    }
     for symbol in text.chars() {
         match symbol {
             '"' => out.push_str("\\\""),
@@ -58,6 +63,11 @@ fn push_quoted(out: &mut String, text: &str) {
         }
     }
     out.push('"');
+}
+
+/// Append `value` in decimal.
+fn push_int(out: &mut String, value: i64) {
+    out.push_str(itoa::Buffer::new().format(value));
 }
 
 /// Append `value` as it displays, without a string of its own.

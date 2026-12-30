@@ -398,6 +398,7 @@ dependencies = [
  "gecode-iris-conformance",
  "gecode-iris-sema",
  "gecode-iris-syntax",
+ "itoa",
  "ryu",
  "serde",
  "serde_json",

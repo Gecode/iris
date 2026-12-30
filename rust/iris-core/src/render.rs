@@ -1,6 +1,6 @@
 //! JSON of read data, written from the columns as it goes: no tree of the
 //! document is built. Object members are in the order of their names.
-use crate::record::{Column, Field, RecordRef, Schema};
+use crate::record::{Column, Field, RecordRef, Rows, Schema};
 use serde::ser::{Serialize, SerializeMap, SerializeStruct, Serializer};
 
 /// How a JSON document writes values whose plain and canonical forms
@@ -136,7 +136,11 @@ impl Serialize for Rendered<'_> {
                 None => serializer.serialize_unit(),
             },
             (Schema::Array(_), ..) => {
-                serializer.collect_seq(value.iter().expect("an array schema").map(|value| Self {
+                let elements = Rows::one(value).elements().expect("an array schema");
+                if let Some(ints) = elements.ints() {
+                    return serializer.collect_seq(ints);
+                }
+                serializer.collect_seq(elements.iter().map(|value| Self {
                     value,
                     order: order.element(),
                     encoding,
