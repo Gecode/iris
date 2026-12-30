@@ -13,7 +13,9 @@
   `iris read --index N`, `--key K` and `--all`, `iris list --json`,
   `--library FILE` for `check`, `read`, `list` and `gen`, and the limits
   `--max-work` and `--max-file-bytes`. A `--param` name given twice is a
-  usage error (exit 2), and `iris list --dzn` is removed.
+  usage error (exit 2), and `iris list --dzn` is removed. A result that cannot
+  be written, as when standard output is closed, exits 1, where `iris check`
+  used to panic with status 101.
 - The package reads Iris 1.0, and `LANGUAGE_VERSION` is `"1.0"`. A read
   gives `Data`, a view of its root record that copies nothing: `data.jobs`
   and `data["jobs"]` give a field, `data["jobs", 0, "steps"]` the value at a

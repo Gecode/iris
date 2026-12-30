@@ -241,7 +241,7 @@ def test_version_goes_to_standard_output(option: str) -> None:
     assert re.fullmatch(rb"iris \d+\.\d+\.\d+\S* \(languages: 1\.0\)\n", result.stdout)
 
 
-def test_a_panic_exits_101_without_a_python_traceback() -> None:
+def test_a_lost_result_exits_1_without_a_python_traceback() -> None:
     read_end, write_end = os.pipe()
     os.close(read_end)
     try:
@@ -254,11 +254,10 @@ def test_a_panic_exits_101_without_a_python_traceback() -> None:
         )
     finally:
         os.close(write_end)
-    assert result.returncode == 101
-    assert b"panicked at" in result.stderr
+    assert result.returncode == 1
     # Windows describes the closed pipe in its own words.
     broken_pipe = b"The pipe is being closed" if sys.platform == "win32" else b"Broken pipe"
-    assert b"failed printing to stdout: " + broken_pipe in result.stderr
+    assert result.stderr.startswith(b"iris check: " + broken_pipe)
     assert b"Traceback" not in result.stderr
 
 
