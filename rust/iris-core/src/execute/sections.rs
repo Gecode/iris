@@ -5,7 +5,7 @@
 //! scope. A single arm binds its value when it is read or its default
 //! settles, so a later arm can use it. Optional, conditionally required,
 //! repeated and keyed arms bind their values when the sections close.
-use super::{Evaluated, Execution, Origin, PathPart, Selection, copy::Mode, scalar::Scalar};
+use super::{Evaluated, Execution, Origin, PathPart, Selection, relocate::Moves, scalar::Scalar};
 use crate::{Failure, record::Column};
 use gecode_iris_sema::prepare::{
     Arm, Commit, DefaultValue, Expression, Label, Occurrence, Sections, Terminator,
@@ -391,6 +391,7 @@ impl<'a> Execution<'a> {
             .map(|keys| keys.temporary)
             .min()
             .unwrap_or(self.columns.len());
+        let mut moves = self.moves(floor);
         for (index, arm) in sections.arms.iter().enumerate() {
             let missing = match &arm.occurrence {
                 Occurrence::Default(default) if !reading.progress[index].settled => {
@@ -420,7 +421,7 @@ impl<'a> Execution<'a> {
             if arm.target.is_some() {
                 self.path.pop();
             }
-            self.finish_arm(reading, index, Mode::Move { floor }, entry)?;
+            self.finish_arm(reading, index, &mut moves, entry)?;
         }
         self.release(floor);
         Ok(())
@@ -431,7 +432,7 @@ impl<'a> Execution<'a> {
         &mut self,
         reading: &mut Reading<'a>,
         index: usize,
-        mode: Mode,
+        moves: &mut Moves,
         entry: usize,
     ) -> Result<(), Failure> {
         let arm = &reading.sections.arms[index];
@@ -466,7 +467,7 @@ impl<'a> Execution<'a> {
                     None => None,
                 };
                 let keys = reading.progress[index].keys.take().expect("keys");
-                self.place(field, &keys, default, mode, *keyword)?;
+                self.place(field, &keys, default, moves, *keyword)?;
                 self.path.pop();
                 self.finish_collection(field, entry);
             }
@@ -483,7 +484,7 @@ impl<'a> Execution<'a> {
         field: usize,
         keys: &Keys,
         default: Option<Scalar>,
-        mode: Mode,
+        moves: &mut Moves,
         keyword: TextRange,
     ) -> Result<(), Failure> {
         let element = self.inner_column(field);
@@ -491,8 +492,7 @@ impl<'a> Execution<'a> {
             self.charge()?;
             match (keys.rows.get(&slot), &default) {
                 (Some(row), _) => {
-                    let value = self.resolve(Selection::new(keys.temporary, *row));
-                    self.copy(&value, element, mode, keyword)?;
+                    self.relocate((keys.temporary, *row), element, moves, keyword)?;
                 }
                 (None, Some(default)) => self.push_scalar(element, default.clone(), Origin::None),
                 (None, None) => {

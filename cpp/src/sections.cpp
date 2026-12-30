@@ -454,8 +454,8 @@ void Executor::finish_arm(Reading &reading, std::size_t index,
     for (std::size_t slot = 0; slot < keys.size; slot++) {
       work_.charge();
       if (const auto row = keys.rows.find(slot); row != keys.rows.end()) {
-        copy_cell({.column = arm.reader->column, .row = row->second}, element,
-                  CopyMode::Move, arm.keyed);
+        relocate({.column = arm.reader->column, .row = row->second}, element,
+                 arm.keyed);
       } else if (fallback) {
         Column &values = columns_.columns[element];
         if (fallback->integer)

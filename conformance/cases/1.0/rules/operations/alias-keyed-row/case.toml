@@ -1,0 +1,5 @@
+# Derivation: last is an alias of ys[1], and ys one of xs, so the failure is at rows[0].xs[1].
+#   The row with id 0 is the second line; its last number, 8, is at [10,11).
+operation = "read"
+section = "spec/1.0/operations.md#effective-input-sources-and-context"
+source = "spec:spec/1.0/operations.md#effective-input-sources-and-context"

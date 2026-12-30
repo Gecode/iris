@@ -1,0 +1,5 @@
+sections until eof {
+  n: "n" 1..
+  ps: "p" keyed 1..n of { x: int, y = x }
+}
+check all(p in ps where present(p): p.y > 4) "small"

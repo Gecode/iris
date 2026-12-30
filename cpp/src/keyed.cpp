@@ -53,8 +53,7 @@ std::size_t Executor::keyed_rows(const PlanReader &reader) {
   const std::size_t element = columns_.node(reader.column).children.front();
   for (const std::size_t read : std::views::values(rows_by_slot)) {
     work_.charge();
-    copy_cell({.column = record, .row = read}, element, CopyMode::Move,
-              reader.keyword);
+    relocate({.column = record, .row = read}, element, reader.keyword);
   }
   Column &array = columns_.columns[reader.column];
   array.offsets.push_back(columns_.size(element));

@@ -82,8 +82,17 @@ struct Evaluated {
 enum class CopyMode {
   Alias, ///< A computed field: each value keeps the path and input of the
          ///< value it copies
-  Move,  ///< A payload of a keyed arm: each value takes the input of the
-         ///< value it moves, with its new path
+  Move,  ///< A keyed row or a payload of a keyed arm: each value takes the
+         ///< input of the value it moves, with its new path, and an alias
+         ///< still names the value it copies
+};
+
+/// Where the last value moved out of a column went: from row `from` to row
+/// `to` of `column`
+struct Move {
+  std::size_t from{};
+  std::size_t column{};
+  std::size_t to{};
 };
 
 /// A path part that starts the values of a keyed payload, whose paths
@@ -453,16 +462,19 @@ private:
                    Bytes range);
   /// Note the copy of `value` that `column` just got, with its origin
   void locate_copy(const Evaluated &value, std::size_t column, CopyMode mode);
-  Origin copied(std::optional<Cell> location, std::size_t column,
-                CopyMode mode);
+  Origin copied(const std::optional<Cell> &location, std::size_t column);
+  /// Move the keyed row or payload at `from` to the end of `column`
+  void relocate(Cell from, std::size_t column, Bytes range);
+  /// Note that the value at `from` moved to the end of `column`, and return
+  /// its origin there
+  Origin relocated(const Cell &from, std::size_t column);
   /// Note the array that `column` just appended, which starts at its
   /// first element or else at `entry`
   void finish_collection(std::size_t column, std::size_t entry);
   /// Return where the input of a value starts, if it is known
   [[nodiscard]] std::optional<std::size_t> start(Cell cell) const;
-  /// Return whether `column` holds the payloads of a keyed arm or a
-  /// discarded read, outside the fields of its record
-  [[nodiscard]] bool detached(std::size_t column) const;
+  /// Return whether `column` holds values of the row or payload being moved
+  [[nodiscard]] bool moving(std::size_t column) const;
 
   /*
    * Expressions (evaluate.cpp)
@@ -649,6 +661,10 @@ private:
   Seq<std::size_t> binders_;
   /// The records being read, innermost last
   Seq<RecordStart> records_;
+  /// The column of the row or payload being moved, and the last move from
+  /// each column
+  std::size_t moving_ = no_node;
+  Seq<Move> moves_;
   /// The path being read; a discarded read adds nothing
   Seq<std::variant<std::string_view, std::size_t, Temporary>> path_;
   /// The captures of the pattern being matched

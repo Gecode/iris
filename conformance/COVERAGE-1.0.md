@@ -6,7 +6,7 @@ exercise it. Each section below matches one heading of
 [Values](../spec/1.0/values.md), [Reading](../spec/1.0/reading.md),
 [Operations](../spec/1.0/operations.md), [Data](../spec/1.0/data.md) and
 [Errors](../spec/1.0/errors.md). A row names one rule and some of the cases
-that test it, not every one. It has 288 rule rows in 37 sections.
+that test it, not every one. It has 289 rule rows in 37 sections.
 
 The kind of a case says where it comes from:
 
@@ -397,6 +397,7 @@ language decides.
 | A record or array starts at its first element; an empty one at its entry cursor | [failure-locations-7](cases/1.0/carried/expressions/failure-locations-7), [failure-locations-3](cases/1.0/carried/expressions/failure-locations-3), [records-13](cases/1.0/carried/expressions/records-13) | Carried |
 | An alias, projection, index or flatten keeps the selected source | [cases--flatten-original-token](cases/1.0/spec-examples/cases--flatten-original-token), [failure-locations-5](cases/1.0/carried/expressions/failure-locations-5) | Example, Carried |
 | An alias of a computed value has its path and the start of its record | [alias-computed](cases/1.0/rules/operations/alias-computed) | New |
+| An alias in a keyed row or a keyed section arm has the path of the value it selects, after the row or payload is placed | [alias-keyed-row](cases/1.0/rules/operations/alias-keyed-row), [alias-keyed-section](cases/1.0/rules/operations/alias-keyed-section) | New |
 | A row of a matrix keeps its path under an alias and starts at its first cell | [alias-matrix-row](cases/1.0/rules/operations/alias-matrix-row) | New |
 | A defaulted value has a path and no span, and `at` can name it | [check-at-default](cases/1.0/rules/operations/check-at-default) | New |
 | `at` can name a field that every arm of a choice has | [check-at-choice-field](cases/1.0/rules/operations/check-at-choice-field) | New |

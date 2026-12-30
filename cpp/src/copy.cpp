@@ -164,7 +164,8 @@ void Executor::copy_array(const Evaluated &value, std::size_t column,
   if (value.stored && (value.element == no_node) && value.fields.empty()) {
     locate_copy(value, column, mode);
   } else if (size == 0) {
-    added(column, copied(std::nullopt, column, mode));
+    added(column,
+          (mode == CopyMode::Move) ? Origin{} : copied(std::nullopt, column));
   } else {
     const std::optional<std::size_t> at =
         start({.column = element, .row = first});
@@ -196,33 +197,35 @@ void Executor::copy_matrix(const Evaluated &value, std::size_t column,
 
 void Executor::locate_copy(const Evaluated &value, std::size_t column,
                            CopyMode mode) {
-  added(column, copied(location(value), column, mode));
+  added(column, (mode == CopyMode::Move) ? relocated(value.cell(), column)
+                                         : copied(location(value), column));
 }
 
-Origin Executor::copied(std::optional<Cell> location, std::size_t column,
-                        CopyMode mode) {
-  if (!location) {
-    if (mode == CopyMode::Move)
-      return {};
-    // A computed value without a location is located at its record
-    return computed(column);
+Origin Executor::copied(const std::optional<Cell> &location,
+                        std::size_t column) {
+  // A computed value without a location is located at its record
+  return location ? Origin{.kind = OriginKind::Value, .cell = *location}
+                  : computed(column);
+}
+
+void Executor::relocate(Cell from, std::size_t column, Bytes range) {
+  moving_ = from.column;
+  moves_.resize(columns_.columns.size());
+  copy_cell(from, column, CopyMode::Move, range);
+}
+
+Origin Executor::relocated(const Cell &from, std::size_t column) {
+  moves_[from.column] = {
+      .from = from.row, .column = column, .to = columns_.size(column) - 1};
+  Origin origin = origins_[from.column][from.row];
+  if ((origin.kind == OriginKind::Value) && moving(origin.cell.column)) {
+    // The values of a payload lie together in each column, in the same order
+    // before and after the move, and an alias follows the value it copies
+    const Move &last = moves_[origin.cell.column];
+    origin.cell.column = last.column;
+    origin.cell.row = last.to - (last.from - origin.cell.row);
   }
-  if ((mode == CopyMode::Move) && detached(location->column)) {
-    if (!plan_.kept[location->column])
-      return {};
-    if (location->matrix_row() != nullptr) {
-      // The matrix of the row stays behind, so keep the row's start
-      const std::optional<std::size_t> at = start(*location);
-      return at ? Origin{.kind = OriginKind::Start,
-                         .bytes = {.start = *at, .end = *at}}
-                : Origin{};
-    }
-    const Origin origin = origins_[location->column][location->row];
-    if (origin.kind == OriginKind::Value)
-      return copied(origin.cell, column, mode);
-    return origin;
-  }
-  return {.kind = OriginKind::Value, .cell = *location};
+  return origin;
 }
 
 void Executor::finish_collection(std::size_t column, std::size_t entry) {
@@ -267,15 +270,10 @@ std::optional<std::size_t> Executor::start(Cell cell) const {
   return std::nullopt;
 }
 
-bool Executor::detached(std::size_t column) const {
-  while (columns_.node(column).parent != no_node) {
-    const std::size_t parent = columns_.node(column).parent;
-    const Seq<std::size_t> &children = columns_.node(parent).children;
-    if (std::ranges::find(children, column) == children.end())
-      return true;
-    column = parent;
-  }
-  return false;
+bool Executor::moving(std::size_t column) const {
+  while ((column != moving_) && (column != no_node))
+    column = columns_.node(column).parent;
+  return column == moving_;
 }
 
 } // namespace iris::detail

@@ -1,0 +1,5 @@
+# Derivation: y is an alias of x, so the failure is at ps[0].x, the 4 at [14,15). The arm fills
+#   index 0 from the line with key 1, whose payload starts at the same 4. Index 1 is absent.
+operation = "read"
+section = "spec/1.0/operations.md#effective-input-sources-and-context"
+source = "spec:spec/1.0/operations.md#effective-input-sources-and-context"

@@ -4,9 +4,7 @@
 //! Each row is read into a temporary record column in input order. Its key
 //! is checked before the rest of the row, and the rows are then moved into
 //! place in key order, keeping their original inputs.
-use super::{
-    Evaluated, Execution, PathPart, Selection, ValueLocation, copy::Mode, scalar::ScalarRef,
-};
+use super::{Evaluated, Execution, PathPart, Selection, ValueLocation, scalar::ScalarRef};
 use crate::{Failure, record::Column};
 use gecode_iris_sema::prepare::{KeyedRows, ReaderKind as R, Statement};
 use std::collections::HashMap;
@@ -116,11 +114,10 @@ impl<'a> Execution<'a> {
         rows: &HashMap<usize, usize>,
         element: usize,
     ) -> Result<(), Failure> {
-        let mode = Mode::Move { floor: temporary };
+        let mut moves = self.moves(temporary);
         for slot in 0..rows.len() {
             self.charge()?;
-            let value = self.resolve(Selection::new(temporary, rows[&slot]));
-            self.copy(&value, element, mode, keyed.keyword)?;
+            self.relocate((temporary, rows[&slot]), element, &mut moves, keyed.keyword)?;
         }
         Ok(())
     }

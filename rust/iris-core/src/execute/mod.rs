@@ -9,6 +9,7 @@ mod matrix;
 mod origins;
 mod parameter;
 mod pattern;
+mod relocate;
 mod repeat;
 mod scalar;
 mod sections;
@@ -917,7 +918,7 @@ impl<'a> Execution<'a> {
         range: TextRange,
     ) -> Result<Evaluated, Failure> {
         let row = self.columns[target].len();
-        self.copy(value, target, copy::Mode::Alias, range)?;
+        self.copy(value, target, range)?;
         Ok(self.resolve(Selection::new(target, row)))
     }
     // Readers nest through this function, so it dispatches the readers that

@@ -1,0 +1,7 @@
+rows: keyed 2 by id from 0 line {
+  id: int
+  xs: [2] int
+  ys = xs
+  last = ys[1]
+}
+check rows[0].last > 9 "small"
