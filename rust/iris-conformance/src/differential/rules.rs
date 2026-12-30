@@ -214,12 +214,12 @@ fn names_layouts(spec: &str, name: &str) -> bool {
 /// Whether a line of the input of `case` has a blank beside a colon where the
 /// literal text of a pattern has a colon and no blank.
 fn blanks_beside_colon(case: &GeneratedCase) -> bool {
-    let (Ok(spec), Ok(input)) = (
-        std::str::from_utf8(&case.spec),
-        std::str::from_utf8(&case.input),
-    ) else {
+    let Ok(spec) = std::str::from_utf8(&case.spec) else {
         return false;
     };
+    // The readers stop at the line with the colon, so an invalid byte on a
+    // later line changes nothing.
+    let input = String::from_utf8_lossy(&case.input);
     let blank = [' ', '\t'];
     tight_colons(spec).into_iter().any(|(word, before, after)| {
         input.lines().any(|line| {
@@ -651,7 +651,7 @@ mod tests {
 
     #[test]
     fn colon_blanks_needs_a_tight_colon_and_a_blank_beside_it() {
-        let excused = |spec: &str, input: &str| {
+        let excused = |spec: &str, input: &[u8]| {
             let mut case = case(&[]);
             case.spec = spec.into();
             case.input = input.into();
@@ -662,17 +662,18 @@ mod tests {
             )
         };
         let allowed = Some("colon-blanks");
-        assert_eq!(excused("line \"w3: {x:int}\"", "w3 : 5"), allowed);
-        assert_eq!(excused("line \"w3 :{x:int}\"", "w3: 5"), allowed);
-        assert_eq!(excused("line \"{k:word}:{x:int}\"", "a: 5"), allowed);
-        assert_eq!(excused("line \"w3: {x:int}\"", "w3: 5"), None);
-        assert_eq!(excused("line \"w3 : {x:int}\"", "w3 : 5"), None);
-        assert_eq!(excused("line \"w3 {x:int}\"", "w3 : 5"), None);
-        assert_eq!(excused("line \"w3: {x:int}\"", "w4 : 5"), None);
+        assert_eq!(excused("line \"w3: {x:int}\"", b"w3 : 5"), allowed);
+        assert_eq!(excused("line \"w3 :{x:int}\"", b"w3: 5"), allowed);
+        assert_eq!(excused("line \"{k:word}:{x:int}\"", b"a: 5"), allowed);
+        assert_eq!(excused("line \"w3: {x:int}\"", b"w3: 5"), None);
+        assert_eq!(excused("line \"w3 : {x:int}\"", b"w3 : 5"), None);
+        assert_eq!(excused("line \"w3 {x:int}\"", b"w3 : 5"), None);
+        assert_eq!(excused("line \"w3: {x:int}\"", b"w4 : 5"), None);
+        assert_eq!(excused("line \"w3: {x:int}\"", b"w3 : 5\n\xc3\n"), allowed);
         let branch = "x: choice { \"w3:{x:int}\" => a {} }";
-        assert_eq!(excused(branch, "w3 :5"), allowed);
+        assert_eq!(excused(branch, b"w3 :5"), allowed);
         let label = "sections until eof { x: \"w3:\" int }";
-        assert_eq!(excused(label, "w3 : 5"), None);
+        assert_eq!(excused(label, b"w3 : 5"), None);
     }
 
     #[test]
