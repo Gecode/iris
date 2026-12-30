@@ -18,6 +18,9 @@ import kotlin.reflect.typeOf
  * [Value.MatrixValue]. A nullable type gives null for an absent value, and [Value] itself gives
  * [Value.AbsentValue]. Each use of the property reads the field again.
  *
+ * A property `by data` needs `import dev.gecode.iris.kotlin.getValue`, or that of the whole
+ * package.
+ *
  * @throws IllegalArgumentException if there is no such field, or no conversion to [T]
  * @throws IllegalStateException if the field is of another kind, or is absent and [T] is neither
  *   nullable nor [Value]
@@ -28,7 +31,8 @@ public inline operator fun <reified T> Data.getValue(thisRef: Any?, property: KP
 
 /**
  * Reads the field of this record, or of the arm of this variant, that a delegated property names,
- * as in `val duration: Int by step`. It converts as a property of [Data] does.
+ * as in `val duration: Int by step`. It converts as a property of [Data] does, and needs the same
+ * import, `dev.gecode.iris.kotlin.getValue`.
  *
  * @throws IllegalArgumentException if there is no such field, or no conversion to [T]
  * @throws IllegalStateException if this is neither a record nor a variant, or if the field is of

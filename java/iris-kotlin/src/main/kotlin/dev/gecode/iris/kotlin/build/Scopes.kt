@@ -183,7 +183,17 @@ public open class StatementScope internal constructor() : Scope() {
         return Iris.defineType(name, opening.reader(body))
     }
 
-    /** Checks the input: `check condition "message"`. */
+    /**
+     * Checks the input: `check condition "message"`.
+     *
+     * A condition compares with [lt], [le], [gt], [ge], [eq] and [ne], where Kotlin has `<` and
+     * `==`, and combines with [and], [or], [allOf], [anyOf] and `!`, where Kotlin has `&&` and
+     * `||`. It starts with an expression: a number on the left of a comparison goes through [lit].
+     *
+     * ```
+     * check((n gt 0) and (size(xs) eq n), "wrong size")
+     * ```
+     */
     public fun check(condition: BoolOperand, message: String) {
         require()
         Iris.check(condition, message)

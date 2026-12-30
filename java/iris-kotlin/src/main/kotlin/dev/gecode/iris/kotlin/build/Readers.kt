@@ -98,7 +98,11 @@ public fun range(low: Long, high: IntOperand): IntRange = Iris.range(low, high)
 /** An integer from [low] to [high]: `low..high`. */
 public fun range(low: Long, high: Long): IntRange = Iris.range(low, high)
 
-/** An integer from this to [high]: `low..high`. */
+/**
+ * An integer from this to [high]: `low..high`.
+ *
+ * Two Kotlin numbers make Kotlin's own range, which is no reader: `1..36` is [range]`(1, 36)`.
+ */
 public operator fun IntOperand.rangeTo(high: IntOperand): IntRange = Iris.range(this, high)
 
 /** An integer from this to below [high]: `low..<high`. */
@@ -124,7 +128,11 @@ public operator fun Long.rangeTo(high: IntOperand): IntRange = Iris.range(this, 
 /** An integer from this to below [high]: `low..<high`. */
 public operator fun Long.rangeUntil(high: IntOperand): IntRange = Iris.atLeast(this).below(high)
 
-/** An integer from this to [high]: `low..high`. */
+/**
+ * An integer from this to [high]: `low..high`.
+ *
+ * Two Kotlin numbers make Kotlin's own range, which is no reader: `1..36` is [range]`(1, 36)`.
+ */
 public operator fun Int.rangeTo(high: IntOperand): IntRange = Iris.range(toLong(), high)
 
 /** An integer from this to below [high]: `low..<high`. */
@@ -183,7 +191,11 @@ public fun bigintRange(low: Long, high: BigIntOperand): BigIntRange = Iris.bigin
 /** An integer of any size from [low] to [high]: `low..high`. */
 public fun bigintRange(low: Long, high: Long): BigIntRange = Iris.bigintRange(low, high)
 
-/** An integer of any size from this to [high]: `low..high`. */
+/**
+ * An integer of any size from this to [high]: `low..high`.
+ *
+ * Two Kotlin numbers make Kotlin's own range, which is no reader: `1..9` is [bigintRange]`(1, 9)`.
+ */
 public operator fun BigIntExpr.rangeTo(high: BigIntOperand): BigIntRange =
     Iris.bigintRange(this, high)
 
@@ -268,7 +280,12 @@ public fun floatRange(low: Double, high: FloatOperand): FloatRange = Iris.floatR
 /** A float from [low] to [high]: `low..high`. */
 public fun floatRange(low: Double, high: Double): FloatRange = Iris.floatRange(low, high)
 
-/** A float from this to [high]: `low..high`. */
+/**
+ * A float from this to [high]: `low..high`.
+ *
+ * Two Kotlin numbers make Kotlin's own range, which is no reader: `0.0..1.0` is [floatRange]`(0.0,
+ * 1.0)`.
+ */
 public operator fun FloatExpr.rangeTo(high: FloatOperand): FloatRange = Iris.floatRange(this, high)
 
 /** A float from this to below [high]: `low..<high`. */
@@ -282,7 +299,12 @@ public operator fun FloatExpr.rangeTo(high: Double): FloatRange = Iris.floatRang
 public operator fun FloatExpr.rangeUntil(high: Double): FloatRange =
     Iris.floatAtLeast(this).below(high)
 
-/** A float from this to [high]: `low..high`. */
+/**
+ * A float from this to [high]: `low..high`.
+ *
+ * Two Kotlin numbers make Kotlin's own range, which is no reader: `0.0..1.0` is [floatRange]`(0.0,
+ * 1.0)`.
+ */
 public operator fun Double.rangeTo(high: FloatOperand): FloatRange = Iris.floatRange(this, high)
 
 /** A float from this to below [high]: `low..<high`. */

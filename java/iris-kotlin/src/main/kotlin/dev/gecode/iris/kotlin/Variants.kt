@@ -3,10 +3,21 @@ package dev.gecode.iris.kotlin
 import dev.gecode.iris.Value
 import kotlin.enums.enumEntries
 
-/** Returns the tag of the arm that was read, first in `val (tag, arm) = value.asVariant()`. */
+/**
+ * Returns the tag of the arm that was read, first in `val (tag, arm) = value.asVariant()`.
+ *
+ * Taking a variant apart needs the import of both components, or of the whole package:
+ * ```
+ * import dev.gecode.iris.kotlin.component1
+ * import dev.gecode.iris.kotlin.component2
+ * ```
+ */
 public operator fun Value.VariantValue.component1(): String = tag()
 
-/** Returns the record of the arm that was read, second in `val (tag, arm) = value.asVariant()`. */
+/**
+ * Returns the record of the arm that was read, second in `val (tag, arm) = value.asVariant()`,
+ * which needs `import dev.gecode.iris.kotlin.component2`.
+ */
 public operator fun Value.VariantValue.component2(): Value.RecordValue = record()
 
 /**

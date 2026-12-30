@@ -804,20 +804,19 @@ spec, in ktfmt's kotlinlang layout. The builder has no stability tier yet.
 #### Friction in the Kotlin format builders
 
 The thirteen hand-written builders in
-[`java/iris-examples`](../java/iris-examples/src/main/kotlin/examples) showed
-these rough edges. The last three rows come from the trial of
-[the API inventory](api-surface.md#66-kotlin), which also compiled mistakes on
-purpose. No proposal decides the builder's stability.
+[`java/iris-examples`](../java/iris-examples/src/main/kotlin/examples) and the
+trial of [the API inventory](api-surface.md#66-kotlin), which also compiled
+mistakes on purpose, showed these rough edges. The API answers the others that
+they showed. No proposal decides the builder's stability.
 
 | Friction | Proposal |
 |---|---|
-| **Numbers alone make Kotlin's ranges.** `2..jobs` is an Iris range, but `1..36` is a `kotlin.ranges.IntRange` and no reader. `BuildSudoku` writes `range(1, 36)`, and `BuildTsplib` `floatRange(-1e9, 1e9)`. | Keep `range`, and name it in the KDoc of `rangeTo`. Overloads that take Kotlin's ranges would double the readers. |
-| **The star import.** ktfmt removes an explicit import of `rangeUntil` as unused, so a file that uses `..<` imports `dev.gecode.iris.kotlin.build.*`, which detekt's default rules report. Every builder here does, under an exception in the module's `detekt.yml`. | Nothing in the API: the defect is ktfmt's. The [README](../java/iris-kotlin/README.md) names both ways out. |
-| **Imports of operators.** Taking a `CatalogEntry` apart imports `component1`, `component2` and `component3`, and a property `by data` imports `getValue`. Nothing at the use names them. | Show the imports in the KDoc of each, as the examples do. |
+| **Numbers alone make Kotlin's ranges.** `2..jobs` is an Iris range, but `1..36` is a `kotlin.ranges.IntRange` and no reader. `BuildSudoku` writes `range(1, 36)`, and `BuildTsplib` `floatRange(-1e9, 1e9)`. | None: overloads that take Kotlin's ranges would double the readers, and the KDoc of `rangeTo` names `range`. |
+| **The star import.** ktfmt removes an explicit import of `rangeUntil` as unused, so a file that uses `..<` imports `dev.gecode.iris.kotlin.build.*`, which detekt's default rules report. Every builder here does, under an exception in the module's `detekt.yml`. | None: the defect is ktfmt's, and the [README](../java/iris-kotlin/README.md) names both ways out. |
 | **No records.** `BuildTsplib` and `BuildCvrplib` read into records in Java. In Kotlin, `spec.reader` takes a `@JvmRecord data class` only while every field is present and has the component's name: `@FieldPath` has the target `RECORD_COMPONENT`, which Kotlin rejects, and `val name: String?` leaves no annotation that `RecordReader` sees, so creating the reader fails. Both programs join the columns by hand, with a nullable step for each optional section. | Read data classes through their primary constructor, with Kotlin's own nullability, as the planned kotlinx.serialization route would. |
-| **Readers that no statement uses.** `atLeast(3)` on a line of its own compiles and adds nothing, as in Java. | Mark the readers and expressions with `@MustUseReturnValues` once Kotlin's check of unused return values is stable. |
-| **Messages for a wrong reader.** `read(n, 1..36)` and `read(w, int())` for a string `w` are refused, but the compiler reports the overload with a block: a `StatementScope.() -> Unit` was expected. | Another name for the block forms would separate the overloads, at the price of a second word for `read`. Leave it. |
-| **Messages for a wrong operand.** `n > 0` is an unresolved `compareTo`, `a && b` asks for a `Boolean`, `1 lt n`, `100 / n` and an `Int` variable give "none of the following candidates is applicable" with every overload, and `check(n gt 0)` without its message is again Kotlin's `check`. None names the function to use. | The KDoc of `StatementScope.check` lists `lt`, `eq`, `and` and `lit`. The overloads of the two rows on numbers and `Int` above remove the most common cases. |
+| **Readers that no statement uses.** `atLeast(3)` on a line of its own compiles and adds nothing. In Java, Error Prone reports it. | Mark the readers and expressions with `@MustUseReturnValues` once Kotlin's check of unused return values is stable. |
+| **Messages for a wrong reader.** `read(n, 1..36)` and `read(w, int())` for a string `w` are refused, but the compiler reports the overload with a block: a `StatementScope.() -> Unit` was expected. | None: another name for the block forms would separate the overloads, at the price of a second word for `read`. |
+| **Messages for a wrong operand.** `n > 0` is an unresolved `compareTo`, `a && b` asks for a `Boolean`, and `1 lt n` gives "none of the following candidates is applicable" with every overload. None names the function to use. | None: the messages are the compiler's, and the KDoc of `StatementScope.check` names the functions and `lit`. |
 
 ### Java
 
