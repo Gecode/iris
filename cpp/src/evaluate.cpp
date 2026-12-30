@@ -960,7 +960,7 @@ void Executor::bind_element(const PlanExpr &expr, const Evaluated &array,
                             std::size_t index) {
   work_.charge();
   push_frame();
-  bindings_.push_back(element_of(array, index));
+  bindings_.emplace_back(element_of(array, index));
   binders_.push_back(expr.level);
 }
 

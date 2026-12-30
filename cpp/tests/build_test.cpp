@@ -357,11 +357,18 @@ sections until eof {
             data.get(w)[1].empty(),
         "a block below an inline array");
   const auto slots = data.get(slot);
-  check(slots && !(*slots)[0] && (*slots)[1] && (*(*slots)[1])[1] == 6,
-        "a named reader in a keyed arm");
+  check(slots && slots->size() == 2, "a keyed arm of records");
+  if (slots) {
+    const auto second = (*slots)[1];
+    check(!(*slots)[0] && second && (*second)[1] == 6,
+          "a named reader in a keyed arm");
+  }
   const auto rows = data.get(row);
-  check(rows && (*rows)[0] && (*(*rows)[0])[0] == 7 && !(*rows)[1],
-        "an array in a keyed arm");
+  check(rows && rows->size() == 2, "a keyed arm of arrays");
+  if (rows) {
+    const auto first = (*rows)[0];
+    check(first && (*first)[0] == 7 && !(*rows)[1], "an array in a keyed arm");
+  }
 }
 
 void a_capture_reader_is_escaped_inside_its_pattern() {

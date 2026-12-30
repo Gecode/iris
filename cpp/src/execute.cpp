@@ -245,13 +245,13 @@ void Executor::statement(const PlanStmt &statement) {
     break;
   case PlanStmtKind::Param:
     path_.emplace_back(std::string_view(statement.name));
-    bindings_.push_back(parameter(statement));
+    bindings_.emplace_back(parameter(statement));
     path_.pop_back();
     break;
   }
 }
 
-void Executor::bind(Cell cell) { bindings_.push_back(binding(cell)); }
+void Executor::bind(Cell cell) { bindings_.emplace_back(binding(cell)); }
 
 Binding Executor::binding(Cell cell) const {
   // A boolean keeps the place that locates it now
@@ -286,7 +286,7 @@ void Executor::let(const PlanStmt &statement) {
   path_.pop_back();
   // A local boolean keeps the context of its condition
   subscripted(value, 0);
-  bindings_.push_back(std::move(value));
+  bindings_.emplace_back(std::move(value));
 }
 
 void Executor::check(const PlanStmt &statement) {

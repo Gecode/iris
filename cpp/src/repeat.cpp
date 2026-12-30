@@ -62,7 +62,7 @@ std::size_t Executor::repeat(const PlanReader &reader) {
 
 void Executor::bind_index(std::size_t at) {
   push_frame();
-  bindings_.push_back(Evaluated{.integer = static_cast<std::int64_t>(at)});
+  bindings_.emplace_back(Evaluated{.integer = static_cast<std::int64_t>(at)});
 }
 
 void Executor::reserve(std::size_t column, std::size_t count) {

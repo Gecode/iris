@@ -2478,7 +2478,7 @@ public:
   /// such as `[n] int`, a `choice` or an `if`; it reads the rest of the
   /// label's line, and `body` finishes the reader it is given
   // A statement, whose handle the caller may not need:
-  // NOLINTNEXTLINE(modernize-use-nodiscard)
+  // NOLINTNEXTLINE(modernize-use-nodiscard,readability-identifier-naming)
   template <class F> auto inline_(F body) const {
     return reader<Q, detail::TargetKind::Inline>(detail::arm_head(core_, false),
                                                  body);
@@ -2641,6 +2641,7 @@ public:
   }
 
   /// `_: "LABEL" reader`, with a reader that takes a function or a prefix
+  // NOLINTNEXTLINE(readability-identifier-naming): `inline` is a keyword
   template <class F> auto inline_(F body) const {
     return arm_.template reader<Q, detail::TargetKind::Discard>(
         detail::arm_head(arm_.core_, false), body);
@@ -2693,6 +2694,7 @@ public:
   }
 
   /// `... of reader`, with a reader that takes a function or a prefix
+  // NOLINTNEXTLINE(readability-identifier-naming): `inline` is a keyword
   template <class F> auto inline_(F body) const {
     return arm_.template reader<Presence::Maybe, detail::TargetKind::Discard>(
         arm_.core_.modifier, body);
@@ -2720,7 +2722,7 @@ public:
     detail::Tokens more = detail::tokens_of(reader);
     tokens.insert(tokens.end(), more.begin(), more.end());
     detail::begin_arm(core_, std::move(tokens));
-    using V = typename R::ReadValue;
+    using V = R::ReadValue;
     constexpr std::size_t depth = detail::raise(E, R::arrays);
     return detail::field<V, depth, Presence::Maybe>(detail::arm_field(
         core_, false, detail::typed<V, depth, Presence::Maybe>()));
@@ -2753,7 +2755,7 @@ public:
   /// `... of reader`, with a reader that takes a function or a prefix, such
   /// as `[n] int`; `body` finishes the reader it is given
   // A statement, whose handle the caller may not need:
-  // NOLINTNEXTLINE(modernize-use-nodiscard)
+  // NOLINTNEXTLINE(modernize-use-nodiscard,readability-identifier-naming)
   template <class F> auto inline_(F body) const {
     return Arm<D, P, E, Presence::Maybe>(core_)
         .template reader<Presence::Maybe, detail::TargetKind::Inline>(
