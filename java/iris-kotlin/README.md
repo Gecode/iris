@@ -224,6 +224,13 @@ ktfmt 0.64 removes an explicit import of `rangeUntil`, the function behind
 `..<`, as unused. With ktfmt, import `dev.gecode.iris.kotlin.build.*` or write
 `atLeast(0).below(n)`.
 
+`Spec.reader`, which reads into records, is for Java records. It takes a
+`@JvmRecord data class` only while every component is present in the schema and
+named as its field: `@FieldPath` does not apply to a Kotlin property, and a
+nullable type such as `String?` leaves no annotation that the reader sees.
+
+The [format builders](../iris-examples/src/main/kotlin/examples) build and read each
+of the thirteen formats of `formats/`.
 [docs/builders.md](../../docs/builders.md#kotlin) describes the design. The builder has
 no stability tier yet.
 

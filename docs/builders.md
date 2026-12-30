@@ -790,6 +790,26 @@ as in Java. `@file:TrackCaller` passes over the functions of a file.
 `iris gen builder --lang kotlin SPEC` prints a builder program for an existing
 spec, in ktfmt's kotlinlang layout. The builder has no stability tier yet.
 
+#### Friction in the Kotlin format builders
+
+The thirteen hand-written builders in
+[`java/iris-examples`](../java/iris-examples/src/main/kotlin/examples) showed
+these rough edges. The Kotlin builder shares Java's handles, so the first three
+rows of the [Java table](#friction-in-the-format-builders), on paths, depths and
+`optional`, apply to it too. No proposal decides the builder's stability.
+
+| Friction | Proposal |
+|---|---|
+| **An array that names its index.** An opening gives its block no index, so `BuildPsplib` nests as Java does, `read(requests, array(jobs) { i -> line(block { ... }) })`, and ktfmt puts each part on a line of its own: the body stands four levels deeper than in `read(xs, array(n)) { ... }`. | An opening whose block takes the index: `read(requests, arrayIndexed(jobs).line()) { i -> ... }`. |
+| **One precedence for every infix function.** `BuildNonogram` needs `(size(it) eq 1) or ((size(it) gt 1) and (min(it) gt 0))`. Leaving parentheses out is mostly a type error, but `a or b and c` over bools compiles as `(a or b) and c`, unlike in Iris. | Kotlin fixes the precedence. Say so in the KDoc of `and` and `or`, and offer `allOf(...)` and `anyOf(...)`, whose arguments need no parentheses. |
+| **A number on the left.** `1_000_000 / width` does not compile, since the operator would be Kotlin's: `lit(1_000_000) / width`. | Extensions with a number as receiver, `operator fun Long.div(other: IntOperand)`, as `rangeTo` has. |
+| **Numbers alone make Kotlin's ranges.** `2..jobs` is an Iris range, but `1..36` is a `kotlin.ranges.IntRange` and no reader. `BuildSudoku` writes `range(1, 36)`, and `BuildTsplib` `floatRange(-1e9, 1e9)`. | Keep `range`, and name it in the KDoc of `rangeTo`. Overloads that take Kotlin's ranges would double the readers. |
+| **`Int` does not widen to `Long`.** A literal adapts, but a constant does not: `BuildPsplib` declares `FEWEST_JOBS = 3L`, and an `Int` variable needs `toLong()`. | Overloads of the comparisons and `lit` with `Int`. Java widens by itself, so only the Kotlin layer needs them. |
+| **The star import.** ktfmt removes an explicit import of `rangeUntil` as unused, so a file that uses `..<` imports `dev.gecode.iris.kotlin.build.*`, which detekt's default rules report. Every builder here does, under an exception in the module's `detekt.yml`. | Nothing in the API: the defect is ktfmt's. The [README](../java/iris-kotlin/README.md) names both ways out. |
+| **Types from the Java package.** The argument of a helper is `count: Scalar<ValueKind.Int>` in `BuildTaillard`, which imports `Scalar` and `ValueKind` from `dev.gecode.iris.build`, beside the builder's star import. | Type aliases in `dev.gecode.iris.kotlin.build` for the types that helpers name, such as `typealias IntScalar = Scalar<ValueKind.Int>`. |
+| **Imports of operators.** Taking a `CatalogEntry` apart imports `component1`, `component2` and `component3`, and a property `by data` imports `getValue`. Nothing at the use names them. | Show the imports in the KDoc of each, as the examples do. |
+| **No records.** `BuildTsplib` and `BuildCvrplib` read into records in Java. In Kotlin, `spec.reader` takes a `@JvmRecord data class` only while every field is present and has the component's name: `@FieldPath` has the target `RECORD_COMPONENT`, which Kotlin rejects, and `val name: String?` leaves no annotation that `RecordReader` sees, so creating the reader fails. Both programs join the columns by hand, with a nullable step for each optional section. | Read data classes through their primary constructor, with Kotlin's own nullability, as the planned kotlinx.serialization route would. |
+
 ### Java
 
 Java 27 is the baseline, so the builder can use every final feature up to
