@@ -1,0 +1,5 @@
+# Derivation: n is a statement after instances, which is a context error at instances, [0,9). The
+#   misplaced format between them comes later in source order.
+operation = "parse"
+section = "spec/1.0/reading.md#source"
+source = "spec:spec/1.0/reading.md#source"

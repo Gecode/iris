@@ -219,6 +219,10 @@ void checks_sections_before_reading() {
                                       "b: int\n"),
                         iris::ErrorCode::SourceContext, 0, 9),
         "instances before the last statement, ahead of a setting in it");
+  // A field called format, whose name is reserved, is a statement too
+  check(source_error_at(prepare_error("instances { a: int }\nformat: int\n"),
+                        iris::ErrorCode::SourceContext, 0, 9),
+        "a field after instances");
   check(source_error_at(prepare_error("a: int\nparam n: 1e999..\n"),
                         iris::ErrorCode::SourceContext, 7, 12),
         "a late parameter, ahead of a number in it");

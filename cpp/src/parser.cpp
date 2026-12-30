@@ -92,7 +92,7 @@ public:
     skip_break();
     while (peek().kind != TokenKind::End) {
       // Only a misplaced format, which says where it belongs, may follow
-      if (syntax.instances && !at_name("format"))
+      if (syntax.instances && (at_declaration() || !at_name("format")))
         defer(ErrorCode::SourceContext,
               "'instances' must be the last statement of the spec",
               syntax.instances->keyword);

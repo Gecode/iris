@@ -51,8 +51,9 @@ in parentheses, or name a part of it with `let`.
 Put settings and parameters before the first executable
 statement. An optional `format "name"` comes first. Each setting occurs
 at most once. No repeated prefix or symbol within a setting. A single
-`instances` comes last at top level, and a statement after it is a
-context error at `instances`. The grammar admits settings, parameters and
+`instances` comes last at top level. A statement or another setting after it
+is a context error at `instances`, and a `format` with neither after it one at
+`format`. The grammar admits settings, parameters and
 `instances` in any block, but each is a context error at its keyword in
 every block, including an `instances` body and `line { ... }`.
 

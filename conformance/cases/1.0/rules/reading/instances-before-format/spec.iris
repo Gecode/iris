@@ -1,0 +1,3 @@
+instances { a: int }
+format "x"
+n: int

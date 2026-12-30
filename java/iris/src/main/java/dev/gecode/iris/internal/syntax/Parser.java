@@ -184,14 +184,27 @@ public final class Parser {
     skipNewline();
     List<Statement> statements = new ArrayList<>();
     boolean started = false;
+    int instances = -1;
     while (!at(Kind.END)) {
       Token keyword = peek();
       boolean declares = declares();
+      // Only a misplaced format, which says where it belongs, may follow.
+      if (instances >= 0
+          && (declares || !keyword.isWord("format"))
+          && statements.get(instances) instanceof Ast.Instances misplaced) {
+        statements.set(
+            instances,
+            new Ast.Misplaced(
+                misplaced.keyword(), "'instances' must be the last statement of the reader spec"));
+      }
       Statement statement = item();
       if (!declares && keyword.isWord("param") && started) {
         statement =
             new Ast.Misplaced(
                 keyword.region(), "parameters come before the first executable statement");
+      }
+      if (!declares && keyword.isWord("instances")) {
+        instances = statements.size();
       }
       statements.add(statement);
       started |= declares || !preamble(keyword);
@@ -199,12 +212,6 @@ public final class Parser {
         break;
       }
       separator();
-      if (!declares && keyword.isWord("instances") && !at(Kind.END) && !atWord("format")) {
-        statements.set(
-            statements.size() - 1,
-            new Ast.Misplaced(
-                keyword.region(), "'instances' must be the last statement of the reader spec"));
-      }
     }
     return new Ast.Program(List.copyOf(statements), deferred);
   }
