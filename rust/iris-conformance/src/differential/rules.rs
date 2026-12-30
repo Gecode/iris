@@ -37,7 +37,7 @@ pub(super) const RULES: [Rule; 7] = [
         allows: |case, left, right| {
             left.outcome.is_ok()
                 && right.outcome.is_ok()
-                && (library_name_rejected(case, left) != library_name_rejected(case, right)
+                && (rejected_library_name(case, left) != rejected_library_name(case, right)
                     || nameless_constant_rejected(case, left)
                         != nameless_constant_rejected(case, right))
         },
@@ -307,14 +307,19 @@ const RESERVED: [&str; 32] = [
     "layouts",
 ];
 
-/// Whether `reply` rejects the first library of `case` whose name is a
-/// reserved word or `_`. A reader that accepts such names can still reject a
-/// later library, which declares the same name again.
-fn library_name_rejected(case: &GeneratedCase, reply: &Reply) -> bool {
-    let first = case.libraries.iter().position(|library| {
-        declared_name(library).is_some_and(|(_, name)| RESERVED.contains(&name))
-    });
-    first.is_some() && first == rejected_library(case, reply)
+/// The index of the library of `case` that `reply` rejects for its name, a
+/// reserved word or `_`. A reader that accepts such a name can still reject a
+/// later library, which declares the same name again, and one that accepts `_`
+/// a later one with a reserved word.
+fn rejected_library_name(case: &GeneratedCase, reply: &Reply) -> Option<usize> {
+    let index = rejected_library(case, reply)?;
+    let name = |library| declared_name(library).map(|(_, name)| name);
+    let (earlier, rest) = case.libraries.split_at(index);
+    let rejected = name(&rest[0])?;
+    let again = earlier
+        .iter()
+        .any(|library| name(library) == Some(rejected));
+    (RESERVED.contains(&rejected) && !again).then_some(index)
 }
 
 /// Whether `reply` rejects the first constant of a library of `case` that is
@@ -843,6 +848,10 @@ mod tests {
         assert_eq!(excused(&twice, &first, &second), None);
         let ordinary = case(&["library Good\nlet a = 1\n"]);
         assert_eq!(excused(&ordinary, &rejected(8, 12, None), &accepted), None);
+        // A reader can accept `_` and reject the reserved word after it.
+        let both = case(&["library _\n", "library true\n"]);
+        let word = rejected(8, 12, Some("library-1.iris-library"));
+        assert_eq!(excused(&both, &word, &accepted), Some("library-name"));
         let blank = case(&["library _\n"]);
         assert_eq!(
             excused(&blank, &rejected(8, 9, None), &accepted),
