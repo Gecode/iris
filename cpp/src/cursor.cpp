@@ -70,6 +70,26 @@ const Cursor::Line &Cursor::line_at(std::size_t at) {
   return line_;
 }
 
+Cursor::Run Cursor::run(Bytes bytes, bool separators) const {
+  Run run{.end = bytes.start, .scalars = 0};
+  if (settings_.separators.empty()) {
+    for (const char c : bytes_.substr(run.end, bytes.end - run.end)) {
+      if (is_padding(c) != separators)
+        break;
+      // Continuation bytes belong to the scalar before them
+      run.scalars +=
+          ((static_cast<unsigned char>(c) & 0xC0U) != 0x80U) ? 1U : 0U;
+      ++run.end;
+    }
+    return run;
+  }
+  while ((run.end < bytes.end) && ((separator(run.end) > 0) == separators)) {
+    run.end += scalar_size(bytes_[run.end]);
+    ++run.scalars;
+  }
+  return run;
+}
+
 std::size_t Cursor::separator(std::size_t at) const {
   const char c = bytes_[at];
   if (is_padding(c))
@@ -123,21 +143,12 @@ std::optional<Bytes> Cursor::next_token() {
         return std::nullopt;
       limit = line_at(offset_).content_end;
     }
-    while (offset_ < limit) {
-      const std::size_t size = separator(offset_);
-      if (size == 0)
-        break;
-      work_.charge();
-      offset_ += size;
-    }
-    if (offset_ < limit) {
-      std::size_t end = offset_;
-      while ((end < limit) && (separator(end) == 0)) {
-        work_.charge();
-        end += scalar_size(bytes_[end]);
-      }
-      return Bytes{.start = offset_, .end = end};
-    }
+    const Run separators = run({.start = offset_, .end = limit}, true);
+    const Run token = run({.start = separators.end, .end = limit}, false);
+    work_.charge(separators.scalars + token.scalars);
+    offset_ = separators.end;
+    if (token.scalars > 0)
+      return Bytes{.start = offset_, .end = token.end};
     if (bound_)
       return std::nullopt;
     const std::size_t next = line_.next;

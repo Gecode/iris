@@ -96,6 +96,14 @@ private:
   /// Return the line that holds `at`, which is before the end, checking it
   /// for UTF-8 the first time
   const Line &line_at(std::size_t at);
+  /// Scalars that are all separators, or all not
+  struct Run {
+    std::size_t end;
+    std::size_t scalars;
+  };
+  /// Return the run of `separators`, or of other scalars, at the start of
+  /// `bytes`
+  [[nodiscard]] Run run(Bytes bytes, bool separators) const;
   /// Return the bytes of the separator at `at`, or 0 if none starts there
   [[nodiscard]] std::size_t separator(std::size_t at) const;
   /// Return the first offset from `at` before `limit` that is not a space

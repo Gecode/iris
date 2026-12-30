@@ -214,6 +214,26 @@ std::uint64_t least_work(const iris::Spec &spec, std::string_view input) {
   return high;
 }
 
+/// A token costs a unit of work for each of its scalars and of the
+/// separators before it, however many bytes they take
+void charges_scalars() {
+  for (const std::string_view settings : {"", "separators \",é\"\n"}) {
+    const iris::Spec spec = iris::Spec::parse(
+        std::string(settings) + "x: word\ny: word\n", "scalars.iris");
+    const std::uint64_t least = least_work(spec, "a b");
+    const std::string label = settings.empty() ? "" : " with listed separators";
+    check(least_work(spec, "abcd b") == least + 3,
+          "a unit for each ASCII character" + label);
+    check(least_work(spec, "aåä€ b") == least + 3,
+          "a unit for each longer scalar" + label);
+    check(least_work(spec, "a  \t b") == least + 3,
+          "a unit for each space" + label);
+    if (!settings.empty())
+      check(least_work(spec, "a,éé b") == least + 3,
+            "a unit for each listed separator");
+  }
+}
+
 /// Bounds that a reader evaluates directly are charged and fail as others
 void charges_plain_bounds() {
   constexpr std::uint64_t count = 100;
@@ -615,6 +635,7 @@ int main() {
   try {
     prepares_in_linear_time();
     locates_rejections_in_linear_time();
+    charges_scalars();
     charges_plain_bounds();
     finds_headers_and_branches_in_linear_work();
     charges_the_bytes_that_a_choice_compares();
