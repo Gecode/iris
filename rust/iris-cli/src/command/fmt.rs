@@ -1,3 +1,4 @@
+use super::diagnostics::{print_diagnostic, usage_error};
 use gecode_iris_sema::render_format_error;
 use gecode_iris_syntax::{FormatOptions, LanguageVersion};
 use std::{
@@ -27,8 +28,10 @@ pub fn run(arguments: Arguments) -> u8 {
     if (has_stdin && arguments.paths.len() != 1)
         || (!has_stdin && arguments.stdin_filepath.is_some())
     {
-        eprintln!("iris fmt: - must be the only operand; --stdin-filepath requires -");
-        return 2;
+        return usage_error(
+            "fmt",
+            "- must be the only operand; --stdin-filepath requires -",
+        );
     }
     let mut stdout = io::stdout().lock();
     let mut success = true;
@@ -58,7 +61,7 @@ pub fn run(arguments: Arguments) -> u8 {
         }
     }
     if let Err(error) = stdout.flush() {
-        eprintln!("iris fmt: {error}");
+        print_diagnostic(format_args!("iris fmt: {error}"));
         success = false;
     }
     u8::from(!success)
@@ -121,7 +124,7 @@ fn report(path: &Path, result: Result<bool, String>) -> bool {
     match result {
         Ok(success) => success,
         Err(error) => {
-            eprintln!("{}: {error}", path.display());
+            print_diagnostic(format_args!("{}: {error}", path.display()));
             false
         }
     }
@@ -148,7 +151,7 @@ fn format_source(
     ) {
         Ok(formatted) => formatted,
         Err(error) => {
-            eprintln!("{}", render_format_error(error, bytes, &origin_text));
+            print_diagnostic(render_format_error(error, bytes, &origin_text));
             return Ok(false);
         }
     };
@@ -179,7 +182,7 @@ fn format_source(
         }
     }
     if arguments.check && changed {
-        eprintln!("{}: would reformat", origin.display());
+        print_diagnostic(format_args!("{}: would reformat", origin.display()));
     }
     Ok(!(arguments.check && changed))
 }

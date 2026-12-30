@@ -1,6 +1,6 @@
 //! `iris list`: the catalog of each input's instances.
 use super::{
-    diagnostics::{ErrorOutput, Failure},
+    diagnostics::{ErrorOutput, Failure, write_output},
     operand::Sources,
     read::{Limits, LoadedSpec, Parameters},
 };
@@ -44,13 +44,7 @@ pub fn run(arguments: Arguments) -> u8 {
         Err(status) => return status,
     };
     match list(&arguments, &params) {
-        Ok(document) => match io::stdout().lock().write_all(&document) {
-            Ok(()) => 0,
-            Err(error) => {
-                eprintln!("iris list: {error}");
-                1
-            }
-        },
+        Ok(document) => write_output("list", &document),
         Err(failure) => arguments.errors.report(failure),
     }
 }

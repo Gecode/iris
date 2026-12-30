@@ -89,7 +89,7 @@ fn on_large_stack(command: impl FnOnce() -> u8 + Send) -> u8 {
                 .join()
                 .unwrap_or_else(|payload| panic::resume_unwind(payload)),
             Err(error) => {
-                eprintln!("iris: cannot start a thread: {error}");
+                diagnostics::print_diagnostic(format_args!("iris: cannot start a thread: {error}"));
                 1
             }
         }
@@ -109,7 +109,7 @@ fn dispatch(command: Command) -> u8 {
         Command::Lsp => match gecode_iris_lsp::run_stdio() {
             Ok(()) => 0,
             Err(error) => {
-                eprintln!("iris lsp: {error}");
+                diagnostics::print_diagnostic(format_args!("iris lsp: {error}"));
                 1
             }
         },

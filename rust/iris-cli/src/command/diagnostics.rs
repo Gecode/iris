@@ -4,7 +4,10 @@
 //! standard error, and `read --json` output stays a data document.
 use clap::{Args, ValueEnum};
 use gecode_iris_core::Library;
-use std::{fmt, io};
+use std::{
+    fmt,
+    io::{self, Write},
+};
 
 /// The `--error-format` option of the commands that report Iris errors. The
 /// default, human-readable text, also serves commands without the option.
@@ -51,7 +54,7 @@ impl ErrorOutput {
             }
             (Failure::Other(message), _) => message,
         };
-        eprintln!("{report}");
+        print_diagnostic(report);
         1
     }
 }
@@ -59,8 +62,29 @@ impl ErrorOutput {
 /// Prints the usage error `message` of `iris COMMAND` on standard error and
 /// returns its exit status, 2. A usage error is found before any file is read.
 pub(super) fn usage_error(command: &str, message: impl fmt::Display) -> u8 {
-    eprintln!("iris {command}: {message}");
+    print_diagnostic(format_args!("iris {command}: {message}"));
     2
+}
+
+/// Prints the line `message` on standard error. A diagnostic that cannot be
+/// written, such as to a closed pipe, is lost: the exit status still reports
+/// the failure.
+pub(super) fn print_diagnostic(message: impl fmt::Display) {
+    let _ = writeln!(io::stderr().lock(), "{message}");
+}
+
+/// Writes the result `output` of `iris COMMAND` to standard output and
+/// returns the exit status: 0, or 1 when the output cannot be written, such
+/// as to a closed pipe or a full disk.
+pub(super) fn write_output(command: &str, output: &[u8]) -> u8 {
+    let mut stdout = io::stdout().lock();
+    match stdout.write_all(output).and_then(|()| stdout.flush()) {
+        Ok(()) => 0,
+        Err(error) => {
+            print_diagnostic(format_args!("iris {command}: {error}"));
+            1
+        }
+    }
 }
 
 /// The texts that a failure's excerpts come from: the reader spec's, and each

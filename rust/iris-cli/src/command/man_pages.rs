@@ -1,4 +1,5 @@
 //! `iris man-pages`: write a man page for `iris` and for each of its commands.
+use super::diagnostics::print_diagnostic;
 use clap::Args;
 use clap_mangen::Man;
 use std::{fs, io, path::Path, path::PathBuf};
@@ -16,7 +17,10 @@ pub fn run(arguments: Arguments, command: clap::Command) -> u8 {
     match write_pages(command, directory) {
         Ok(()) => 0,
         Err(error) => {
-            eprintln!("iris man-pages: {}: {error}", directory.display());
+            print_diagnostic(format_args!(
+                "iris man-pages: {}: {error}",
+                directory.display()
+            ));
             1
         }
     }

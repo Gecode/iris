@@ -1,14 +1,14 @@
 //! `iris read`: read inputs through a reader spec, and the parts of reading
 //! that `iris list` shares: parameters, the work limit and the prepared spec.
 use super::{
-    diagnostics::{ErrorOutput, Failure, SpecTexts, usage_error},
+    diagnostics::{ErrorOutput, Failure, SpecTexts, usage_error, write_output},
     operand::Sources,
 };
 use clap::Args;
 use gecode_iris_core::{Data, HostError, Instances, Library, Params, ReadOptions, Selector, Spec};
 use std::{
     collections::HashSet,
-    io::{self, Write},
+    io::Write,
     path::{Path, PathBuf},
 };
 
@@ -54,13 +54,7 @@ pub fn run(arguments: Arguments) -> u8 {
         Err(status) => return status,
     };
     match read(&arguments, &params) {
-        Ok(document) => match io::stdout().lock().write_all(&document) {
-            Ok(()) => 0,
-            Err(error) => {
-                eprintln!("iris read: {error}");
-                1
-            }
-        },
+        Ok(document) => write_output("read", &document),
         Err(failure) => arguments.errors.report(failure),
     }
 }

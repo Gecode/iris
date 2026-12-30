@@ -1,3 +1,4 @@
+use super::diagnostics::{print_diagnostic, write_output};
 use clap::Args;
 use gecode_iris_conformance::RunOptions;
 use std::{path::PathBuf, time::Duration};
@@ -41,17 +42,23 @@ pub fn run(arguments: Arguments) -> u8 {
     };
     match gecode_iris_conformance::run_with_counts(&options) {
         Ok(run) => {
-            print!("{}", run.report.render());
+            // A run whose report is lost has no result to give.
+            if write_output("conformance", run.report.render().as_bytes()) != 0 {
+                return 2;
+            }
             if let Some(path) = arguments.counts_json
                 && let Err(error) = std::fs::write(&path, run.counts.to_json())
             {
-                eprintln!("iris conformance: {}: {error}", path.display());
+                print_diagnostic(format_args!(
+                    "iris conformance: {}: {error}",
+                    path.display()
+                ));
                 return 2;
             }
             run.report.exit_code()
         }
         Err(error) => {
-            eprintln!("iris conformance: {error}");
+            print_diagnostic(format_args!("iris conformance: {error}"));
             2
         }
     }

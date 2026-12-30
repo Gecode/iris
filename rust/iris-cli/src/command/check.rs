@@ -1,5 +1,5 @@
 use super::{
-    diagnostics::{ErrorOutput, Failure, SpecTexts},
+    diagnostics::{ErrorOutput, Failure, SpecTexts, write_output},
     operand::Sources,
 };
 use crate::{CheckFailure, CheckedSpec, check_spec_with_libraries, format_name};
@@ -23,10 +23,7 @@ pub fn run(arguments: Arguments) -> u8 {
         return status;
     }
     match check(&arguments.spec, &arguments.sources) {
-        Ok(report) => {
-            println!("{report}");
-            0
-        }
+        Ok(report) => write_output("check", format!("{report}\n").as_bytes()),
         Err(failure) => arguments.errors.report(failure),
     }
 }

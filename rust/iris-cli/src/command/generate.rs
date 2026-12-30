@@ -1,7 +1,7 @@
 //! `iris gen`: generate code from a reader spec.
 use super::{
     check::load_spec,
-    diagnostics::{ErrorOutput, Failure},
+    diagnostics::{ErrorOutput, Failure, write_output},
     operand::{STDIN, Sources},
 };
 use crate::CheckedSpec;
@@ -10,10 +10,7 @@ use clap::{
     builder::{PossibleValuesParser, TypedValueParser},
 };
 use gecode_iris_gen::{Language, ViewError, builder_code, view_code_from};
-use std::{
-    io::{self, Write},
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 
 #[derive(Args)]
 #[command(args_conflicts_with_subcommands = true, subcommand_negates_reqs = true)]
@@ -60,7 +57,8 @@ pub(super) fn run(arguments: Arguments) -> u8 {
             })
         }
         (None, Some(lang), Some(spec)) => {
-            // The file's name names a C++ header's namespace.
+            // The file's name names a C++ header's namespace and a Java or
+            // Kotlin view's class.
             let name = arguments.stdin.name(&spec).into_owned();
             let origin = if name == STDIN { "-" } else { name.as_str() };
             print_code(&spec, &arguments.stdin, |checked| {
@@ -85,13 +83,7 @@ fn print_code(
         Ok(code) => code,
         Err(failure) => return ErrorOutput::default().report(failure),
     };
-    match io::stdout().write_all(code.as_bytes()) {
-        Ok(()) => 0,
-        Err(error) => {
-            eprintln!("iris gen: {error}");
-            1
-        }
-    }
+    write_output("gen", code.as_bytes())
 }
 fn generated_code(
     path: &Path,
