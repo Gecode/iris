@@ -90,6 +90,17 @@ public final class Data {
     return Dzn.write(root(), left.copy());
   }
 
+  /**
+   * {@return the canonical JSON of the {@linkplain #root() result record}, as {@link
+   * Value.RecordValue#toString} gives it}
+   *
+   * <p>It has no schema and no limit of work, unlike {@link #toJson()}, which writes the document.
+   */
+  @Override
+  public String toString() {
+    return json(root());
+  }
+
   /** {@return the canonical JSON of {@code value}, whatever work it is} */
   static String json(Value value) {
     StringBuilder out = new StringBuilder();

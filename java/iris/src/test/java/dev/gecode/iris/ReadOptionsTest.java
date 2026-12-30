@@ -232,6 +232,7 @@ class ReadOptionsTest {
     stop(instances::toJson);
     // Printing a value for a person has no limit.
     assertTrue(data.root().toString().startsWith("{\"n\":500,"));
+    assertEquals(data.root().toString(), data.toString());
   }
 
   @Test

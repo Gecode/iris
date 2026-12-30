@@ -1198,6 +1198,7 @@ belongs to the builder.
 | Addition | Counterparts |
 |---|---|
 | `ErrorCode.toString()` and `ErrorClass.toString()` return `text()` | Rust's `Display`; the code is a string in Python and TypeScript |
+| `Data.toString()` returns the canonical JSON of the result record, as that of a `Value` does | `toJson()` has the whole document, with the schema |
 | `RecordReader.read` with a `Selector`, and `RecordReader.readAll` | Only Java has record readers, and the forms are those of `Spec.read` and `Spec.readAll` |
 | `Spec.source()` | `Spec::source` in Rust and C++, `Spec.source` in Python and TypeScript |
 | `IrisError.callSite`, also of a catalog's rejection | Rust's `Error` of a rejection and its `call_site()` |
@@ -1229,8 +1230,6 @@ needs `requires static` for the processor; and a module that exports views needs
 
 **Open questions.**
 
-- `Data.toString()` prints the class name and a hash, while a `Value` prints
-  its JSON.
 - Narrowing through a handle has no form: a caller narrows with
   `ArrayValue.toIntArray` of a projection, whose error has the path, or reads
   into a record.

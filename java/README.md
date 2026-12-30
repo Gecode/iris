@@ -64,6 +64,7 @@ try {
   long machine = first.getArray("steps").getRecord(1).getLong("machine");  // 1
   Value durations = data.root().getArray("jobs").project("steps", "duration");  // [[4, 3], []]
   String document = data.toJson();  // {"iris":"1.0","schema":...,"data":...}
+  String text = data.toString();     // {"n":2,"jobs":[...]}, for a person
 } catch (IrisException e) {
   e.code();                // ErrorCode.E_CHECK_FAILED, whose text() is "E-CHECK-FAILED"
   e.error().specSpan();    // the check in the reader spec

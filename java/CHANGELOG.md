@@ -27,6 +27,8 @@
   its factories of the same names. `Values`, which the handles of any depth
   read, moved from `dev.gecode.iris.build` to `dev.gecode.iris` and is an
   interface.
+- `Data.toString()` returns the canonical JSON of the result record, as the
+  `toString()` of a `Value` does.
 - `under("nodes")` gives the factories of handles below a path in the Java and
   Kotlin builders: `under("nodes").float1("x")` is `float1("nodes.x")`.
 - `arrayIndexed(n)` in the Kotlin builder is an opening whose block takes the
