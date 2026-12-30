@@ -14,12 +14,12 @@ repository = "https://github.com/Gecode/iris"
 # that form and moving the commit.
 [grammars.iris]
 repository = "https://github.com/Gecode/iris"
-rev = "77e40a739325a4e157376162cf7aa114c5679804"
+rev = "c2688b399e77647331d5f724533c79346bb2aca2"
 path = "tree-sitter-iris"
 
 [grammars.iris_pattern]
 repository = "https://github.com/Gecode/iris"
-rev = "77e40a739325a4e157376162cf7aa114c5679804"
+rev = "c2688b399e77647331d5f724533c79346bb2aca2"
 path = "tree-sitter-iris/pattern"
 
 # src/lib.rs finds `iris` and starts `iris lsp`.

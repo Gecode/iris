@@ -120,7 +120,7 @@ a 1.0 `iris`, reopen the file or run **editor: restart language server**.
 Zed clones a grammar's `repository` at the commit `rev` and compiles the
 grammar in its `path`. Both grammars point at this repository,
 `https://github.com/Gecode/iris`, with the paths `tree-sitter-iris` and
-`tree-sitter-iris/pattern`, at `77e40a739325a4e157376162cf7aa114c5679804`.
+`tree-sitter-iris/pattern`, at `c2688b399e77647331d5f724533c79346bb2aca2`.
 That is the last commit to change `tree-sitter-iris/`, on this
 repository's local `main`. It is not yet on GitHub, which is behind that
 `main`, so Zed cannot fetch it from there today: until `main` is pushed,
