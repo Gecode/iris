@@ -126,10 +126,11 @@ export function librariesAndLimits(signal: AbortSignal): void {
   const parsed: Library = Library.parse("library Gecode\nlet max_int = 2\n", "gecode.iris-library");
   const spec = Spec.parse("n: 0..Gecode.max_int", "n.iris", { libraries: [library, parsed] });
   const libraries: readonly Library[] = spec.libraries;
+  const source: string = spec.source;
   const key: Schema | null = spec.keySchema;
   spec.read("1", "input.txt", { maxWork: 1_000, signal });
   spec.readAll("1", "input.txt", { maxWork: 2n ** 64n - 1n });
-  void [libraries, key];
+  void [libraries, source, key];
 }
 
 export async function loading(bytes: Uint8Array, response: Response): Promise<void> {

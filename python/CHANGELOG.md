@@ -185,6 +185,7 @@
   can be compared.
 - A `Spec` holds the parsed spec and shares it between threads, where it
   used to parse its source again for each read.
+- `Spec.source` is the text that a reader spec was parsed from.
 - `gecode_iris.build` accepts a choice whose arms give one field different
   value types or depths: `build()` checks a handle against the arm it was made
   in, where it refused the handle of every such field. `dynamic()` of a handle

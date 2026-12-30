@@ -172,7 +172,7 @@ policy.
   so invalid UTF-8 throws `E-SPEC-UTF8`. `libraries` is an iterable of
   [`Library`](#libraries) objects, registered in order, whose constants
   qualified names such as `Gecode.max_int` use. `spec.libraries` returns
-  them, `spec.schema` the `RecordSchema` of a read's root record, and
+  them, `spec.source` the text, `spec.schema` the `RecordSchema` of a read's root record, and
   `spec.keySchema` the `Schema` of an instance key, or `null` for a spec
   without `instances`.
 - `spec.read(input, origin = "<input>", { params, maxWork, signal })` reads

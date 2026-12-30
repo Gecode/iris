@@ -115,6 +115,9 @@ public:
       std::span<const Library> libraries = {},
       std::pmr::memory_resource &memory = *std::pmr::get_default_resource());
 
+  /// Return the text that the spec was parsed from, which lives as long as
+  /// the spec
+  [[nodiscard]] IRIS_API std::string_view source() const;
   /// Return the format name from the `format` setting, or an empty name
   [[nodiscard]] IRIS_API std::string_view name() const;
   /// Return the schema of the records the spec reads

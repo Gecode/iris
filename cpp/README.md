@@ -91,7 +91,8 @@ name, checks types and contexts and derives the schema before any input is
 opened; an error there is never an input error. A prepared `Spec` never
 changes: copies share it, threads can read with it at the same time, and
 each read returns `Data` of its own, which outlives the spec and later
-reads. `Data::schema()` and `Spec::schema()` describe the result as
+reads. `Spec::source()` returns the text of the
+reader spec. `Data::schema()` and `Spec::schema()` describe the result as
 records, arrays, matrices, variants, integers, bigints, floats, strings
 and booleans in declaration
 order, and `Schema::places()` gives the places of a decimal, an integer

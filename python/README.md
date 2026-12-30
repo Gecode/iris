@@ -59,8 +59,8 @@ or example that still uses the 0.1 API.
   file and uses the path as the origin. `libraries` is an iterable of
   `Library` objects, registered in order before any name resolves; a
   missing, duplicated or reserved namespace and an unknown member are
-  language errors of the preparation. `spec.libraries`, `spec.schema` and
-  `spec.key_schema` give the libraries, the `Schema` of the record a read
+  language errors of the preparation. `spec.source`, `spec.libraries`,
+  `spec.schema` and `spec.key_schema` give the text, the libraries, the `Schema` of the record a read
   gives, and that of the instance key or `None`.
 - `Library(namespace, constants)` is a typed table: `constants` is a mapping
   or an iterable of `(name, value)` pairs in declaration order. A `bool` is

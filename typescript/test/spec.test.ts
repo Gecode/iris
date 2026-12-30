@@ -293,6 +293,13 @@ function hasCode(code: string): (error: unknown) => boolean {
   return (error: unknown) => error instanceof IrisError && error.code === code;
 }
 
+test("source is the text as given", () => {
+  for (const text of ["", "# caf\u00e9\r\nn: int  # last"]) {
+    assert.equal(Spec.parse(text).source, text);
+    assert.equal(Spec.parse(new TextEncoder().encode(text)).source, text);
+  }
+});
+
 test("libraries are registered in order before the spec, and fail first", () => {
   const small = Library.parse("library Gecode\nlet max_int = 2\n", "small.iris-library");
   const spec = Spec.parse(GECODE, "gecode.iris", { libraries: [small] });

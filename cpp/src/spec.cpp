@@ -281,6 +281,8 @@ std::expected<Spec, Error> Spec::try_load(const std::filesystem::path &path,
   return try_parse(read_file(path), origin_of(path), libraries, memory);
 }
 
+std::string_view Spec::source() const { return impl_->source; }
+
 std::string_view Spec::name() const {
   return impl_->plan.format ? std::string_view(*impl_->plan.format)
                             : std::string_view();

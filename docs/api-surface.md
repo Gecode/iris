@@ -1202,7 +1202,7 @@ belongs to the builder. No public type was renamed or moved.
 |---|---|
 | `ErrorCode.toString()` and `ErrorClass.toString()` return `text()` | Rust's `Display`; the code is a string in Python and TypeScript |
 | `RecordReader.read` with a `Selector`, and `RecordReader.readAll` | Only Java has record readers, and the forms are those of `Spec.read` and `Spec.readAll` |
-| `Spec.source()` | Rust's `Spec::source`; Python, TypeScript and C++ have none |
+| `Spec.source()` | `Spec::source` in Rust and C++, `Spec.source` in Python and TypeScript |
 | `IrisError.callSite`, also of a catalog's rejection | Rust's `Error` of a rejection and its `call_site()` |
 | A null handle is refused with a message that names the usual cause, a static field declared below the spec | A handle cannot be null in Rust and C++ |
 

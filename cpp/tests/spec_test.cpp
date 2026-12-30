@@ -78,6 +78,8 @@ void prepares_format_name() {
       iris::Spec::parse("format \"dimacs-cnf.v2\"\nx: int\n");
   check(spec.name() == "dimacs-cnf.v2", "format name");
   check(iris::Spec::parse("x: int").name().empty(), "no format name");
+  for (const std::string_view text : {"", "# caf\u00e9\r\nn: int  # last"})
+    check(iris::Spec::parse(text).source() == text, "the text as given");
 }
 
 void reports_source_errors_before_reading() {

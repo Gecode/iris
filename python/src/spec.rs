@@ -126,6 +126,12 @@ impl PySpec {
         )
     }
 
+    /// The text the spec was parsed from.
+    #[getter]
+    fn source(&self) -> String {
+        self.spec.source()
+    }
+
     /// The libraries the spec was parsed with, in order.
     #[getter]
     fn libraries<'py>(&self, py: Python<'py>) -> Bound<'py, PyTuple> {

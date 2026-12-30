@@ -200,6 +200,7 @@
   only.
 - `Spec.parse` throws `ResourceStop` with the new reason `"nesting"` and the
   location for a reader spec that nests more than 256 levels deep.
+- `Spec.source` is the text that a reader spec was parsed from.
 - `Instances.at` and `Catalog.at` throw `TypeError` for an index that is not
   an integer, where they took a fraction's integer part and `NaN` as 0.
 - A `RangeError` from a JavaScript engine whose stack runs out inside the

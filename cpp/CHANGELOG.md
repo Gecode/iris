@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `Spec::source()` returns the text that a reader spec was parsed from.
 - The first forbidden character of a reader spec is reported, where NUL used
   to win, and a vertical tab, form feed or lone CR in a string is one too.
 - After `check n > 0` an arm `required when n > 0` is required in the

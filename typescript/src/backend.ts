@@ -42,6 +42,11 @@ export class BoundSpec {
     this.#handle = call(() => this.#parse());
   }
 
+  /** The text of the spec, which the module has accepted as UTF-8. */
+  get source(): string {
+    return new TextDecoder("utf-8", { ignoreBOM: true }).decode(this.#source);
+  }
+
   /**
    * `params` holds name/value pairs, flattened in caller order, `selector`
    * the selector JSON of rust/iris-js, or `undefined`, and `maxWork` the

@@ -117,6 +117,11 @@ export class Spec {
     );
   }
 
+  /** The text the spec was parsed from. */
+  get source(): string {
+    return this.#live().source;
+  }
+
   /** The libraries the spec was parsed with, in order. */
   get libraries(): readonly Library[] {
     return this.#libraries;

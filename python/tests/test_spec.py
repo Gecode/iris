@@ -332,6 +332,14 @@ def test_a_declared_parameter_takes_a_str_argument_or_its_default() -> None:
     assert raised.value.code == "E-CALL-PARAMETER"
 
 
+@pytest.mark.parametrize("text", ["", "# caf\u00e9\r\nn: int  # last"])
+def test_source_is_the_text_as_given(text: str, tmp_path: Path) -> None:
+    assert iris.Spec.parse(text).source == text
+    path = tmp_path / "n.iris"
+    path.write_bytes(text.encode())
+    assert iris.Spec.load(path).source == text
+
+
 def test_libraries_register_in_order_and_load_takes_them(tmp_path: Path) -> None:
     shop = iris.Library.parse("library Shop\nlet max_jobs = 3\n", "shop.iris")
     bounded = "n: 0..Shop.max_jobs\n"

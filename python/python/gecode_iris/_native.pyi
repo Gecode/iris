@@ -144,6 +144,10 @@ class Spec:
         ``parse``; the path is the error origin."""
 
     @property
+    def source(self) -> str:
+        """The text the reader spec was parsed from."""
+
+    @property
     def libraries(self) -> tuple[Library, ...]:
         """The libraries the reader spec was parsed with, in order."""
 
