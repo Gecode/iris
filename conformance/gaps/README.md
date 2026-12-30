@@ -24,8 +24,8 @@ The Rust builder, its generator, views and `iris!` read Iris 1.0 and their
 tests are active, and so are the Python generator, round trip and views,
 the TypeScript generator's tests, its builder round trip and its views test,
 the C++ generator's tests and the C++ round trip and views of `gecode-iris`,
-and the Java generator's tests and the Java round trip; the listed families are
-the Kotlin builder and views, and the scalar differential against Gecode 6.5.0, which reads only
+and the Java and Kotlin generators' tests and round trips; the one listed
+family is the scalar differential against Gecode 6.5.0, which reads only
 Iris 0.1 and stays historical.
 
 `python-tests.json` does the same for the Python package. It lists no files
@@ -46,8 +46,8 @@ Java reader has finished every step too, so the file has no entries and all
 272 cases of the steps, the 270 in `docs/1.0-reader-cases.md` and the 2 in
 `read/`, must pass with the rest of the suite. `java-tests.json` lists the
 suspended Gradle modules, sources, test files and test methods, with the task
-that ports each and its live replacement: the benchmarks and the Kotlin
-builder, round trip, views and examples. `TestInventoryTest` checks that every
+that ports each and its live replacement: the benchmarks, the Kotlin examples
+and two tests of the Java guide. `TestInventoryTest` checks that every
 module in `java/` is built or listed, that a suspended module and the Kotlin
 sources of `java/iris-examples` are still in the tree, and that every other
 listed path is gone. The Java format builders are live: `FormatBuildersTest`
@@ -74,8 +74,8 @@ site's playground.
 The [Java 0.1 action](../../.github/actions/java-0.1/action.yml)
 selects the saved `java/` directory in the same way for the site's Java guide
 and API references and the scheduled Rust and Java differential. The Java
-workflow's historical and Kotlin round-trip jobs check out the saved revision
-and run its Gradle build, its conformance counts and its Kotlin round trip.
+workflow's historical job checks out the saved revision and runs its Gradle
+build and its conformance counts.
 
 Historical differential runs use the saved Rust driver with other 0.1
 drivers. The live Rust and C++ drivers are compared on

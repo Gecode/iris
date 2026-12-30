@@ -92,7 +92,7 @@ encodes this as cheaply as it can:
 | Rust | Phantom depth types `D0`, `D1`, ... with a successor trait. Impls go up to a fixed depth, and deeper fields get a dynamic depth. |
 | C++ | A `std::size_t` template parameter: `Field<std::int64_t, 2>`. |
 | TypeScript | A depth parameter, `Field<"int", 2>`, mapped to the data type by conditional types. Keep the type-level arithmetic shallow for checker speed. |
-| Java, Kotlin | The data view type as the parameter, `IntField<List<long[]>>`, with one generic `get`. Java declares handles with factories that fix the depth (`int2`), and `build()` checks them. Kotlin scopes come in depth-specific receiver classes up to depth 3, and deeper fields read `Values`. |
+| Java, Kotlin | The data view type as the parameter, `IntField<List<long[]>>`, with one generic `get`. Both declare handles with factories that fix the depth (`int2`), and `build()` checks them. Kotlin's factories give the same classes Kotlin's types, `IntField<List<LongArray>>`. |
 | Python | The data view type as the parameter, `IntField[list[list[int]]]`, in the type stubs. Scopes come in depth-specific classes, `Scope0` to `Scope8`, and deeper fields get a dynamic handle. |
 
 A computed field takes the shape of its expression, which the block does
@@ -162,9 +162,10 @@ site that caused it:
 
 - **Scope discipline.** A scope accepts statements only while it is the
   innermost open block. Kotlin enforces this statically with `@DslMarker`,
-  and Java by construction, since its statements always go to the bound
-  block. The other languages check it at runtime, because a statement added
-  to an outer scope would land in the wrong place in the text.
+  and at runtime for a labelled receiver, and Java by construction, since its
+  statements always go to the bound block. The other languages check it at
+  runtime, because a statement added to an outer scope would land in the wrong
+  place in the text.
 - **Provenance.** A handle from another builder, or from a text spec, is an
   error.
 - **References.** A handle must be printable where it is used: in reach
@@ -192,9 +193,7 @@ one scope fails there instead of replacing a field.
 
 Field names appear in the data, in JSON and dzn output, and in other
 programs, so the user supplies them. Builders never transform them: no
-case conversion, and no prefixes the user did not ask for. Kotlin can take
-a field name from a delegated property. That is the property's name
-verbatim, with an override for other spellings. The user also names the
+case conversion, and no prefixes the user did not ask for. The user also names the
 locals, parameters, named types and array indexes (`[n as i]`) that the
 program refers to.
 
@@ -231,7 +230,7 @@ users expect for nested structure:
 | Rust | Closures taking `&Scope<D, O>` | Return them; handles are `Copy` |
 | C++ | Lambdas taking `auto&` scopes | Return a `std::tuple`, bind with structured bindings |
 | Python | `with` statements | Python has no block scope; names stay visible |
-| Kotlin | Lambdas with receivers, marked with `@DslMarker` | Return them and destructure |
+| Kotlin | Lambdas with receivers, marked with `@DslMarker` | Declared handles, as in Java |
 | Java | Lambdas without parameters; the open block is a scoped value | Declared handles (see the Java section) |
 | TypeScript | Callbacks | Return an object and destructure |
 
@@ -274,8 +273,10 @@ Language notes:
 - **C++** overloads of `&&` and `||` lose short-circuiting. That does not
   matter while building a tree, but the API guide says so.
 - **Kotlin** members win over top-level functions, so receiver methods may
-  be named `check` and `repeat`, after the Iris statements, even though the
-  standard library has functions of those names.
+  be named `check` and `let`, after the Iris statements, even though the
+  standard library has functions of those names. All infix functions have one
+  precedence, below arithmetic, so `(x ge 1) and (x le 9)` needs its
+  parentheses.
 
 Ranges follow the same rule. Kotlin's `lo..hi` and `lo..<hi` mean exactly
 Iris's `lo..hi` and `lo..<hi`, so Kotlin overloads `rangeTo` and
@@ -298,7 +299,7 @@ has a way to put values into text:
 | Python | `t"DIMENSION : {n}"` (template strings, PEP 750, Python 3.14+); a tuple `("DIMENSION : ", n)` on older Pythons |
 | TypeScript | A tagged template, `` p`DIMENSION : ${n}` `` |
 | Java | `pattern("DIMENSION : {}", capture(n, intType()))`, with placeholders counted against the captures; Java's string templates were withdrawn |
-| Kotlin | Varargs parts, `pattern("DIMENSION : ", n)`; string templates are eager |
+| Kotlin | As in Java, `readLine("DIMENSION : {}", capture(n, int()))`; string templates are eager |
 
 An interpolated capture handle becomes a capture, `{n:2..46340}`. A capture
 handle is created before its pattern, with its reader, so that the pattern
@@ -328,8 +329,8 @@ abstraction of its own, so this is the main thing builders add besides
 types. A helper called twice in one scope declares its fields twice,
 which Iris 1.0 rejects as `E-SOURCE-DUPLICATE` at the second call site, so
 a helper that defines fields takes a block of its own or a name prefix from
-its caller. The API guides show a helper in every language. Kotlin helpers take the scope as a context parameter (stable
-since Kotlin 2.4). Java helpers are plain static
+its caller. The API guides show a helper in every language. Kotlin helpers are extensions of the receiver of
+a block, such as `StatementScope`. Java helpers are plain static
 methods, since the open block is a scoped value.
 
 ### 10. Builders follow language versions
@@ -345,9 +346,7 @@ diagnostics and generated examples, before choosing its stability tier and
 any opt-in mechanism. No language has a builder tier yet. Interfaces can
 change freely before publication. The published data and generated view guarantees
 apply independently of the builder, as [ADR 0025](adr/0025-public-contracts.md)
-specifies. The Rust, Python, TypeScript, C++ and Java sections below describe
-the 1.0 builders. The Kotlin section describes the 0.1 builder, at the saved
-revision, until task v1-049 ports it.
+specifies. The sections below describe the 1.0 builders.
 
 ## The running example
 
@@ -702,89 +701,94 @@ handles, and a main block that prints the text. The program targets Python
 
 ### Kotlin
 
-`iris-kotlin` wraps the Java builder in a type-safe builder, in the style of
-kotlinx.html and the Gradle Kotlin DSL, in the package
-`dev.gecode.iris.kotlin.build`. It uses lambdas with receivers marked
-`@DslMarker`, so that an inner block cannot call an outer scope's methods by
-accident. Each block's receiver has a class for its depth and optionality,
-from `Scope0` to `Scope3` and `OptionalScope0` to `OptionalScope3`, so a
-read returns a handle of the exact view type. Deeper entries are typed by
-value but read a `Value`. Delegated properties name captures. The handle
-classes are Java's, so the class that carries the handles out spells them.
-The builder adds no semantics of its own: every statement calls the Java
-builder, which makes the checks. A definition that takes a name declares it
-first with `Iris.declare`, which fails if the builder has already declared
-it, so principle 3's redefinition rule holds although Java takes equal
-handles as one.
+`iris-kotlin` wraps the [Java builder](#java) in a type-safe builder, in the
+style of kotlinx.html and the Gradle Kotlin DSL, in the package
+`dev.gecode.iris.kotlin.build`. The builder adds no semantics of its own: every
+statement calls the Java one, which makes the checks, and the handle classes are
+Java's. The job shop format, as `JobshopTest` in `java/iris-kotlin` builds and
+reads it:
 
 ```kotlin
-class Shop(
-    val name: StringField<String?>,
-    val nJobs: IntField<Long>,
-    val nMachines: IntField<Long>,
-    val machine: IntField<List<LongArray>>,
-    val duration: IntField<List<LongArray>>,
-)
+import dev.gecode.iris.kotlin.build.*
 
-val jobshop =
-    irisBuilder("jobshop") {
-        comment("#", "+++")
-        instances {
-            val name by optionalCapture(word())
-            val nJobs by capture(atLeast(1), name = "n_jobs")
-            val nMachines by capture(atLeast(1), name = "n_machines")
-            val (job, machine, duration) =
-                sections(skipOther = true) {
-                    arm("instance ", name, optional = true)
-                    arm(nJobs, " ", nMachines, last = true) {
-                        check(
-                            nJobs le (Gecode.intMax - 2) / 2 / nMachines,
-                            "there are too many jobs and machines",
-                        )
-                        repeat(nJobs) {
-                            val (machine, duration) =
-                                repeat(nMachines) {
-                                    read("machine", 0..<nMachines) to read("duration", atLeast(0))
-                                }
-                            Triple(record, machine, duration)
-                        }
-                    }
-                }
-            check(distinct(job[machine]), MSG_DISTINCT)
-            check(sum(job) { sum(it[duration]) } le Gecode.intMax, MSG_TOTAL)
-            Shop(name, nJobs, nMachines, machine, duration)
-        }
+private val name = optionalString0("name")
+private val nJobs = int0("n_jobs")
+private val nMachines = int0("n_machines")
+private val steps = record2("jobs.steps")
+private val machine = int2("jobs.steps.machine")
+private val duration = int2("jobs.steps.duration")
+
+private fun StatementScope.job() {
+    read(steps, array(nMachines)) {
+        read(machine, 0..<nMachines)
+        read(duration, atLeast(0))
     }
+    check(distinct(machine), "a job uses a machine twice")
+}
 
-val (spec, shop) = jobshop.build()
-val data = spec.read(input, "la01.txt", Params.of("instance", "la01"))
-val jobs: Long = data[shop.nJobs]
-val firstJob: LongArray = data[shop.machine][0]
-val label: String? = data[shop.name]
+val jobshop = irisSpec {
+    comment("#", "+++")
+    ignoreBlankLines()
+    instances(key = name) {
+        sections(
+            until("{} {}", capture(nJobs, atLeast(1)), capture(nMachines, atLeast(1))),
+            skipOther = true,
+        ) {
+            arm(name, "instance", word(), optional())
+        }
+        read(record1("jobs"), array(nJobs).line()) { job() }
+    }
+}
+
+val data = jobshop.read(path, Selector.key("la01"))
+val count: Long = data[nJobs]
+val firstJob: LongArray = data[machine][0]
+val label: String? = data[name]
 ```
 
-`irisBuilder` returns the text and the handles before anything is parsed,
-and `build()` checks the spec and parses it; `irisSpec` does both at once.
-`x[field]` is a record's field, since the Java `get` is an operator in
-Kotlin, so an index is `x.at(i)`. A helper takes the scope as a context
-parameter and is called like a statement:
+**Handles are declared, as in Java.** Kotlin has receivers and destructuring, so
+its blocks could return handles. They would then need a class or a `Triple` to
+carry each group out of its block, and a scope class for each depth to give them
+a type. A declared handle has its type at once, needs neither, and is what
+`iris gen --lang kotlin` prints, so moving from a text spec to a builder changes
+no access.
 
-```kotlin
-context(scope: Scope0)
-fun matrix(name: String, n: IntField<Long>): IntField<List<LongArray>> =
-    scope.repeat(n) { repeat(n) { read(name, int()) } }
-```
+**The types are Kotlin's.** `int2("x")` is an `IntField<List<LongArray>>` and
+`optionalInt0("best")` an `IntField<Long?>`, so `data[handle]` is null where the
+field can be absent, and the compiler asks for the check. Kotlin reads the
+type argument through JSpecify's annotations. `data[handle]` is the member `get`
+of `Data`; the `data["name"]` of `iris-kotlin` is an extension with a string.
 
-The dynamic forms:
+**Blocks are last lambdas.** A Java reader nests its block inside its arrays and
+lines, which would put a Kotlin lambda inside parentheses. What stands between
+the field and the block is an *opening* instead: `read(jobs, array(n).line()) {
+... }` is `jobs: [n] line { ... }`, and `choice()`, `keyed(n, by = id, from = 1)`
+and, for an arm, `after(...)` make others. A reader without a block is a value,
+`read(xs, array(n, int()))`. An array that names its index nests as in Java,
+`array(n) { i -> block { ... } }`, since the index belongs to the block.
 
-```kotlin
-val x = forwardInt("x")
-read(x, int())                      // the first definition binds it
-val again = read(x, float())        // redefined: returns a dynamic handle
-val mixed = lit("1").dynamic() eq 1
-val zz = undefined("zz")
-val end = forwardString("_")        // only a store binds it
-```
+**Each block has the statements of its receiver.** A receiver is marked with
+`@DslMarker`, so an inner block cannot call the statements of an outer one, and
+an arm outside `sections` does not compile, where Java throws. A labelled
+receiver, `this@irisSpec.read(...)`, passes the compiler and fails as a
+`BuildException` of kind `SCOPE` at its own line. A helper is an extension of
+`StatementScope`. `path(name)` puts a name below the open record, so that a
+helper reads the same fields in different records.
+
+**Expressions.** `+ - * / %`, prefix `-` and `!` are operators, `lo..hi` and
+`lo..<hi` are ranges of ints, bigints and floats, and comparisons are infix
+functions, `lt le gt ge eq ne`, beside `and`, `or` and `isTag`. Kotlin's
+`compareTo` must return an `Int` and `==` a `Boolean`, so neither can build an
+expression. `x[field]` is a record's field, since the Java `get` is an operator in
+Kotlin, so an index is `x.at(i)`. A comprehension is
+`over(xs).filter { it gt 0 }.sum { it * it }`. Options of a statement are named
+arguments: `instances(count, key = name)`, `sections(end, skipOther = true)`.
+
+**Errors.** `build()` and a failed read name the Kotlin line of the statement,
+as in Java. `@file:TrackCaller` passes over the functions of a file.
+
+`iris gen builder --lang kotlin SPEC` prints a builder program for an existing
+spec, in ktfmt's kotlinlang layout. The builder has no stability tier yet.
 
 ### Java
 
@@ -804,8 +808,7 @@ has three consequences:
   discipline holds by construction, as `@DslMarker` makes it hold in
   Kotlin.
 - A helper is an ordinary static method that calls `read`, `check`, and so
-  on. It needs no scope parameter, which is what Kotlin gets from context
-  parameters.
+  on. It needs no scope parameter, where a Kotlin helper has a receiver.
 - A statement made outside any open block throws `IllegalStateException`,
   naming the statement. That happens when a body lambda is kept and run
   later, or run on another thread. A statement that its block does not take,
@@ -1144,12 +1147,13 @@ absence. That is enough to generate the same handles a builder returns:
   read as `data[jobshop.jobs_steps_machine]`; a declared handle reads data,
   but no builder accepts it. Two paths with one name, and the names `ib` and `iris`,
   are errors. C++ reads Iris 1.0 too and names its handles by the same
-  rule. Kotlin prints none until its 1.0 task. C++ prints a header of `inline constexpr` handles in a
+  rule. C++ prints a header of `inline constexpr` handles in a
   namespace named after the spec's file, read as
   `data.get(jobshop::jobs_steps_machine)`. Java prints a class of `public static
   final` handles named after the spec's file, with the path in lower camel case,
   read as `data.get(Jobshop.jobsStepsMachine)`; above depth 3 its handles read
-  `Values`. TypeScript reads Iris 1.0 and prints a module of object
+  `Values`. Kotlin prints an `object` of the same names with Kotlin's types,
+  read as `data[Jobshop.jobsStepsMachine]`. TypeScript reads Iris 1.0 and prints a module of object
   literals typed as `Handle`, named as the Rust view names them,
   `export const jobs_steps_machine: Handle<"int", 2, "required"> = {...}`,
   read as `data.get(jobshop.jobs_steps_machine)` after a namespace import;
@@ -1219,7 +1223,9 @@ Each implementation's builder is tested in four ways:
    handle with untyped access. The TypeScript round trip reads every case
    through the built spec too, and compares the builder program's handles
    with those of the spec's view. The Java round trip does the same with the
-   view, the handles and the records of the annotation processor.
+   view, the handles and the records of the annotation processor, and the
+   Kotlin one with the view and the types of the program's properties, whose
+   nullability it reads through Kotlin's reflection.
    Rust, Python, C++, Java, Kotlin and TypeScript have generators so far. The generated code
    must pass the language's own tools unchanged before it runs: rustfmt and
    Clippy for Rust; `ruff format`, `ruff check` and ty for Python;
@@ -1272,8 +1278,6 @@ Each implementation's builder is tested in four ways:
 
 - Kotlin type-safe builders and `@DslMarker`:
   [kotlinlang.org/docs/type-safe-builders.html](https://kotlinlang.org/docs/type-safe-builders.html).
-  Context parameters are stable in Kotlin 2.4:
-  [What's new in Kotlin 2.4](https://kotlinlang.org/docs/whatsnew24.html).
 - Python template strings, PEP 750, new in Python 3.14:
   [`string.templatelib`](https://docs.python.org/3.14/library/string.templatelib.html).
 - Java string templates were withdrawn and removed from JDK 23:

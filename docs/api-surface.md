@@ -391,7 +391,7 @@ The module `dev.gecode.iris` exports `dev.gecode.iris` and
 `ApiTest` asserts that every other package is under
 `dev.gecode.iris.internal.` and that no export is qualified. The exported
 package `dev.gecode.iris` has 24 public top-level types; `dev.gecode.iris.build`
-has 60 public types in 76 files. Under `internal` are 52 files.
+has 61 public types in 77 files. Under `internal` are 52 files.
 
 - `CanonicalJson` is internal (`java/iris/src/main/java/dev/gecode/iris/internal/read/CanonicalJson.java:10`),
   but the exported API offers canonical JSON through `Data.toJson()`
@@ -427,7 +427,7 @@ recommends to end that first. [The README](../java/README.md) describes the API.
 | `IrisException`, `IrisError`, `ErrorCode`, `Location` | `IrisException.java:23`, `IrisError.java:9`, `ErrorCode.java:8` | hosts | Stable | — | Errors | none; `ErrorCode` can gain constants, and its Javadoc asks for a `default` branch |
 | `Field`, `RecordReader` | `Field.java:17`, `RecordReader.java:35` | views, processor | Stable | — | Typed access and records | none found |
 | `dev.gecode.iris.internal.*` | 52 files | the library | Internal | not exported (already) | — | none; the README says that class-path access is unsupported |
-| `dev.gecode.iris.build` | 76 files | hosts, Kotlin DSL | See [section 5](#5-builders-and-generated-code) | separate exported package | Builder choice | — |
+| `dev.gecode.iris.build` | 77 files | hosts, Kotlin DSL | See [section 5](#5-builders-and-generated-code) | separate exported package | Builder choice | — |
 
 ### 3.6 Kotlin
 
@@ -435,26 +435,33 @@ recommends to end that first. [The README](../java/README.md) describes the API.
 exports `dev.gecode.iris.kotlin` and `dev.gecode.iris.kotlin.build`
 (`java/iris-kotlin/src/main/java/module-info.java:3`–`7`). The module
 compiles in explicit API mode (`java/build-logic/src/main/kotlin/iris.kotlin-conventions.gradle.kts:15`),
-so every public declaration says so. There are 136 public top-level
-declarations: 8 extensions on the data API in `Extensions.kt` and 128 in
-the builder DSL. `checkDependencies` allows only the Kotlin standard
-library and `dev.gecode:iris`. The DSL takes the scope as a context
-parameter, which is stable in Kotlin 2.4
-([builders.md](builders.md)).
+so every public declaration says so. `checkDependencies` allows only the
+Kotlin standard library and `dev.gecode:iris`.
 
-For Iris 1.0 the data extensions are 33 declarations in six files: access and
+The builder has 340 public top-level declarations in six files: the factories
+of handles in `Handles.kt` (92) and of readers in `Readers.kt` (109), operators
+and functions in `Expressions.kt` (110), openings of blocks in `Openings.kt`
+(16), the receivers of blocks in `Scopes.kt` (6), and `irisBuilder`,
+`irisSpec` and parameters in `Spec.kt` (7). It has no handle or reader class of
+its own: signatures name those of `dev.gecode.iris.build`, so Kotlin's builder
+cannot be more stable than Java's. Views need `Handles.kt` alone, whose factories
+must therefore be as stable as views are, whatever the builder's tier. The
+design is in [builders.md](builders.md#kotlin).
+
+The data extensions are 33 declarations in six files: access and
 kinds in `Access.kt` and `Kinds.kt`, bulk conversions and sequences in
 `Extensions.kt`, `tagAs` and destructuring in `Variants.kt`, delegated
 properties and `Schema.decimalPlaces` in `Properties.kt`, and `Map.toParams`,
 `Library.with(String, Int)` and the components of `CatalogEntry` in
 `Operations.kt`. `Map.toParams` keeps its signature. `Data.asSequence` gives
 pairs, since `Entry` is gone. [The README](../java/iris-kotlin/README.md) lists
-them and names what callers use from Java directly. The table below is of 0.1.
+them and names what callers use from Java directly. The first row of the table
+below is of 0.1.
 
 | Item | Where | Used by | Proposed tier | Marker or mechanism | Reason | Change needed before 1.0 (candidate) |
 |---|---|---|---|---|---|---|
 | Data extensions: `Value.get`, `toIntArray`, `toLongArray`, `toDoubleArray`, `asSequence`, `leaves`, `Data.asSequence`, `Map.toParams` | `Extensions.kt:16`–`80` | hosts | Stable | — | Thin and follows the Java data API | none found |
-| `dev.gecode.iris.kotlin.build` | 6 files | hosts | Decide after Kotlin trials, see [section 5](#5-builders-and-generated-code) | `@RequiresOptIn` if unstable | It sits on the Java builder | — |
+| `dev.gecode.iris.kotlin.build` | 6 files | hosts, views (`Handles.kt`) | Decide after Kotlin trials, see [section 5](#5-builders-and-generated-code) | `@RequiresOptIn` if unstable | It sits on the Java builder | — |
 
 ### 3.7 The annotation processor
 
@@ -587,6 +594,8 @@ change to the language's syntax changes every builder.
 
 ### 5.1 What exists
 
+The figures of this section are of the 0.1 builders.
+
 | Part | Rust | Python | TypeScript | C++ | Java | Kotlin |
 |---|---:|---:|---:|---:|---:|---:|
 | Builder library, lines | 5,017 | 5,610 | 4,961 | 5,431 | 6,229 | 1,353 |
@@ -692,7 +701,8 @@ to each builder after its trial.
   `iris::experimental` namespace or a documented exclusion of
   `iris/build.hpp`; an `@Experimental` annotation in `dev.gecode.iris` or a
   separate artifact for `dev.gecode.iris.build`; a `@RequiresOptIn`
-  annotation on the 128 public declarations of the Kotlin DSL. Moving
+  annotation on the public declarations of the Kotlin DSL other than the
+  factories of handles, which views use. Moving
   Python's `Field` into the data API comes first in any case.
 - Dropping a released builder: users of the Rust, Python, TypeScript and
   C++ 0.1.0 builders keep the text their builder prints as a `.iris` file
@@ -1213,8 +1223,7 @@ keeps its handle classes and factories. This is the split that Python made
 serves as a builder expression. No example uses one so, and the round trip,
 which requires the two to be equal, would compare their paths and types. The change is not mechanical: `Field` needs concrete
 implementations beside the builder's, and `iris-gen`, the processor,
-`iris-views`, the round trip and the Kotlin views that task v1-049 writes all
-name the present classes. It was therefore not made in v1-005.
+`iris-views`, the round trips and the Kotlin views all name the present classes. It was therefore not made in v1-005.
 
 **The client check.** `java/release-check` finds `dev.gecode` only in a local
 Maven repository. Its Java client is a named module that lists the exported

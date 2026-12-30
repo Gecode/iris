@@ -293,15 +293,15 @@ until publication; see [their README](release-check/README.md).
 
 ## Iris 0.1 modules
 
-The benchmarks, and the Kotlin builder, round trip, views and examples still
-use the 0.1 API. `settings.gradle.kts` leaves the modules out of the build, and
+The benchmarks and the Kotlin examples still use the 0.1 API.
+`settings.gradle.kts` leaves the benchmarks out of the build, and
 `iris-examples/build.gradle.kts` its Kotlin sources.
 [`conformance/gaps/java-tests.json`](../conformance/gaps/java-tests.json)
-lists them, and the removed test files and methods, with the task that ports
-each. `TestInventoryTest` fails when a module is neither built nor listed. The
-saved revision `e32d9f308c9593116505843ef1f3cb432250cd56` holds their sources
-and this README as it described them; the historical jobs of
-[`java.yml`](../.github/workflows/java.yml) build and test them there.
+lists them, and the removed test methods, with the task that ports each.
+`TestInventoryTest` fails when a module is neither built nor listed. The saved
+revision `e32d9f308c9593116505843ef1f3cb432250cd56` holds their sources and
+this README as it described them; the historical job of
+[`java.yml`](../.github/workflows/java.yml) builds and tests them there.
 
 ## Using it from another project
 
@@ -348,12 +348,13 @@ a project does.
 |---|---|
 | `iris/` | The library. `dev.gecode.iris` and the spec builder `dev.gecode.iris.build` are exported. `dev.gecode.iris.internal.syntax` holds the lexer and parser, `dev.gecode.iris.internal.prepare` turns a parsed spec into a read plan, and `dev.gecode.iris.internal.read` executes it into columns. |
 | `iris-driver/` | The conformance driver, which is not published. It reads 1.0 `parse`, `read`, `read_all`, `catalog` and `dzn` requests, with `--params`, `--library FILE` for each library in order and, for `read` and `dzn`, a `--selector` in JSON, and answers `E-CALL-VERSION` for any other language version. A resource stop, or a file that it cannot read, exits with status 3 and writes a stop document; a read stops after ten million units of work. A malformed selector and `catalog --format dzn` exit with status 2, the latter since catalog data has no dzn form. The JVM decodes arguments in the locale's encoding before `main` runs. Outside a UTF-8 locale on Linux, the driver reads the `--params` bytes from `/proc/self/cmdline`, and the POSIX start script `bin/iris-driver` runs the JVM with `LC_CTYPE` as `C.UTF-8` when the locale's character map is ASCII (`src/launcher/locale.sh`), so paths spelled in UTF-8 open as the Rust driver opens them. |
-| `iris-kotlin/` | The Kotlin extensions, which read Iris 1.0 through `dev.gecode:iris`: paths, projections and bulk conversions of `Value`, null for an absent one, enums for the arms of a choice, delegated properties and destructuring. Its `JobShopTest` reads the opening job shop of `iris-consumer` from Kotlin, and its `FormatsTest` four readers of `formats/`. Its own spec builder waits for task v1-049; `JavaBuilderTest` builds a spec with the Java one from Kotlin. See [iris-kotlin/README.md](iris-kotlin/README.md). |
+| `iris-kotlin/` | The Kotlin extensions, which read Iris 1.0 through `dev.gecode:iris`: paths, projections and bulk conversions of `Value`, null for an absent one, enums for the arms of a choice, delegated properties and destructuring. Its `JobShopTest` reads the opening job shop of `iris-consumer` from Kotlin, and its `FormatsTest` four readers of `formats/`. Its spec builder `dev.gecode.iris.kotlin.build` sits on the Java one, and `iris gen --lang kotlin` prints views for it. See [iris-kotlin/README.md](iris-kotlin/README.md). |
 | `iris-consumer/` | A consumer of the public API, which is not published. `JobShop` reads the opening job shop reader into its own records, and its tests cover both routes through the data, empty rows, failures with their spans and a later read. `Cnf` and `Psplib` copy DIMACS CNF clauses and PSPLIB projects into records; their tests read the examples of the Specification from `conformance/cases/1.0/spec-examples` and check the schema, a short successor row and a huge discarded count. `Qaplib` and `TspTw` copy matrices and time windows, and their tests check a wrapped row, a short one and a reversed window. `Nonogram` and `Colouring` copy clues and graphs from sections, and their tests check label aliases, a clue that does not fit, a default weight and an absent one, and a repeated key. `Tsplib` and `Cvrplib` copy distances, from a packed matrix or worked out from coordinates, and demands in the order of their nodes, and their tests check a layout that comes too late, a missing matrix, demand rows in reverse and a depot with a demand. `Wcnf` copies the clauses of both WCNF forms, and its tests check a sum beyond 64 bits and a first form that never falls back to the second. `Taillard` reads flow shops and job shops by their headers, and its tests check each matrix layout, the other axis against a strict matrix and a repeated machine. `JobShop`, `Taillard`, `Sudoku` and `BinPacking` also read whole files of the format library in `formats/`, and their tests check selection by index and key, a repeated seed, a rejected instance before a truncated one, sizes in exact tenths, and that a selection keeps one instance in memory. One more test bounds the job shop by a library and a parameter, exports it as dzn and stops at a maximum of work. The tests run with a 64 MiB heap. |
 | `iris-examples/` | Example programs, which are not published. A `Build` class for each of the thirteen formats of `formats/` builds its reader spec by hand and reads sample files through its handles or into records; `Read`, `Access`, `Instances`, `Output`, `Errors` and `Jobshop`, which uses `@IrisSpec`, show the rest of the API, and `view.sh` prints a view. `ExamplesTest` runs each from the repository root against its `.out` file, and `FormatBuildersTest` runs every format case through each builder and compares the built texts with the reader specs. The Kotlin sources beside them are Iris 0.1 and not built. |
 | `iris-processor/` | The annotation processor of `@IrisSpec`. See [iris-processor/README.md](iris-processor/README.md). |
-| `iris-views/` | Tests of generated Java views, not published. The build prints a view of every format in `formats/` and of the specs in `specs/`, and of specs that sweep the line widths, with the `iris` command, and compiles them and the annotation processor's classes with every check, in packages that have classes named like the types that views use. `ViewsTest` compares the two and reads every input through each handle and record. |
+| `iris-views/` | Tests of generated Java and Kotlin views, not published. The build prints both views of every format in `formats/` and of the specs in `specs/`, and of specs that sweep the line widths, with the `iris` command, and compiles them and the annotation processor's classes with every check, in packages that have classes named like the types that views use. `ViewsTest` compares the handles of all three and reads every input through each handle and record. |
 | `iris-round-trip/` | The runner of the Java builder round trip, not published, which the Rust test `builder_round_trip_java` drives over the 1.0 corpus. |
+| `iris-kotlin-round-trip/` | The same for Kotlin, driven by `builder_round_trip_kotlin`. It loads the Kotlin programs and takes the type and nullability of each handle from Kotlin's reflection; `Runner` of `iris-round-trip` does the rest. |
 | `release-check/` | A Gradle build of its own that checks the published artifacts with hand-written Java and Kotlin clients. See [release-check/README.md](release-check/README.md). |
 | `build-logic/` | The convention plugins `iris.java-conventions`, shared by the modules, `iris.kotlin-conventions`, `iris.kotlin-docs` for Dokka, and `iris.published` for the published modules: their POM metadata, sources and javadoc jars, signing and the Central Portal through the vanniktech Maven publish plugin. |
 | `gradle/libs.versions.toml` | The pinned versions. |
@@ -482,8 +483,8 @@ cargo run --release --locked -p gecode-iris-conformance -- differential --versio
 macOS and Windows with Temurin 27 and stable Rust. Its historical job checks
 out the saved revision on Ubuntu, runs that revision's `./gradlew build` and
 checks `conformance/results/java.json` against its 0.1 cases. One more job runs
-the [Java round trip](../rust/iris-gen/README.md#java-views), another the saved
-Kotlin one, and the `client` job the
+the [Java round trip](../rust/iris-gen/README.md#java-views), another the
+[Kotlin one](../rust/iris-gen/README.md#kotlin-views), and the `client` job the
 [release check](release-check/README.md) on Ubuntu. It runs on branch
 pushes and pull requests when `java/`, `conformance/`, the reader-case table,
 the error registry, `rust/` or the workflow changes, and it uploads the test

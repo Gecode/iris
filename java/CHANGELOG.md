@@ -49,7 +49,9 @@
   `read(jobs, array(n).line()) { ... }`, with the statements of its receiver;
   ranges and arithmetic are operators, and comparisons and `and` and `or` infix
   functions. The 0.1 layer with its delegated fields and scopes by depth is
-  removed. `Data.getInt(field)` narrows an int field.
+  removed. `Data.getInt(field)` narrows an int field. `iris gen builder --lang
+  kotlin` prints a builder program of a 1.0 spec, and `iris gen --lang kotlin`
+  an object of its handles, named after their result paths.
 - `OpenBlock` in `dev.gecode.iris.build` lets a layer over the builder fail for a
   statement of a block that is not the innermost open one, as the Kotlin one
   does.
