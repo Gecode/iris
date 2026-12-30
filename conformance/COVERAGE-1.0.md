@@ -6,7 +6,7 @@ exercise it. Each section below matches one heading of
 [Values](../spec/1.0/values.md), [Reading](../spec/1.0/reading.md),
 [Operations](../spec/1.0/operations.md), [Data](../spec/1.0/data.md) and
 [Errors](../spec/1.0/errors.md). A row names one rule and some of the cases
-that test it, not every one. It has 287 rule rows in 37 sections.
+that test it, not every one. It has 288 rule rows in 37 sections.
 
 The kind of a case says where it comes from:
 
@@ -264,6 +264,7 @@ keeps its own [coverage map](COVERAGE.md).
 | Prerequisites are checked at the header | [cases--section-order](cases/1.0/spec-examples/cases--section-order), [cases--matrix-before-dimension](cases/1.0/spec-examples/cases--matrix-before-dimension) | Example |
 | A reference in a type definition that nothing uses makes a prerequisite | [section-unused-type-prerequisite](cases/1.0/rules/reading/section-unused-type-prerequisite) | New |
 | Defaults settle at their first dependent header or at close | [cases--settled-late-default](cases/1.0/spec-examples/cases--settled-late-default), [cases--settled-late-comment](cases/1.0/spec-examples/cases--settled-late-comment), [cases--settled-packing](cases/1.0/spec-examples/cases--settled-packing) | Example |
+| After a comparison in a `required when` condition the word `is` names the arm | [arm-named-is](cases/1.0/rules/reading/arm-named-is) | New |
 | `required when` arms are obligations at close | [tsplib/missing-weights](../formats/tsplib/cases/missing-weights), [cases--format-tsplib-missing](cases/1.0/spec-examples/cases--format-tsplib-missing), [cvrplib/explicit-four](../formats/cvrplib/cases/explicit-four) | Example, Format |
 | A repeated arm fails before its payload | [cases--section-duplicate](cases/1.0/spec-examples/cases--section-duplicate), [cases--malformed-known-section](cases/1.0/spec-examples/cases--malformed-known-section) | Example |
 | Without `after` an arm takes a scalar reader or a block | [section-arm-array](cases/1.0/rules/reading/section-arm-array), [section-arm-chars](cases/1.0/rules/reading/section-arm-chars), [section-arm-raw](cases/1.0/rules/reading/section-arm-raw), [section-arm-count](cases/1.0/rules/reading/section-arm-count), [section-arm-conditional](cases/1.0/rules/reading/section-arm-conditional) | New |

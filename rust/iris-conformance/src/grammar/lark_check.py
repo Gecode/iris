@@ -6,13 +6,17 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import TypedDict
 
-from lark import Lark, Token, UnexpectedInput
+from lark import Lark, Token, UnexpectedInput, UnexpectedToken
 
 
 class CaseSource(TypedDict):
     spec: str
     libraries: list[str]
     library_syntax_error: bool
+
+
+# A name has its own token, and these words start the readers that are no scalars.
+NO_NAMES = ("NAME", "RAW", "LINE", "CHARS", "KEYED", "MATRIX", "CHOICE", "IF")
 
 
 class Breaks:
@@ -52,12 +56,29 @@ def main() -> None:
     json.dump(results, sys.stdout)
 
 
+def as_name(error: UnexpectedInput) -> bool:
+    """Take a word that no rule can use at its place as a name, and go on.
+
+    The lexer knows only the state before the word, where another rule may use
+    it: after `required when n == 1` the word `at` is the name of an arm,
+    although a check with this expression could go on with `at`. A word that
+    starts a reader never names one, so it stays unexpected.
+    """
+    if not isinstance(error, UnexpectedToken) or not error.token.isidentifier():
+        return False
+    parser = error.interactive_parser
+    if error.token.type in NO_NAMES or "NAME" not in parser.accepts():
+        return False
+    parser.feed_token(Token.new_borrow_pos("NAME", error.token, error.token))
+    return True
+
+
 def recognize(grammar: Lark, path: str) -> str | None:
     try:
         source = Path(path).read_bytes().decode("utf-8")
         if "\0" in source:
             return "NUL is forbidden in source"
-        grammar.parse(source)
+        grammar.parse(source, on_error=as_name)
     except (UnexpectedInput, UnicodeError) as error:
         return str(error)
     return None

@@ -1,0 +1,4 @@
+n: int
+sections until eof {
+  required when n == 1 is: "S" int
+}

@@ -12,7 +12,7 @@ import threading
 from collections.abc import Iterator
 from pathlib import Path
 
-from lark import Lark, Token, Tree, UnexpectedInput
+from lark import Lark, Token, Tree, UnexpectedInput, UnexpectedToken
 
 # Left-associative chains, which a parenthesized left operand continues.
 CHAINS = {"expr", "conjunction", "sum", "product"}
@@ -37,6 +37,9 @@ INLINED = {
     "atom",
 }
 
+# A name has its own token, and these words start the readers that are no scalars.
+NO_NAMES = ("NAME", "RAW", "LINE", "CHARS", "KEYED", "MATRIX", "CHOICE", "IF")
+
 
 class Breaks:
     """Drop each line break inside parentheses or brackets, where it is a blank."""
@@ -60,12 +63,29 @@ def main() -> None:
     json.dump([lower_path(grammar, path) for path in paths], sys.stdout)
 
 
+def as_name(error: UnexpectedInput) -> bool:
+    """Take a word that no rule can use at its place as a name, and go on.
+
+    The lexer knows only the state before the word, where another rule may use
+    it: after `required when n == 1` the word `at` is the name of an arm,
+    although a check with this expression could go on with `at`. A word that
+    starts a reader never names one, so it stays unexpected.
+    """
+    if not isinstance(error, UnexpectedToken) or not error.token.isidentifier():
+        return False
+    parser = error.interactive_parser
+    if error.token.type in NO_NAMES or "NAME" not in parser.accepts():
+        return False
+    parser.feed_token(Token.new_borrow_pos("NAME", error.token, error.token))
+    return True
+
+
 def lower_path(grammar: Lark, path: str) -> dict[str, object]:
     try:
         source = Path(path).read_bytes().decode("utf-8")
         if "\0" in source:
             return {"failure": "NUL is forbidden in source"}
-        tree = grammar.parse(source)
+        tree = grammar.parse(source, on_error=as_name)
     except (UnexpectedInput, UnicodeError, OSError) as error:
         return {"failure": str(error)}
     items: list[list[object]] = []

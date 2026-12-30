@@ -1,0 +1,4 @@
+# Derivation: The operands of a comparison are sums, so n == 1 is complete at the word is, which
+#   names the arm. n is 1, so the section is required and is reads the 7.
+section = "spec/1.0/reading.md#sections"
+source = "spec:spec/1.0/grammar.lark"

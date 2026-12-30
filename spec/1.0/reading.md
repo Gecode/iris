@@ -7,7 +7,8 @@ invalid sequences and literal NUL anywhere, including comments. Names
 are case-sensitive ASCII identifiers. Reserve the boolean literals,
 `until` and words that start a statement, setting or reader.
 Other words such as `rows`, `upper` and `lower` are contextual only in
-the productions that use them. At the start of a section arm `optional`,
+the productions that use them, and names elsewhere. After `required when n == 1`
+no production uses `is` or `at`, so either can name the arm. At the start of a section arm `optional`,
 `many` and `required` always introduce modifiers, so `optional: "k" int` is a
 syntax error at its colon. Immediately after `instances`,
 `key` introduces a key path. Write `instances (key)` to use a count

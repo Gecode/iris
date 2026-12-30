@@ -53,7 +53,9 @@ impl Parser<'_> {
         // operand has taken every such operator, unless that is a tag.
         let mut maximum = u8::MAX;
         loop {
-            let tag_test = minimum <= COMPARISON && self.at("is");
+            // After a comparison `is` is no operator, and can be the name of
+            // the section arm that a condition of presence stands before.
+            let tag_test = !compared && (minimum..=maximum).contains(&COMPARISON) && self.at("is");
             let level = if tag_test {
                 COMPARISON
             } else {
