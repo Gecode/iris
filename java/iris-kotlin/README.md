@@ -138,6 +138,54 @@ nullability mismatch as an error.
 `NullabilityTest` compiles snippets with the module's own compiler arguments to
 show this.
 
+## Public API and stability
+
+Until publication the API can change freely; from publication,
+[ADR 0025](../../docs/adr/0025-public-contracts.md) sets what holds. The data
+are those of the Java library, so
+[its contract](../README.md#public-api-and-stability) applies as well, with
+these additions:
+
+- Stable at publication: every public extension of the package
+  `dev.gecode.iris.kotlin`, with its receiver, parameters, result and their
+  nullability; and, for an unchanged reader spec and library declarations, the
+  names, types, nullability and nesting of the handles that
+  `iris gen --lang kotlin` prints.
+- Open to additions: the extensions, and `ErrorCode`, as in Java. A `when` over
+  `ErrorCode` needs an `else`. A later extension can have the name of one of
+  your own; an explicit import of yours decides between them.
+- Not covered: the wording of messages, the layout of generated views, and
+  the declarations that are public in bytecode only because an inline function
+  calls them.
+- Internal: every `internal` declaration, and the packages below
+  `dev.gecode.iris.internal`. The compiler refuses the first to every other
+  Kotlin module, and the second to a program with a `module-info.java`.
+- The builder, `dev.gecode.iris.kotlin.build`, has no stability tier yet. The
+  maintainer decides it after the trial recorded in
+  [the API inventory](../../docs/api-surface.md#66-kotlin). Generated views call
+  the factories of handles in that package, such as `int2` and
+  `optionalRecord1`, and name the handle classes of `dev.gecode.iris.build`.
+  Those are part of the generated contract above, whatever the tier of the
+  statements beside them.
+- Copies: `data[name]`, `value[i]`, `project`, `asSequence`, `fields` and
+  `leaves` copy nothing. `toIntArray`, `toLongArray`, `toDoubleArray` and
+  `toBigIntegerArray` return a new array on each call, and `data[handle]` makes
+  its lists and arrays anew. Changing such an array never changes the data.
+- Lifetimes: values, properties and sequences stay valid after the `Spec`, later
+  reads and the input are gone. Each keeps all the columns of its result in
+  memory, so copy out a small part of a large result to release the rest. A
+  sequence can be iterated more than once.
+- Threads: a spec, a library, options, handles and every result are immutable,
+  and threads can share them. Each iterator of a sequence belongs to one thread.
+  An `irisSpec` body adds its statements on the thread that runs it.
+
+`ApiTest` pins the signatures of the extensions and of the factories of
+handles, nullability included, so a change to them shows in review. The
+hand-written client in
+[`java/release-check/kotlin-client`](../release-check/README.md) checks the
+published artifacts and freshly generated views as a program sees them. Update
+both with each intentional change until publication.
+
 ## Module
 
 The module has its own `module-info.java`, because `dev.gecode:iris` is a named
@@ -211,9 +259,12 @@ declarations.
   through `lit`, as in `lit(2.0) * scale`.
 - **Values.** `xs.at(i)` is an element and `job[machine]` the field of a record.
   `over(xs).filter { it gt 0 }.sum { it * it }` is `sum(x in xs where x > 0: x * x)`.
+- **A check takes its message as an argument**, `check(n gt 0, "no jobs")`.
+  `check(a == b) { "..." }` is Kotlin's own `check`, which compares the two
+  handles while the spec is built and adds nothing to it.
 
 `data[handle]` is the typed read of `Data` itself, and `data["name"]` the extension
-above. `data.getInt(nJobs)` narrows an `IntField<Long>` to an `Int`.
+above. `data.getInt(nJobs)` narrows the `Long` of a handle to an `Int`.
 
 A `BuildException`, and the `callSite()` of an `IrisException` from a read, name
 the Kotlin line of the statement. A wrapper of your own that should not count as
