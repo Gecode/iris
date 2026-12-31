@@ -1,0 +1,4 @@
+# Derivation: The pattern has no capture, so n keeps its entry cursor, which
+# is after the sentinel and before the line break: 4.
+section = "spec/1.0/operations.md#effective-input-sources-and-context"
+source = "spec:spec/1.0/operations.md#effective-input-sources-and-context"

@@ -1404,15 +1404,16 @@ public final class Executor {
   }
 
   void pattern(Plan.PatternLine pattern, int row) {
-    startLine(pattern.keyword());
     int depth = pattern.depth();
     rows[depth] = row;
     int outerStarts = recordStarts;
     int outerRow = recordRow;
     boolean outerStarted = recordStarted;
     if (pattern.starts() >= 0) {
+      // A record without captures starts at the cursor before the line is entered.
       beginRecord(pattern.starts(), row);
     }
+    startLine(pattern.keyword());
     int start = PatternMatcher.trimStart(bytes, input.position(), input.limit());
     int end = PatternMatcher.trimEnd(bytes, start, input.limit());
     int[] slices = PatternMatcher.match(bytes, start, end, pattern.parts());

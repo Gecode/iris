@@ -1,0 +1,3 @@
+xs: [until -1] int
+n: line "w2"
+check size(xs) > 9 at n "few"

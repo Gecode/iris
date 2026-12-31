@@ -16,6 +16,8 @@
   `default`.
 - A record starts at the first token that it reads, an array or matrix at its
   first element that has input, and a row of a matrix at its first such cell.
+  A record read by a pattern without captures starts where the previous token
+  ended.
   A failed check without a better witness points there.
 - The `at` path of a check does not know what the condition tests, so
   `check x is a at x.w` is a type error where the arms differ on `w`.
