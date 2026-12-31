@@ -19,7 +19,7 @@ int main() {
 
   // A catalog lists every instance with its key and first failed check.
   for (const iris::CatalogEntry &entry : spec.catalog(path)) {
-    const auto &rejection = entry.rejection();
+    const iris::Error *rejection = entry.rejection();
     std::println("{} {} {}", entry.index(), shown(entry.key()),
                  rejection ? rejection->message() : "accepted");
   }

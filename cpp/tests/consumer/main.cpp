@@ -554,7 +554,7 @@ instances key seed {
     std::cerr << "unexpected Taillard catalog size\n";
     return false;
   }
-  const std::optional<iris::Error> &bounds = catalog[1].rejection();
+  const iris::Error *bounds = catalog[1].rejection();
   if ((catalog[1].key() != std::optional{iris::InstanceKey(7)}) ||
       catalog[0].rejection() || !bounds ||
       (bounds->instance() != std::optional<std::size_t>{1}) ||

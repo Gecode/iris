@@ -491,7 +491,7 @@ void encodes_instances_and_catalogs() {
                 "\"key\":{\"type\":\"string\",\"value\":\"b\"},\"rejection\":" +
                 std::string(rejection) + "}]}"),
         "the canonical JSON of a catalog, with a rejection");
-  const std::optional<iris::Error> &rejected = catalog[1].rejection();
+  const iris::Error *rejected = catalog[1].rejection();
   check(rejected && (rejected->canonical_json() == rejection),
         "the rejection is an error document");
   const iris::Spec ints = iris::Spec::parse("instances key k { k: int }\n");

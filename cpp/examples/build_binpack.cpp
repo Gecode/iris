@@ -42,7 +42,7 @@ int main() {
   const std::string path = "formats/binpack/cases/catalog/input.txt";
   for (const iris::CatalogEntry &entry : spec.catalog(path)) {
     const std::string name = shown(entry.key());
-    if (const auto &rejection = entry.rejection())
+    if (const iris::Error *rejection = entry.rejection())
       std::println("{}: rejected, {}", name,
                    iris::code_name(rejection->code()));
     else

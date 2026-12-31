@@ -46,7 +46,7 @@ int main() {
       cases + "spec-examples/cases--taillard-catalog-spans";
   const iris::Catalog catalog =
       iris::Spec::load(example + "/spec.iris").catalog(example + "/input.bin");
-  if (const auto &rejection = catalog[1].rejection()) {
+  if (const iris::Error *rejection = catalog[1].rejection()) {
     std::println("{}: {}", path_text(rejection->path()), rejection->message());
     for (const iris::Witness &witness : rejection->context())
       std::println("  around {}, {}", path_text(witness.path),

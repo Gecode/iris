@@ -480,7 +480,7 @@ std::pmr::string Catalog::canonical_json() const {
       append_key(out, *key);
     }
     out += ",\"rejection\":";
-    if (const std::optional<Error> &rejection = entry.rejection())
+    if (const Error *rejection = entry.rejection())
       append_error(out, *rejection);
     else
       out += "null";

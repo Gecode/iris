@@ -151,7 +151,10 @@ public:
   /// The entry of instance `index` with `key` and `rejection`
   CatalogEntry(std::size_t index, std::optional<InstanceKey> key,
                std::optional<Error> rejection)
-      : index_(index), key_(std::move(key)), rejection_(std::move(rejection)) {}
+      : index_(index), key_(std::move(key)),
+        rejection_(rejection
+                       ? std::make_shared<const Error>(*std::move(rejection))
+                       : nullptr) {}
 
   /// Return the zero-based index in file order
   [[nodiscard]] std::size_t index() const { return index_; }
@@ -159,15 +162,16 @@ public:
   /// is absent
   [[nodiscard]] const std::optional<InstanceKey> &key() const { return key_; }
   /// Return the first check the instance failed, an `E-CHECK-FAILED`
-  /// error with the instance's index, or nothing for a valid instance
-  [[nodiscard]] const std::optional<Error> &rejection() const {
-    return rejection_;
-  }
+  /// error with the instance's index, or null for a valid instance. The
+  /// error stays valid while the entry, or a copy of it, exists.
+  [[nodiscard]] const Error *rejection() const { return rejection_.get(); }
 
 private:
   std::size_t index_;
   std::optional<InstanceKey> key_;
-  std::optional<Error> rejection_;
+  /// Outside the entry, since an Error takes several hundred bytes and most
+  /// instances have none
+  std::shared_ptr<const Error> rejection_;
 };
 
 /**

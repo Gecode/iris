@@ -35,7 +35,7 @@ int main() {
   for (const iris::CatalogEntry &entry :
        spec.catalog("formats/taillard/cases/job-shop-catalog/input.txt")) {
     const std::string seed = shown(entry.key());
-    if (const auto &rejection = entry.rejection()) {
+    if (const iris::Error *rejection = entry.rejection()) {
       std::println("{}: rejected, {} at {}", seed, rejection->message(),
                    path_text(rejection->path()));
     } else {

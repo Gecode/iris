@@ -3,6 +3,11 @@
 ## Unreleased
 
 - `Spec::source()` returns the text that a reader spec was parsed from.
+- `CatalogEntry::rejection()` returns a `const Error *`, null for a valid
+  instance, in place of a reference to a `std::optional<Error>`. The entry
+  keeps the error outside itself and takes 72 bytes instead of 328 with Apple
+  Clang. `if (entry.rejection())` and `entry.rejection()->what()`
+  compile as before.
 - The first forbidden character of a reader spec is reported, where NUL used
   to win, and a vertical tab, form feed or lone CR in a string is one too.
 - After `check n > 0` an arm `required when n > 0` is required in the

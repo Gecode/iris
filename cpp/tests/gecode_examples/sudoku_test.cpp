@@ -89,8 +89,8 @@ void check_two_puzzles() {
   check(catalog.size() == 2, "the catalog has two puzzles");
   if (catalog.size() == 2) {
     check(!catalog[0].rejection(), "the catalog accepts the first puzzle");
-    const std::optional<iris::Error> &rejection = catalog[1].rejection();
-    check(rejection.has_value() &&
+    const iris::Error *rejection = catalog[1].rejection();
+    check(rejection != nullptr &&
               rejection->code() == iris::ErrorCode::CheckFailed,
           "the catalog rejects the second puzzle");
   }

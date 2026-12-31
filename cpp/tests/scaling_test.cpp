@@ -235,7 +235,7 @@ void locates_rejections_in_linear_time() {
   const std::string large = repeat(4000, line, "");
   const iris::Catalog catalog = spec.catalog_text(large, "input");
   for (std::size_t i = 0; i < catalog.size(); i++)
-    if (const std::optional<iris::Error> &error = catalog[i].rejection();
+    if (const iris::Error *error = catalog[i].rejection();
         !error || !error->input_span() ||
         (error->input_span()->line != (2 * i) + 1)) {
       check(false, "the line of each rejection");

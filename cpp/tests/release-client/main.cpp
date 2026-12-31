@@ -443,7 +443,7 @@ void whole_files(const iris::Spec &spec) {
     keys.emplace_back(entry.key() ? entry.key()->text() : "");
   check(keys == std::vector<std::string>{"ft01", "ft02", "ft03"},
         "the keys of the catalog");
-  const std::optional<iris::Error> &rejection = catalog[1].rejection();
+  const iris::Error *rejection = catalog[1].rejection();
   check(
       !catalog[0].rejection() && rejection &&
           (rejection->code() == iris::ErrorCode::CheckFailed) &&

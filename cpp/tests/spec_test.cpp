@@ -835,7 +835,7 @@ void reads_and_catalogs_all_instances() {
             catalog[0].key() == std::optional{iris::InstanceKey("a")} &&
             !catalog[0].rejection(),
         "a valid instance");
-  const std::optional<iris::Error> &rejection = catalog[1].rejection();
+  const iris::Error *rejection = catalog[1].rejection();
   check(rejection && (rejection->instance() == 1), "a rejected instance");
   std::size_t entries = 0;
   for (const iris::CatalogEntry &entry : catalog)
